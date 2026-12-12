@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	NetworkID                = "btc-mainnet-candidate-v8"
+	NetworkID                = "btc-mainnet-v1"
 	AssetID                  = "btc:native"
 	Symbol                   = "BTC"
 	AddressPrefix            = "btc"
@@ -25,7 +25,7 @@ const (
 	DifficultyInterval       = 10
 	CoinbaseMaturity         = uint64(100)
 	TargetBlockSeconds       = int64(60)
-	InitialReward      int64 = 50 * Unit
+	InitialReward      int64 = 3_809_532_887
 )
 
 type Outpoint struct {
