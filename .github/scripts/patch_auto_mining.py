@@ -9,7 +9,10 @@ s = main.read_text()
 w = wallet.read_text()
 
 if "/api/v1/mining/start" in s and 'id="startMining"' in w:
-    print("automatic mining patch already present")
+    w = w.replace("$('startMining').disabled=!!d.running;", "$('startMining').disabled=!!d.running||!d.genesis_reserve_ready;")
+    w = w.replace("$('miningStatus').textContent=e.message;b.disabled=false}};", "$('miningStatus').textContent=e.message;await refreshMining()}};")
+    wallet.write_text(w)
+    print("automatic mining UI readiness state refreshed")
     raise SystemExit(0)
 
 s = s.replace('import (\n\t"embed"', 'import (\n\t"context"\n\t"embed"')
