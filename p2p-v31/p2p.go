@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -155,6 +156,10 @@ func (n *Node) Sync(addr string) error {
 			return nil
 		} else {
 			lastErr = err
+			var networkErr net.Error
+			if !errors.As(err, &networkErr) && !errors.Is(err, io.EOF) {
+				return err
+			}
 		}
 		if attempt < len(delays) {
 			time.Sleep(delays[attempt])
