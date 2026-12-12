@@ -41,3 +41,18 @@ The node process binds a P2P listener on port 8338, but a listener is not eviden
 - [ ] Independent networking/consensus review completed.
 
 No production configuration was changed as part of this audit.
+
+
+## Follow-up verification — 2026-12-12 19:40 UTC
+
+- Current Railway environment: `testnet`.
+- Current node deployment: `6ba5df09-71b5-4cb9-8c8b-27942184422c`, status `SUCCESS`.
+- Current node service still has no Railway service domain and no TCP proxy configured.
+- The service configuration still starts the node with `-listen 0.0.0.0:8338` and does not pass `-peer`.
+- The current sampled network-flow records contain internal TCP traffic to RPC port 8080 and no observed TCP flow to P2P port 8338.
+- The node has a persistent `/data` volume of 500 MB. No second node service is currently present in this environment.
+- The official website deployment for commit `02f03eec2efcc847457321a2ae5c6949e76cc20c` completed successfully. This changed only public-facing status wording; it did not change P2P or consensus behavior.
+
+### Updated decision
+
+P2P remains **not demonstrated**. The listener binding is configured, but there is no public/private peer endpoint, configured peer, second node, or observed P2P traffic. Do not mark the network public or multi-node, and do not expose the P2P port until the source-level protocol/security review and isolated two-node test pass. RPC remains private.
