@@ -131,3 +131,33 @@ func TestUnauthenticatedPeerCannotSubmitChain(t *testing.T) {
 	<-done
 	if len(local.Blocks) != 1 { t.Fatalf("unauthenticated peer changed local chain: got %d blocks", len(local.Blocks)) }
 }
+
+func TestSyncRetriesAfterTransientConnectionReset(t *testing.T) {
+	local := core.NewGenesis(1)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	accepted := make(chan struct{}, 2)
+	go func() {
+		for attempt := 0; attempt < 2; attempt++ {
+			conn, err := listener.Accept()
+			if err != nil { return }
+			accepted <- struct{}{}
+			if attempt == 0 { _ = conn.Close(); continue }
+			dec, enc := json.NewDecoder(conn), json.NewEncoder(conn)
+			var hello Message
+			if dec.Decode(&hello) != nil { _ = conn.Close(); return }
+			genesis := core.NewGenesis(1).Blocks[0].Hash
+			_ = enc.Encode(Message{Type:"handshake_ack", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion, Accepted:true})
+			var request Message
+			if dec.Decode(&request) != nil || request.Type != "getchain" { _ = conn.Close(); return }
+			_ = enc.Encode(Message{Type:"chain", Chain:local})
+			_ = conn.Close()
+			return
+		}
+	}()
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	if err := n.Sync(listener.Addr().String()); err != nil { t.Fatalf("sync did not recover after transient reset: %v", err) }
+	if !n.Peers[listener.Addr().String()] { t.Fatal("recovered peer was not registered") }
+	if len(accepted) != 2 { t.Fatalf("expected two connection attempts, got %d", len(accepted)) }
+}
