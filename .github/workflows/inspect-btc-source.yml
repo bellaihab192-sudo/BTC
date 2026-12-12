@@ -42,3 +42,5 @@ jobs:
           path: /tmp/btc-source/btc18
           if-no-files-found: warn
           retention-days: 2
+
+# Re-run source inspection to expose the exact consensus implementation for review.
