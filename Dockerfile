@@ -1,13 +1,19 @@
 FROM golang:1.22-alpine AS build
 RUN apk add --no-cache unzip findutils
 COPY bitcoin_btc_v29_final_launch_gate.zip /tmp/btc-source.zip
+COPY p2p-v31/p2p.go /tmp/p2p-v31.go
+COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
  && test -f "$ROOT/cmd/node/main.go" \
+ && mkdir -p "$ROOT/internal/p2p" \
+ && rm -f "$ROOT/internal/p2p/"*.go \
+ && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
+ && cp /tmp/p2p-v31_test.go "$ROOT/internal/p2p/p2p_test.go" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
+RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
 
 FROM alpine:3.20
 RUN apk add --no-cache su-exec socat
