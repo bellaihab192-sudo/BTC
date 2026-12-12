@@ -1,0 +1,38 @@
+name: Package automatic mining
+on:
+  push:
+    paths:
+      - ".github/scripts/patch_auto_mining.py"
+      - ".github/workflows/package-auto-mining.yml"
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      - name: Patch source, test, build and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc-src
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-src
+          ROOT="$(dirname "$(find /tmp/btc-src -name go.mod -print -quit)")"
+          test -n "$ROOT"
+          python3 .github/scripts/patch_auto_mining.py "$ROOT"
+          cd "$ROOT"
+          gofmt -w cmd/node/main.go
+          go test ./...
+          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
+          rm -f /tmp/bitcoin_btc_v29_final_launch_gate.zip
+          zip -qr /tmp/bitcoin_btc_v29_final_launch_gate.zip .
+          cd "$GITHUB_WORKSPACE"
+          cp /tmp/bitcoin_btc_v29_final_launch_gate.zip bitcoin_btc_v29_final_launch_gate.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bitcoin_btc_v29_final_launch_gate.zip
+          git commit -m "Add wallet-controlled automatic mining worker"
+          git push
