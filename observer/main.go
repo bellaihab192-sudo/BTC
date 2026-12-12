@@ -67,6 +67,7 @@ func (s *server) status(w http.ResponseWriter,r *http.Request) {
 	jsonOut(w,200,map[string]any{"ok":true,"network":"main","genesis_hash":mainnetGenesis,"height":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"verification_progress":info.VerificationProgress,"mode":"read-only; no mint/sign/broadcast"})
 }
 type observeRequest struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"`; ScriptPubKey string `json:"script_pub_key"` }
+func validHex(s string) bool { if s=="" || len(s)%2!=0 { return false }; for _,ch:=range s { if !((ch>='0' && ch<='9') || (ch>='a' && ch<='f') || (ch>='A' && ch<='F')) { return false } }; return true }
 func satoshis(n json.Number) (int64,error) {
 	r,ok:=new(big.Rat).SetString(n.String()); if !ok { return 0,errors.New("invalid BTC amount") }
 	r.Mul(r,big.NewRat(100000000,1)); if !r.IsInt() || !r.Num().IsInt64() { return 0,errors.New("BTC amount is not an exact satoshi value") }; return r.Num().Int64(),nil
@@ -76,10 +77,8 @@ func (s *server) observe(w http.ResponseWriter,r *http.Request) {
 	r.Body=http.MaxBytesReader(w,r.Body,16<<10); defer r.Body.Close()
 	var in observeRequest; dec:=json.NewDecoder(r.Body); dec.DisallowUnknownFields()
 	if err:=dec.Decode(&in); err!=nil { http.Error(w,"invalid JSON",400); return }
-	if len(in.TxID)!=64 { http.Error(w,"txid must be 64 hex characters",400); return }
-	if _,err:=strconv.ParseUint(in.TxID[:16],16,64); err!=nil { http.Error(w,"invalid txid",400); return }
-	if len(in.ScriptPubKey)==0 || len(in.ScriptPubKey)%2!=0 { http.Error(w,"script_pub_key must be even-length hex",400); return }
-	if _,err:=strconv.ParseUint(in.ScriptPubKey[:min(16,len(in.ScriptPubKey))],16,64); err!=nil { http.Error(w,"invalid script_pub_key hex",400); return }
+	if len(in.TxID)!=64 || !validHex(in.TxID) { http.Error(w,"txid must be 64 hex characters",400); return }
+	if !validHex(in.ScriptPubKey) { http.Error(w,"script_pub_key must be non-empty even-length hex",400); return }
 	ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second); defer cancel()
 	info,err:=s.identity(ctx); if err!=nil { jsonOut(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":err.Error()}); return }
 	var tx txInfo
