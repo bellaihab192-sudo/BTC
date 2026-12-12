@@ -44,6 +44,7 @@ type txInfo struct { TxID string `json:"txid"`; Hash string `json:"hash"`; Block
 type server struct { rpc *rpcClient; token string; minConf int64 }
 func (s *server) identity(ctx context.Context) (chainInfo,error) {
 	var info chainInfo
+	if s.rpc==nil { return info,errors.New("Bitcoin Core Mainnet RPC is not configured") }
 	if err:=s.rpc.call(ctx,"getblockchaininfo",[]any{},&info); err!=nil { return info,err }
 	if info.Chain!="main" { return info,fmt.Errorf("wrong Bitcoin network: %s",info.Chain) }
 	var genesis string
@@ -54,7 +55,7 @@ func (s *server) identity(ctx context.Context) (chainInfo,error) {
 }
 func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter,r *http.Request) {
-		if s.token=="" || r.Header.Get("Authorization")!="Bearer "+s.token { http.Error(w,"unauthorized",http.StatusUnauthorized); return }
+		if s.token=="" { http.Error(w,"observer API token is not configured",http.StatusServiceUnavailable); return }; if r.Header.Get("Authorization")!="Bearer "+s.token { http.Error(w,"unauthorized",http.StatusUnauthorized); return }
 		next(w,r)
 	}
 }
@@ -100,13 +101,16 @@ func (s *server) observe(w http.ResponseWriter,r *http.Request) {
 }
 func main() {
 	raw:=os.Getenv("BITCOIN_RPC_URL"); user:=os.Getenv("BITCOIN_RPC_USER"); pass:=os.Getenv("BITCOIN_RPC_PASSWORD"); token:=os.Getenv("OBSERVER_API_TOKEN")
-	if raw=="" || user=="" || pass=="" || token=="" { log.Fatal("BITCOIN_RPC_URL, BITCOIN_RPC_USER, BITCOIN_RPC_PASSWORD, and OBSERVER_API_TOKEN are required") }
-	u,err:=url.Parse(raw); if err!=nil || (u.Scheme!="https" && !(u.Scheme=="http" && (strings.HasSuffix(u.Hostname(),".railway.internal") || net.ParseIP(u.Hostname())!=nil && net.ParseIP(u.Hostname()).IsPrivate()))) { log.Fatal("RPC URL must use HTTPS or a private Railway/private-IP endpoint") }
-	if u.User!=nil { log.Fatal("put RPC credentials in separate environment variables, not the URL") }
 	minConf:=int64(6); if v:=os.Getenv("OBSERVER_CONFIRMATIONS"); v!="" { n,e:=strconv.ParseInt(v,10,64); if e!=nil || n<1 || n>10000 { log.Fatal("OBSERVER_CONFIRMATIONS must be 1..10000") }; minConf=n }
-	s:=&server{rpc:&rpcClient{url:raw,user:user,pass:pass,http:&http.Client{Timeout:12*time.Second}},token:token,minConf:minConf}
-	ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second); defer cancel()
-	if _,err=s.identity(ctx); err!=nil { log.Fatalf("Bitcoin Mainnet startup verification failed: %v",err) }
+	s:=&server{token:token,minConf:minConf}
+	if raw!="" && user!="" && pass!="" {
+		u,err:=url.Parse(raw); if err!=nil || (u.Scheme!="https" && !(u.Scheme=="http" && (strings.HasSuffix(u.Hostname(),".railway.internal") || net.ParseIP(u.Hostname())!=nil && net.ParseIP(u.Hostname()).IsPrivate()))) { log.Fatal("RPC URL must use HTTPS or a private Railway/private-IP endpoint") }
+		if u.User!=nil { log.Fatal("put RPC credentials in separate environment variables, not the URL") }
+		s.rpc=&rpcClient{url:raw,user:user,pass:pass,http:&http.Client{Timeout:12*time.Second}}
+		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
+		if _,err=s.identity(ctx); err!=nil { log.Printf("observer is running in safe unconfigured mode; Mainnet verification pending: %v",err) }
+		cancel()
+	} else { log.Printf("observer is running in safe unconfigured mode; configure private Bitcoin Core Mainnet RPC and API token") }
 	mux:=http.NewServeMux(); mux.HandleFunc("/health",s.health); mux.HandleFunc("/status",s.auth(s.status)); mux.HandleFunc("/observe",s.auth(s.observe))
 	addr:=os.Getenv("PORT"); if addr=="" { addr="8090" }; if !strings.Contains(addr,":") { addr=":"+addr }
 	log.Printf("read-only Bitcoin Mainnet observer listening on %s",addr)
