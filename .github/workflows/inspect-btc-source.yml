@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - "bitcoin_btc_v29_final_launch_gate.zip"
+      - "Dockerfile"
+      - "p2p-v31/**"
       - ".github/workflows/inspect-btc-source.yml"
   workflow_dispatch:
 permissions:
