@@ -79,12 +79,13 @@ func (s *server) observe(w http.ResponseWriter,r *http.Request) {
 	var in observeRequest; dec:=json.NewDecoder(r.Body); dec.DisallowUnknownFields()
 	if err:=dec.Decode(&in); err!=nil { http.Error(w,"invalid JSON",400); return }
 	if len(in.TxID)!=64 || !validHex(in.TxID) { http.Error(w,"txid must be 64 hex characters",400); return }
+	if len(in.BlockHash)!=64 || !validHex(in.BlockHash) { http.Error(w,"block_hash must be 64 hex characters",400); return }
 	if !validHex(in.ScriptPubKey) { http.Error(w,"script_pub_key must be non-empty even-length hex",400); return }
 	ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second); defer cancel()
 	info,err:=s.identity(ctx); if err!=nil { jsonOut(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":err.Error()}); return }
 	var tx txInfo
-	if err=s.rpc.call(ctx,"getrawtransaction",[]any{strings.ToLower(in.TxID),true},&tx); err!=nil { jsonOut(w,502,map[string]any{"state":"transaction_unavailable","error":err.Error()}); return }
-	if tx.BlockHash=="" || tx.Confirmations<=0 { jsonOut(w,200,map[string]any{"state":"unconfirmed","txid":in.TxID,"confirmations":0,"credit_eligible":false}); return }
+	if err=s.rpc.call(ctx,"getrawtransaction",[]any{strings.ToLower(in.TxID),true,strings.ToLower(in.BlockHash)},&tx); err!=nil { jsonOut(w,502,map[string]any{"state":"transaction_unavailable","error":err.Error()}); return }
+	if tx.BlockHash=="" || !strings.EqualFold(tx.BlockHash,in.BlockHash) || tx.Confirmations<=0 { jsonOut(w,200,map[string]any{"state":"unconfirmed","txid":in.TxID,"confirmations":0,"credit_eligible":false}); return }
 	var activeHash string
 	if err=s.rpc.call(ctx,"getblockhash",[]any{info.Blocks-tx.Confirmations+1},&activeHash); err!=nil || !strings.EqualFold(activeHash,tx.BlockHash) { jsonOut(w,200,map[string]any{"state":"reorged_or_not_active","txid":in.TxID,"credit_eligible":false}); return }
 	found:=false; var amount int64
