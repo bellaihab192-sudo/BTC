@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Confirm inspection runner
+        run: echo "Starting isolated BTC source inspection"
       - name: Extract source and run tests
         shell: bash
         run: |
