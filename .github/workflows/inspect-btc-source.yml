@@ -1,0 +1,39 @@
+name: Inspect BTC node source
+on:
+  push:
+    paths:
+      - "bitcoin_btc_v29_final_launch_gate.zip"
+      - ".github/workflows/inspect-btc-source.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source and run tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc-source
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
+          test -d /tmp/btc-source/btc18
+          cd /tmp/btc-source/btc18
+          echo "=== GO FILES ==="
+          find . -name '*.go' -type f | sort
+          echo "=== P2P SYMBOLS ==="
+          grep -RInE 'func .*Listen|func .*Sync|net\.Dial|Accept\(|Handshake|peer|block|genesis' --include='*.go' . | head -n 400 || true
+          echo "=== MODULE ==="
+          cat go.mod
+          echo "=== TESTS ==="
+          go test ./...
+      - name: Upload extracted source for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc18-source-review
+          path: /tmp/btc-source/btc18
+          if-no-files-found: warn
+          retention-days: 2
