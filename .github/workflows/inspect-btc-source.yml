@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract source and verify production build
+      - name: Extract source and verify node build
         shell: bash
         run: |
           set -euo pipefail
@@ -26,17 +26,17 @@ jobs:
           echo "=== MODULE ==="
           cat go.mod
           echo "=== ENTRYPOINTS AND LISTENERS ==="
-          grep -RInE 'func main|flag\.(String|Int|Bool)|ListenAndServe|net\.Listen|os\.Getenv|PORT|RPC|P2P' --include='*.go' . | head -n 300 || true
+          grep -RInE 'func main|flag\\.(String|Int|Bool)|ListenAndServe|net\\.Listen|os\\.Getenv|PORT|RPC|P2P' --include='*.go' . | head -n 300 || true
           echo "=== TESTS ==="
           go test ./...
-          echo "=== BUILD ==="
-          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node .
+          echo "=== NODE BUILD ==="
+          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
           test -x /tmp/btc-node
       - name: Upload extracted source for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: btc18-source-review
+          name: btc-node-source-review
           path: /tmp/btc-source/btc18
           if-no-files-found: warn
           retention-days: 2
