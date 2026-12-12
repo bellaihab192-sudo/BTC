@@ -1,0 +1,17 @@
+FROM golang:1.22-alpine AS build
+RUN apk add --no-cache unzip
+WORKDIR /src
+COPY bitcoin_btc_v29_final_launch_gate.zip /tmp/btc-source.zip
+RUN unzip -q /tmp/btc-source.zip -d /src \
+ && test -f /src/go.mod \
+ && test -f /src/cmd/node/main.go
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/btc-node ./cmd/node
+
+FROM alpine:3.20
+RUN addgroup -S btc && adduser -S -G btc btc
+WORKDIR /app
+COPY --from=build /out/btc-node /usr/local/bin/btc-node
+RUN mkdir -p /var/lib/btc && chown -R btc:btc /var/lib/btc
+USER btc
+EXPOSE 8338 8081
+ENTRYPOINT ["/usr/local/bin/btc-node"]
