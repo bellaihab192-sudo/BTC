@@ -21,8 +21,9 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/btc-source
           unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
-          test -d /tmp/btc-source/btc18
-          cd /tmp/btc-source/btc18
+          ROOT="$(dirname "$(find /tmp/btc-source -name go.mod -print -quit)")"
+          test -n "$ROOT"
+          cd "$ROOT"
           echo "=== SOURCE TREE ==="
           find . -maxdepth 3 -type f | sort
           echo "=== MODULE ==="
@@ -49,6 +50,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: btc-node-source-review
-          path: /tmp/btc-source/btc18
+          path: /tmp/btc-source
           if-no-files-found: warn
           retention-days: 2
