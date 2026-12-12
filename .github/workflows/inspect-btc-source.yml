@@ -13,9 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Confirm inspection runner
-        run: echo "Starting isolated BTC source inspection"
-      - name: Extract source and run tests
+      - name: Extract source and verify production build
         shell: bash
         run: |
           set -euo pipefail
@@ -23,14 +21,17 @@ jobs:
           unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
           test -d /tmp/btc-source/btc18
           cd /tmp/btc-source/btc18
-          echo "=== GO FILES ==="
-          find . -name '*.go' -type f | sort
-          echo "=== P2P SYMBOLS ==="
-          grep -RInE 'func .*Listen|func .*Sync|net\.Dial|Accept\(|Handshake|peer|block|genesis' --include='*.go' . | head -n 400 || true
+          echo "=== SOURCE TREE ==="
+          find . -maxdepth 3 -type f | sort
           echo "=== MODULE ==="
           cat go.mod
+          echo "=== ENTRYPOINTS AND LISTENERS ==="
+          grep -RInE 'func main|flag\.(String|Int|Bool)|ListenAndServe|net\.Listen|os\.Getenv|PORT|RPC|P2P' --include='*.go' . | head -n 300 || true
           echo "=== TESTS ==="
           go test ./...
+          echo "=== BUILD ==="
+          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node .
+          test -x /tmp/btc-node
       - name: Upload extracted source for review
         if: always()
         uses: actions/upload-artifact@v4
