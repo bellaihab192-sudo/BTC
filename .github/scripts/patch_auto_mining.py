@@ -139,7 +139,7 @@ new = '''\t// Automatic mining runs in the background after one explicit wallet 
 \t\t\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error":"mining is locked until the 5,000,000 BTC Genesis reserve is committed to consensus and verified"})
 \t\t\treturn
 \t\t}
-\t\tvar req struct { Address string \`json:"address"\` }
+\t\tvar req struct { Address string `json:"address"` }
 \t\tif err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil { http.Error(w, "invalid JSON", http.StatusBadRequest); return }
 \t\tif !strings.HasPrefix(req.Address, core.AddressPrefix) || len(req.Address) != len(core.AddressPrefix)+64 { http.Error(w, "invalid miner address", http.StatusBadRequest); return }
 \t\tminingMu.Lock()
