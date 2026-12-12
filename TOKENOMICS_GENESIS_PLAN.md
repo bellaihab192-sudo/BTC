@@ -16,36 +16,53 @@ consensus change or public launch.
 - User-stated reference price: USD 64,000 per BTC; this is not a guaranteed market price.
 - Arithmetic reference valuation of the requested reserve: USD 320,000,000,000. This is not proof of backing, market capitalization, or executable liquidity.
 
-## Integer-safe candidate subsidy schedule
+## Corrected integer-safe subsidy schedule
 
-Keeping the 210,000-block halving interval, an initial subsidy of
-3,809,523,816 base units (38.09523816 BTC) produces a total theoretical mining
-subsidy of 1,599,999,999,990,000 base units (15,999,999.9999 BTC) when every
-subsidy is claimed. The remaining 10,000 base units (0.0001 BTC) are left
-unissued because subsidies are integer-divided by two at each halving.
+The current prototype has an empty height-0 genesis block. Its first rewarded
+block is height 1, and `Reward(height)` currently halves at heights divisible
+by 210,000. Therefore the first subsidy era contains 209,999 rewarded blocks
+(heights 1 through 209,999), while later eras contain 210,000 blocks each.
+The earlier draft incorrectly counted 210,000 rewards in the first era.
+
+To preserve the existing halving boundary at height 210,000 and keep total
+scheduled mining issuance at or below the 16,000,000 BTC budget, the largest
+integer initial subsidy that fits is:
+
+- Initial subsidy: 3,809,532,887 base units (38.09532887 BTC)
+- Halving rule: `initial_subsidy >> (height / 210000)`
+- First era: heights 1–209,999 (209,999 rewards)
+- Second era: heights 210,000–419,999 (210,000 rewards)
+- Subsequent eras: 210,000 rewards per era until integer subsidy reaches zero.
+- Sum of all scheduled mining subsidies: 1,599,999,999,227,113 base units
+  (15,999,999.99227113 BTC), assuming every permitted subsidy is claimed.
+- Unused portion of the 16,000,000 BTC mining budget: 772,887 base units
+  (0.00772887 BTC), due to integer truncation and the shorter first era.
 
 Therefore:
 
 - Genesis reserve: 500,000,000,000,000 base units
-- Maximum scheduled mining issuance: 1,599,999,999,990,000 base units
-- Combined maximum scheduled issuance: 2,099,999,999,990,000 base units
+- Maximum scheduled mining issuance: 1,599,999,999,227,113 base units
+- Combined maximum scheduled issuance: 2,099,999,999,227,113 base units
 - Hard ceiling: 2,100,000,000,000,000 base units
-- Headroom below ceiling: 10,000 base units
+- Headroom below ceiling: 772,887 base units
 
-The consensus implementation must enforce both the per-block subsidy and the
+This schedule is a mathematical proposal, not an implemented consensus change.
+The consensus implementation must enforce both per-block subsidy and the
 global issuance ceiling. Unclaimed block subsidies do not become spendable.
 Transaction fees are transfers of existing coins, not new issuance.
 
 ## Mandatory implementation requirements
 
 1. Add a genesis allocation output for exactly 5,000,000 BTC to a treasury
-   public key/address created in a controlled key ceremony. Never commit a
-   private key, seed phrase, or signing secret to GitHub, Railway variables,
-   logs, or chat.
-2. Change the consensus subsidy constant to 3,809,523,816 base units and retain
-   the 210,000-block halving interval.
-3. Enforce that replayed canonical chain state never exceeds the 21,000,000 BTC
-   hard ceiling, including genesis allocation plus all claimed coinbase rewards.
+   public key/address created in a controlled key ceremony. The public key is
+   a required consensus input: without it, a deterministic spendable treasury
+   output cannot be constructed. Never commit a private key, seed phrase, or
+   signing secret to GitHub, Railway variables, logs, or chat.
+2. Change the consensus subsidy constant to 3,809,532,887 base units and retain
+   the current 210,000-block halving boundary.
+3. Make genesis reserve value part of canonical issued-supply accounting and
+   replay. Enforce that genesis allocation plus all claimed coinbase rewards
+   never exceeds the 21,000,000 BTC hard ceiling.
 4. Update the genesis hash, network ID, consensus tests, node configuration,
    wallet network parameters, explorer identity and every peer configuration.
 5. Treat this as a consensus-breaking genesis reset. Existing candidate-chain
@@ -65,7 +82,11 @@ Transaction fees are transfers of existing coins, not new issuance.
 ## Current-state warning
 
 The current candidate manifest still specifies a 50 BTC initial reward and
-contains a prior candidate genesis hash. The running Railway environment is
-named `testnet`; successful service deployments do not establish a public
-mainnet launch. This proposal has no effect until implemented, tested, audited,
-and adopted by all nodes under a new genesis identity.
+contains a prior candidate genesis hash. The Railway environment is named
+`testnet`. Latest deployments of the two node services and observer report
+SUCCESS, but runtime logs show the second node's initial peer sync was reset
+by the first node's public TCP proxy. Service startup alone does not prove
+peer handshake, chain synchronization, consensus health, or public mainnet.
+
+This proposal has no effect until implemented, tested, audited, and adopted by
+all nodes under a new genesis identity.
