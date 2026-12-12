@@ -67,7 +67,7 @@ func (s *server) status(w http.ResponseWriter,r *http.Request) {
 	info,err:=s.identity(ctx); if err!=nil { jsonOut(w,503,map[string]any{"ok":false,"error":err.Error()}); return }
 	jsonOut(w,200,map[string]any{"ok":true,"network":"main","genesis_hash":mainnetGenesis,"height":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"verification_progress":info.VerificationProgress,"mode":"read-only; no mint/sign/broadcast"})
 }
-type observeRequest struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"`; ScriptPubKey string `json:"script_pub_key"` }
+type observeRequest struct { TxID string `json:"txid"`; BlockHash string `json:"block_hash"`; Vout uint32 `json:"vout"`; ScriptPubKey string `json:"script_pub_key"` }
 func validHex(s string) bool { if s=="" || len(s)%2!=0 { return false }; for _,ch:=range s { if !((ch>='0' && ch<='9') || (ch>='a' && ch<='f') || (ch>='A' && ch<='F')) { return false } }; return true }
 func satoshis(n json.Number) (int64,error) {
 	r,ok:=new(big.Rat).SetString(n.String()); if !ok { return 0,errors.New("invalid BTC amount") }
