@@ -145,10 +145,29 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	return nil
 }
 func (n *Node) Sync(addr string) error {
-	conn, e := net.DialTimeout("tcp", addr, 3*time.Second)
+	// A public TCP proxy can reset connections briefly while its target
+	// container is becoming ready. Retry the complete authenticated exchange.
+	delays := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+	var lastErr error
+	for attempt := 0; attempt <= len(delays); attempt++ {
+		if err := n.syncOnce(addr); err == nil {
+			n.AddPeer(addr)
+			return nil
+		} else {
+			lastErr = err
+		}
+		if attempt < len(delays) {
+			time.Sleep(delays[attempt])
+		}
+	}
+	return lastErr
+}
+
+func (n *Node) syncOnce(addr string) error {
+	conn, e := net.DialTimeout("tcp", addr, 5*time.Second)
 	if e != nil { return e }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(20*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(25*time.Second))
 	n.Mu.Lock()
 	genesis := n.Chain.Blocks[0].Hash
 	n.Mu.Unlock()
@@ -164,9 +183,7 @@ func (n *Node) Sync(addr string) error {
 	var m Message
 	if e = dec.Decode(&m); e != nil { return e }
 	if m.Type != "chain" || m.Chain == nil { return errors.New("invalid peer response") }
-	if e = n.acceptChain(m.Chain); e != nil { return e }
-	n.AddPeer(addr)
-	return nil
+	return n.acceptChain(m.Chain)
 }
 func (n *Node) Broadcast() {
 	n.Mu.Lock()
