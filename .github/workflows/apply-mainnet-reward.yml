@@ -1,0 +1,76 @@
+name: Apply Mainnet reward schedule
+on:
+  push:
+    paths:
+      - .github/workflows/apply-mainnet-reward.yml
+permissions:
+  contents: write
+jobs:
+  patch-consensus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch canonical node source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc-src
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-src
+          ROOT="$(dirname "$(find /tmp/btc-src -name go.mod -print -quit)")"
+          test -f "$ROOT/internal/core/types.go"
+          python3 - "$ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          p = root / "internal/core/types.go"
+          s = p.read_text()
+          old = 'NetworkID                = "btc-mainnet-candidate-v8"'
+          new = 'NetworkID                = "btc-mainnet-candidate-v9"'
+          if old not in s or 'InitialReward      int64 = 50 * Unit' not in s:
+              raise SystemExit("Unexpected consensus source; refusing unsafe patch")
+          s = s.replace(old, new).replace('InitialReward      int64 = 50 * Unit', 'InitialReward      int64 = 3_809_532_887')
+          p.write_text(s)
+          p = root / "internal/core/core_test.go"
+          s = p.read_text()
+          s = s.replace('if Reward(HalvingInterval) != 25*Unit {', 'if Reward(HalvingInterval) != 1_904_766_443 {')
+          s = s.replace('d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1', '1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476')
+          old_test = '''func TestRewardHalving(t *testing.T) {
+          	if Reward(HalvingInterval) != 1_904_766_443 {
+          		t.Fatal("halving")
+          	}
+          }'''
+          new_test = '''func TestRewardHalving(t *testing.T) {
+          	if Reward(0) != 3_809_532_887 {
+          		t.Fatalf("initial reward: %d", Reward(0))
+          	}
+          	if Reward(HalvingInterval) != 1_904_766_443 {
+          		t.Fatalf("first halving: %d", Reward(HalvingInterval))
+          	}
+          	if Reward(2*HalvingInterval) != 952_383_221 {
+          		t.Fatalf("second halving: %d", Reward(2*HalvingInterval))
+          	}
+          }'''
+          if old_test not in s:
+              raise SystemExit("Reward test block differs; refusing unsafe patch")
+          p.write_text(s.replace(old_test, new_test))
+          p = root / "network/mainnet-candidate.json"
+          s = p.read_text().replace('btc-mainnet-candidate-v8', 'btc-mainnet-candidate-v9')
+          s = s.replace('"initial_reward_base_units": 5000000000', '"initial_reward_base_units": 3809532887')
+          s = s.replace('d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1', '1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476')
+          s = s.replace('Candidate only; do not use for public mainnet until consensus, mining, networking, wallet and security audits are finalized.', 'Candidate only; reward schedule updated to 3,809,532,887 base units with 210,000-block halvings. Genesis reserve key ceremony and production launch gates remain incomplete.')
+          p.write_text(s)
+          p = root / "README.md"
+          s = p.read_text().replace('btc-mainnet-candidate-v8', 'btc-mainnet-candidate-v9')
+          s = s.replace('Initial block subsidy: 50 BTC; halving interval: 210,000 blocks', 'Initial block subsidy: 38.09532887 BTC; halving interval: 210,000 blocks')
+          s = s.replace('d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1', '1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476')
+          p.write_text(s)
+          PY
+          cd "$ROOT"
+          gofmt -w internal/core/types.go internal/core/core_test.go
+          go test ./...
+          cd "$GITHUB_WORKSPACE"
+          rm -f bitcoin_btc_v29_final_launch_gate.zip
+          (cd "$ROOT" && zip -qr "$GITHUB_WORKSPACE/bitcoin_btc_v29_final_launch_gate.zip" .)
+          git add bitcoin_btc_v29_final_launch_gate.zip
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update candidate consensus reward schedule to V9"
+          git push
