@@ -27,8 +27,18 @@ jobs:
           find . -maxdepth 3 -type f | sort
           echo "=== MODULE ==="
           cat go.mod
-          echo "=== ENTRYPOINTS AND LISTENERS ==="
-          grep -RInE 'func main|flag\\.(String|Int|Bool)|ListenAndServe|net\\.Listen|os\\.Getenv|PORT|RPC|P2P' --include='*.go' . | head -n 300 || true
+          echo "=== CORE SYMBOLS ==="
+          grep -nE 'NetworkID|InitialReward|func NewGenesis|func \(c \*Chain\) (MineAt|AddBlock)|func Reward|Issued|func blockHash' internal/core/types.go
+          echo "=== NODE SYMBOLS ==="
+          grep -nE 'func main|/mine|ListenAndServe|network_status|mine|miner|Mining|sync' cmd/node/main.go | head -n 250
+          echo "=== NODE STARTUP ==="
+          sed -n '1,180p' cmd/node/main.go
+          echo "=== NODE MINING HANDLERS ==="
+          grep -n -B 12 -A 45 'HandleFunc("/mine"' cmd/node/main.go || true
+          echo "=== CORE GENESIS AND MINING IMPLEMENTATION ==="
+          grep -n -A 90 -E '^func NewGenesis|^func \(c \*Chain\) MineAt|^func \(c \*Chain\) AddBlock|^func Reward|^func blockHash' internal/core/types.go
+          echo "=== WALLET MINING UI / API ==="
+          grep -RInE 'بدء التعدين|إيقاف التعدين|/mine|mining' web cmd --exclude='*.sum' | head -n 250 || true
           echo "=== TESTS ==="
           go test ./...
           echo "=== NODE BUILD ==="
@@ -42,5 +52,3 @@ jobs:
           path: /tmp/btc-source/btc18
           if-no-files-found: warn
           retention-days: 2
-
-# Re-run source inspection to expose the exact consensus implementation for review.
