@@ -10,10 +10,10 @@ WORKDIR /buildsrc
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
 
 FROM alpine:3.20
+RUN apk add --no-cache su-exec
 RUN addgroup -S btc && adduser -S -G btc btc
-RUN mkdir -p /var/lib/btc && chown -R btc:btc /var/lib/btc
+RUN mkdir -p /var/lib/btc && chown btc:btc /var/lib/btc
 COPY --from=build /out-btc-node /usr/local/bin/btc-node
 WORKDIR /var/lib/btc
-USER btc
 EXPOSE 8338 8081
-ENTRYPOINT ["/usr/local/bin/btc-node"]
+ENTRYPOINT ["/bin/sh","-c","chown btc:btc /var/lib/btc && exec su-exec btc /usr/local/bin/btc-node"]
