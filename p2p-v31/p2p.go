@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"sync"
 	"time"
@@ -66,8 +67,12 @@ func (n *Node) handle(conn net.Conn) {
 			accepted := m.NetworkID == core.NetworkID && m.GenesisHash == genesis && m.Protocol == ProtocolVersion
 			response := Message{Type:"handshake_ack", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion, Accepted:accepted}
 			if !accepted { response.Reason = "network, genesis, or protocol mismatch" }
-			if json.NewEncoder(conn).Encode(response) != nil || !accepted { return }
-			authenticated = true
+			if json.NewEncoder(conn).Encode(response) != nil || !accepted {
+                log.Printf("P2P V31 handshake rejected remote=%s reason=%s", conn.RemoteAddr(), response.Reason)
+                return
+            }
+            log.Printf("P2P V31 handshake accepted remote=%s network=%s protocol=%d", conn.RemoteAddr(), core.NetworkID, ProtocolVersion)
+            authenticated = true
 			continue
 		}
 		if m.Type == "getchain" {
@@ -152,8 +157,13 @@ func (n *Node) Sync(addr string) error {
 	var lastErr error
 	for attempt := 0; attempt <= len(delays); attempt++ {
 		if err := n.syncOnce(addr); err == nil {
-			n.AddPeer(addr)
-			return nil
+            n.AddPeer(addr)
+            n.Mu.Lock()
+            height := len(n.Chain.Blocks) - 1
+            genesis := n.Chain.Blocks[0].Hash
+            n.Mu.Unlock()
+            log.Printf("P2P V31 sync complete peer=%s height=%d genesis=%s", addr, height, genesis)
+            return nil
 		} else {
 			lastErr = err
 			var networkErr net.Error
