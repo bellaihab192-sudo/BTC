@@ -8,7 +8,6 @@ FROM alpine:3.20
 RUN addgroup -S observer && adduser -S -G observer observer \
     && mkdir -p /data && chown observer:observer /data
 COPY --from=build /observer /usr/local/bin/observer
-VOLUME ["/data"]
 EXPOSE 8080
 USER observer
 ENTRYPOINT ["/usr/local/bin/observer"]
