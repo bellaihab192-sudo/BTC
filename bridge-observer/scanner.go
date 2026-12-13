@@ -31,7 +31,15 @@ type scannedBlock struct {
 }
 
 func readScanCursor(path string, start int64, rpc rpcClient) (scanCursor, error) {
-	raw, err := os.ReadFile(path)
+	var raw []byte
+	var err error
+	if observerObjectStore != nil {
+		var found bool
+		raw, found, err = observerObjectStore.get("scan-cursor.json")
+		if err == nil && !found { err = os.ErrNotExist }
+	} else {
+		raw, err = os.ReadFile(path)
+	}
 	if err == nil {
 		var c scanCursor
 		if err = json.Unmarshal(raw, &c); err != nil { return c, errors.New("scan cursor is corrupt; refusing to guess scan position") }
@@ -49,10 +57,15 @@ func readScanCursor(path string, start int64, rpc rpcClient) (scanCursor, error)
 }
 
 func writeScanCursor(path string, c scanCursor) error {
+	b, err := json.Marshal(c)
+	if err != nil { return err }
+	b = append(b, '\n')
+	if observerObjectStore != nil {
+		return observerObjectStore.put("scan-cursor.json", b)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { return err }
-	b, err := json.Marshal(c); if err != nil { return err }
 	tmp := path + ".tmp"
-	if err = os.WriteFile(tmp, append(b, '\n'), 0600); err != nil { return err }
+	if err = os.WriteFile(tmp, b, 0600); err != nil { return err }
 	return os.Rename(tmp, path)
 }
 
