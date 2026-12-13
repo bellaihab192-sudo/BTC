@@ -61,6 +61,12 @@ func main() {
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
 	if len(cfg.scripts)==0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain at least one approved scriptPubKey; observer will not accept arbitrary destinations") }
 
+	storeCtx, storeCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	observerStore, err = newS3StateStore(storeCtx)
+	storeCancel()
+	if err != nil { log.Fatalf("initialize durable S3 state store: %v", err) }
+	if observerStore != nil { log.Printf("observer state persistence enabled: S3 object storage") } else { log.Printf("WARNING: observer is using local-disk state; persistence is not guaranteed across redeploys") }
+
 	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
 	if journalPath=="" { journalPath="/data/events.jsonl" }
 	journal,err:=openEventJournal(journalPath); if err!=nil { log.Fatalf("open durable observation journal: %v",err) }; defer journal.close()
