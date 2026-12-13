@@ -56,3 +56,11 @@ func TestBearerAuthentication(t *testing.T) {
 		if (tc.want == http.StatusNoContent) != called { t.Errorf("%s: handler invocation mismatch", tc.name) }
 	}
 }
+
+func TestParseHexAmountRejectsMalformedValues(t *testing.T) {
+ for _,bad:=range []string{"","0x","0xnope","-0x1"} { if _,err:=parseHexAmount(bad);err==nil { t.Fatalf("accepted malformed quantity %q",bad) } }
+ got,err:=parseHexAmount("0xde0b6b3a7640000")
+ if err!=nil||got!="1000000000000000000" { t.Fatalf("got %q, err %v",got,err) }
+ got,err=parseHexAmount("0x0")
+ if err!=nil||got!="0" { t.Fatalf("zero got %q, err %v",got,err) }
+}
