@@ -93,7 +93,7 @@ func allowed(from,to string) bool {
  switch from {
  case "observed": return to=="confirming"||to=="rejected"||to=="reorged"||to=="manual_review"
  case "confirming": return to=="finalized"||to=="rejected"||to=="reorged"||to=="manual_review"
- case "manual_review": return to=="confirming"||to=="finalized"||to=="rejected"||to=="reorged"
+ case "manual_review": return to=="confirming"||to=="rejected"||to=="reorged"
  default: return false
  }
 }
