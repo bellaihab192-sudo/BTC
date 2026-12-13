@@ -5,7 +5,7 @@ import (
  "testing"
  "time"
 )
-func sample() Event { return Event{NetworkID:"btc-mainnet-v10",NetworkGenesis:"genesis-abc",AssetKey:"ethereum:erc20:USDC",TxID:"0xabc",EventIndex:2,BlockID:"0xblock",Height:99,To:"btc-address",AmountBaseUnits:"1000000",Decimals:6,ObservedAt:time.Date(2026,1,1,0,0,0,0,time.UTC),Finality:1,VerificationSource:"test-fixture"} }
+func sample() Event { return Event{NetworkID:"btc-mainnet-v10",NetworkGenesis:"genesis-abc",AssetKey:"ethereum:erc20:USDC",TxID:"0xabc",EventIndex:2,BlockID:"0xblock",Height:99,To:"btc-address",AmountBaseUnits:"1000000",Decimals:6,ObservedAt:time.Date(2026,1,1,0,0,0,0,time.UTC),Finality:1,RequiredFinality:12,VerificationSource:"test-fixture"} }
 func TestAppendIsIdempotentAndPersistent(t *testing.T) {
  path:=filepath.Join(t.TempDir(),"journal.json"); j,err:=Open(path,"btc-mainnet-v10","genesis-abc"); if err!=nil { t.Fatal(err) }
  first,created,err:=j.AppendObservation(sample()); if err!=nil||!created { t.Fatalf("first append: %v %v",created,err) }
@@ -15,6 +15,9 @@ func TestAppendIsIdempotentAndPersistent(t *testing.T) {
 func TestNetworkIdentityAndStateTransitions(t *testing.T) {
  j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc"); if err!=nil { t.Fatal(err) }
  e,_,err:=j.AppendObservation(sample()); if err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"finalized",12); err==nil { t.Fatal("observed event finalized without confirming state") }
+ if _,err=j.Transition(e.EventID,"confirming",1); err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"finalized",11); err==nil { t.Fatal("event finalized below required finality") }
  if _,err=j.Transition(e.EventID,"finalized",12); err!=nil { t.Fatal(err) }
  if _,err=j.Transition(e.EventID,"reorged",0); err==nil { t.Fatal("finalized event must be immutable") }
  bad:=sample(); bad.NetworkGenesis="other-genesis"; if _,_,err=j.AppendObservation(bad); err==nil { t.Fatal("foreign network event accepted") }
@@ -54,4 +57,11 @@ func TestJournalStatusNeverEnablesCredits(t *testing.T) {
  for _,key:=range []string{"ingestion_enabled","bridge_execution_enabled","mint_credit_enabled","market_data_enabled"} {
   if status[key]!=false { t.Fatalf("%s unexpectedly enabled",key) }
  }
+}
+
+func TestRequiresExplicitFinalityPolicy(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ e:=sample();e.RequiredFinality=0
+ if _,_,err=j.AppendObservation(e);err==nil { t.Fatal("event without a finality policy was accepted") }
 }
