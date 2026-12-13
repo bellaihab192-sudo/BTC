@@ -51,28 +51,66 @@ All amounts use integer base units. Floating-point amounts are prohibited. Each 
 - Run adversarial tests for duplicate events, replay, partial failure, chain reorgs, RPC disagreement, signer outage, and database recovery.
 - Complete independent security review before accepting any public funds.
 
-## 6. Network registry status
+## 6. Network and asset registry status
 
-| Network | Adapter status | Deposits | Withdrawals | Required next work |
-|---|---|---:|---:|---|
-| Ethereum | Not implemented | Disabled | Disabled | Verify chain ID and genesis identity; deploy audited lock/mint/burn contracts; independent event finality and signer policy |
-| BNB Chain | Not implemented | Disabled | Disabled | Verify chain ID and genesis identity; deploy audited lock/mint/burn contracts; independent event finality and signer policy |
-| Solana | Not implemented | Disabled | Disabled | Verify genesis identity; deploy audited program; finalized transaction verifier and signer policy |
-| XRP Ledger | Not implemented | Disabled | Disabled | Verify network identity; establish validated-ledger proof policy and destination-tag handling |
-| BTC Mainnet observer | Read-only observer only | Disabled | Disabled | Observer cannot credit the local chain; select separate custody/verification model before any bridge |
-| Ethereum | Not implemented | Disabled | Disabled | Chain identity, contract, event verifier, finality policy, signer model |
-| BNB Chain | Not implemented | Disabled | Disabled | Chain identity, contract, event verifier, finality policy, signer model |
-| Solana | Not implemented | Disabled | Disabled | Genesis identity, program, finalized transaction verifier, signer model |
-| XRP Ledger | Not implemented | Disabled | Disabled | Network identity, validated-ledger proof policy, destination-tag handling |
-| USDT / USDC | Not implemented | Disabled | Disabled | Separate adapter per issuing network and canonical token contract/mint |
+Network identity and asset identity are separate records. The network registry contains one row per chain; the asset registry contains one row per native or token asset. An asset is not bridgeable until its canonical identifier and verifier are configured and independently checked.
 
-## 7. Release gates
+| Network | Chain identity | Adapter | Deposits | Withdrawals |
+|---|---|---|---:|---:|
+| BTC Mainnet observer | Bitcoin genesis hash | Read-only observer only | Disabled | Disabled |
+| Ethereum | EVM chain ID + genesis hash | Not implemented | Disabled | Disabled |
+| BNB Smart Chain | EVM chain ID + genesis hash | Not implemented | Disabled | Disabled |
+| Solana | Genesis identity | Not implemented | Disabled | Disabled |
+| XRP Ledger | Network / validated-ledger identity | Not implemented | Disabled | Disabled |
+| Local BTC chain | `btc-mainnet-v10` | Native consensus | Native transfers only | Native transfers only |
+
+| Asset key | Network | Canonical asset identifier | Status |
+|---|---|---|---|
+| `btc:native` | Local BTC chain | `btc:native` | Native asset |
+| `ethereum:native:ETH` | Ethereum | Native asset | Observe/configure only; disabled |
+| `ethereum:erc20:USDT` | Ethereum | Contract address required | Unconfigured; disabled |
+| `ethereum:erc20:USDC` | Ethereum | Contract address required | Unconfigured; disabled |
+| `bsc:native:BNB` | BNB Smart Chain | Native asset | Observe/configure only; disabled |
+| `bsc:erc20:USDT` | BNB Smart Chain | Contract address required | Unconfigured; disabled |
+| `bsc:erc20:USDC` | BNB Smart Chain | Contract address required | Unconfigured; disabled |
+| `solana:native:SOL` | Solana | Native asset | Observe/configure only; disabled |
+| `solana:spl:USDT` | Solana | Mint address required | Unconfigured; disabled |
+| `solana:spl:USDC` | Solana | Mint address required | Unconfigured; disabled |
+| `xrpl:native:XRP` | XRP Ledger | Native asset | Observe/configure only; disabled |
+
+Do not treat the asset keys above as verified contract or mint addresses. Canonical identifiers must be populated from authoritative issuer/network sources and checked against the configured network identity before any adapter can accept events.
+
+## 7. GROSS CHAIN event journal contract
+
+GROSS CHAIN must index observed market and bridge events without granting the indexer authority to mint, burn, unlock, or credit assets. The journal is an append-only evidence record; execution and accounting are separate services.
+
+Every normalized event must carry:
+- `event_id`: deterministic idempotency key derived from immutable network identity, transaction ID, and event/output index (or ledger sequence/index where applicable).
+- `network_id` and `network_genesis`: chain identity verified by the adapter, never a user-supplied label alone.
+- `asset_key`: chain-qualified asset registry key; token contract/mint is mandatory for non-native assets.
+- `tx_id`, `event_index`, `block_or_ledger_id`, and `block_height_or_ledger_index`.
+- `from`, `to`, `amount_base_units` as an integer string, and `decimals` from the verified asset registry.
+- `observed_at`, `confirmations_or_finality`, and `verification_source`.
+- `state`: `observed`, `confirming`, `finalized`, `reorged`, `rejected`, or `manual_review`.
+- `journal_version` and a content hash so records can be audited.
+
+Journal invariants:
+1. A unique constraint on `event_id` makes ingestion idempotent; replaying the same event must not create a second credit intent.
+2. State transitions are monotonic except that a chain reorganization may move a non-final event to `reorged`; a finalized event is never silently rewritten.
+3. A reorged, rejected, or unfinalized event cannot create a spendable local-chain balance.
+4. A finalized observation creates at most one separate credit-intent record. That intent remains non-executable until the bridge verifier and custody policy authorize it.
+5. Market observations (price, pool reserves, volume, liquidity) are stored separately from bridge deposits and liabilities. Quotes must identify source, timestamp, asset identity, and confidence; stale or missing observations are not displayed as live liquidity.
+6. Reconciliation compares finalized deposits, minted/credited liabilities, signer-held or contract-held reserves, withdrawals, and pending intents per asset. Any mismatch pauses that asset route.
+
+This contract is an indexing and audit boundary only. It does not itself implement an adapter, prove external finality, or enable bridge transfers.
+
+## 8. Release gates
 
 - [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.
 - [ ] Select and document a custody/verification model independently for each target chain.
 - [ ] Implement Bitcoin read-only observer against an independently operated Bitcoin node.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
-- [ ] Implement a durable event journal with idempotent processing.
+- [ ] Implement the durable, idempotent GROSS CHAIN event journal defined above.
 - [ ] Complete testnet-only end-to-end tests with valueless test assets.
 - [ ] Audit the candidate-chain credit/withdrawal state machine.
 - [ ] Publish signer identities/policy and reserve addresses only after the custody model is chosen.
