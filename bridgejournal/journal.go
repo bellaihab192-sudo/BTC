@@ -1,0 +1,109 @@
+package bridgejournal
+
+import (
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "math/big"
+ "os"
+ "path/filepath"
+ "sort"
+ "strings"
+ "sync"
+ "time"
+)
+
+const Version = 1
+
+type Event struct {
+ EventID string `json:"event_id"`
+ NetworkID string `json:"network_id"`
+ NetworkGenesis string `json:"network_genesis"`
+ AssetKey string `json:"asset_key"`
+ TxID string `json:"tx_id"`
+ EventIndex uint32 `json:"event_index"`
+ BlockID string `json:"block_or_ledger_id"`
+ Height uint64 `json:"block_height_or_ledger_index"`
+ From string `json:"from,omitempty"`
+ To string `json:"to,omitempty"`
+ AmountBaseUnits string `json:"amount_base_units"`
+ Decimals uint8 `json:"decimals"`
+ ObservedAt time.Time `json:"observed_at"`
+ Finality uint64 `json:"confirmations_or_finality"`
+ VerificationSource string `json:"verification_source"`
+ State string `json:"state"`
+ Version int `json:"journal_version"`
+ ContentHash string `json:"content_hash"`
+}
+type diskState struct {
+ Version int `json:"version"`
+ NetworkID string `json:"network_id"`
+ NetworkGenesis string `json:"network_genesis"`
+ Events map[string]Event `json:"events"`
+}
+type Journal struct { mu sync.RWMutex; path string; state diskState }
+
+func Open(path, networkID, genesis string) (*Journal,error) {
+ if strings.TrimSpace(path)=="" || strings.TrimSpace(networkID)=="" || strings.TrimSpace(genesis)=="" { return nil,errors.New("journal path and immutable local network identity are required") }
+ j:=&Journal{path:path,state:diskState{Version:Version,NetworkID:networkID,NetworkGenesis:genesis,Events:map[string]Event{}}}
+ b,err:=os.ReadFile(path)
+ if err==nil {
+  var st diskState
+  if err=json.Unmarshal(b,&st); err!=nil { return nil,fmt.Errorf("decode journal: %w",err) }
+  if st.Version!=Version || st.NetworkID!=networkID || st.NetworkGenesis!=genesis || st.Events==nil { return nil,errors.New("journal identity or version mismatch") }
+  for id,e:=range st.Events { if id!=e.EventID || e.ContentHash!=contentHash(e) { return nil,fmt.Errorf("journal integrity failure for event %s",id) } }
+  j.state=st
+ } else if !os.IsNotExist(err) { return nil,err }
+ return j,nil
+}
+func eventID(e Event) string {
+ raw:=strings.Join([]string{e.NetworkGenesis,e.TxID,fmt.Sprint(e.EventIndex)},"|")
+ h:=sha256.Sum256([]byte("gross-chain/event/v1\x00"+raw)); return hex.EncodeToString(h[:])
+}
+func contentHash(e Event) string { e.ContentHash=""; b,_:=json.Marshal(e); h:=sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+// AppendObservation is an internal adapter API. It never credits, mints, unlocks or spends assets.
+func (j *Journal) AppendObservation(e Event) (Event,bool,error) {
+ j.mu.Lock(); defer j.mu.Unlock()
+ if e.NetworkID!=j.state.NetworkID || e.NetworkGenesis!=j.state.NetworkGenesis { return Event{},false,errors.New("event belongs to a different network identity") }
+ if strings.TrimSpace(e.AssetKey)=="" || strings.TrimSpace(e.TxID)=="" || strings.TrimSpace(e.BlockID)=="" || strings.TrimSpace(e.VerificationSource)=="" { return Event{},false,errors.New("asset, transaction, block, and verification source are required") }
+ n,ok:=new(big.Int).SetString(e.AmountBaseUnits,10); if !ok || n.Sign()<=0 || strings.HasPrefix(e.AmountBaseUnits,"+") { return Event{},false,errors.New("amount_base_units must be a positive integer string") }
+ if e.Decimals>30 { return Event{},false,errors.New("asset decimals out of range") }
+ if e.ObservedAt.IsZero() { e.ObservedAt=time.Now().UTC() }; e.ObservedAt=e.ObservedAt.UTC(); e.State="observed"; e.Version=Version
+ id:=eventID(e); if old,exists:=j.state.Events[id]; exists { return old,false,nil }
+ e.EventID=id; e.ContentHash=contentHash(e)
+ next:=j.state; next.Events=make(map[string]Event,len(j.state.Events)+1); for k,v:=range j.state.Events { next.Events[k]=v }; next.Events[id]=e
+ if err:=j.persist(next); err!=nil { return Event{},false,err }; j.state=next; return e,true,nil
+}
+func allowed(from,to string) bool {
+ switch from {
+ case "observed": return to=="confirming"||to=="finalized"||to=="rejected"||to=="reorged"||to=="manual_review"
+ case "confirming": return to=="finalized"||to=="rejected"||to=="reorged"||to=="manual_review"
+ case "manual_review": return to=="confirming"||to=="finalized"||to=="rejected"||to=="reorged"
+ default: return false
+ }
+}
+// Transition makes finalized and rejected events immutable terminal records.
+func (j *Journal) Transition(id,nextState string,finality uint64) (Event,error) {
+ j.mu.Lock(); defer j.mu.Unlock(); e,ok:=j.state.Events[id]; if !ok { return Event{},errors.New("unknown event") }
+ if !allowed(e.State,nextState) { return Event{},fmt.Errorf("invalid event state transition %s -> %s",e.State,nextState) }
+ e.State=nextState; e.Finality=finality; e.ContentHash=contentHash(e)
+ next:=j.state; next.Events=make(map[string]Event,len(j.state.Events)); for k,v:=range j.state.Events { next.Events[k]=v }; next.Events[id]=e
+ if err:=j.persist(next); err!=nil { return Event{},err }; j.state=next; return e,nil
+}
+func (j *Journal) persist(st diskState) error {
+ if err:=os.MkdirAll(filepath.Dir(j.path),0700); err!=nil { return err }
+ b,err:=json.MarshalIndent(st,"","  "); if err!=nil { return err }; tmp:=j.path+".tmp"
+ if err=os.WriteFile(tmp,b,0600); err!=nil { return err }; if err=os.Rename(tmp,j.path); err!=nil { _=os.Remove(tmp); return err }; return nil
+}
+func (j *Journal) Events() ([]Event,error) {
+ j.mu.RLock(); defer j.mu.RUnlock(); out:=make([]Event,0,len(j.state.Events))
+ for _,e:=range j.state.Events { if e.ContentHash!=contentHash(e) { return nil,errors.New("journal event integrity check failed") }; out=append(out,e) }
+ sort.Slice(out,func(i,k int)bool { if out[i].ObservedAt.Equal(out[k].ObservedAt) { return out[i].EventID<out[k].EventID }; return out[i].ObservedAt.Before(out[k].ObservedAt) }); return out,nil
+}
+func (j *Journal) Status() map[string]any {
+ j.mu.RLock(); defer j.mu.RUnlock(); counts:=map[string]int{}; for _,e:=range j.state.Events { counts[e.State]++ }
+ return map[string]any{"service":"GROSS CHAIN event journal","journal_version":Version,"network_id":j.state.NetworkID,"network_genesis":j.state.NetworkGenesis,"event_count":len(j.state.Events),"state_counts":counts,"ingestion_enabled":false,"bridge_execution_enabled":false,"mint_credit_enabled":false,"market_data_enabled":false,"status":"indexer_foundation_only","reason":"No external chain adapter or independent finality verifier is configured"}
+}
