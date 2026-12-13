@@ -130,6 +130,7 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 		a.mu.RLock()
 		old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]
 		a.mu.RUnlock()
+		if old=="" { return fmt.Errorf("%s saved cursor %d has no retained block hash; observer halted for manual reconciliation",c.Name,cursor) }
 		if old!="" {
 			var tip struct{Hash string `json:"hash"`}
 			tag:="0x"+strconv.FormatUint(cursor,16)
