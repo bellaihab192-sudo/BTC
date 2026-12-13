@@ -64,7 +64,10 @@ func main() {
 	remoteStore, storeErr := newS3ObjectStoreFromEnv()
 	if storeErr != nil { log.Fatalf("configure durable S3 observation store: %v", storeErr) }
 	observerObjectStore = remoteStore
-	if observerObjectStore != nil { log.Printf("durable Railway object-storage journal enabled") }
+	if observerObjectStore != nil {
+		if err := observerObjectStore.checkReadWrite(); err != nil { log.Fatalf("durable Railway object-storage verification failed: %v", err) }
+		log.Printf("durable Railway object-storage journal read/write verified")
+	}
 	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
 	if journalPath=="" { journalPath="/data/events.jsonl" }
 	journal,err:=openEventJournal(journalPath); if err!=nil { log.Fatalf("open durable observation journal: %v",err) }; defer journal.close()
