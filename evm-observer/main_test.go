@@ -144,3 +144,9 @@ func TestEVMEventIDCanonicalizesLogIndexAndNetwork(t *testing.T) {
 	other := cfg; other.GenesisHash = "0x" + strings.Repeat("c", 64)
 	if first == evmEventID(other, tx, 1) { t.Fatal("different genesis identities must not collide") }
 }
+
+func TestRequireSavedCursorHashFailsClosed(t *testing.T) {
+	if err := requireSavedCursorHash("ethereum", 12, ""); err == nil { t.Fatal("missing saved tip hash must halt observer") }
+	if err := requireSavedCursorHash("ethereum", 12, "0x"+strings.Repeat("a", 64)); err != nil { t.Fatalf("valid saved tip hash rejected: %v", err) }
+	if err := requireSavedCursorHash("ethereum", 0, ""); err != nil { t.Fatalf("fresh cursor should not require a saved hash: %v", err) }
+}
