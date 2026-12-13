@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - "bridgejournal/**"
+      - "addressbinding/**"
       - ".github/workflows/bridgejournal.yml"
 
 permissions:
@@ -32,3 +33,19 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Vet
         run: go vet ./...
+
+  address-binding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Normalize Go formatting
+        run: gofmt -w addressbinding
+      - name: Race-enabled address ownership tests
+        run: go test -race -count=1 ./addressbinding
+      - name: Vet address ownership package
+        run: go vet ./addressbinding
