@@ -133,3 +133,14 @@ func TestParseERC20AmountRequiresExactlyOneUint256Word(t *testing.T) {
   if _,err:=parseERC20Amount(bad);err==nil { t.Fatalf("accepted malformed ERC-20 amount %q",bad) }
  }
 }
+
+func TestEVMEventIDCanonicalizesLogIndexAndNetwork(t *testing.T) {
+	cfg := chainConfig{ID: 1, GenesisHash: "0x" + strings.Repeat("a", 64)}
+	tx := "0x" + strings.Repeat("b", 64)
+	first := evmEventID(cfg, tx, 1)
+	second := evmEventID(cfg, strings.ToUpper(tx), 1)
+	if first != second { t.Fatal("event identity must ignore hex casing") }
+	if first == evmEventID(cfg, tx, 2) { t.Fatal("different log indexes must have different event IDs") }
+	other := cfg; other.GenesisHash = "0x" + strings.Repeat("c", 64)
+	if first == evmEventID(other, tx, 1) { t.Fatal("different genesis identities must not collide") }
+}
