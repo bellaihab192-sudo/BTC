@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +44,11 @@ type state struct { Cursors map[int64]uint64 `json:"cursors"`; Hashes map[string
 type app struct { mu sync.RWMutex; chains []chainConfig; deposit string; minConf uint64; path,token string; st state }
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 func required(k string) string { v:=env(k); if v==""{log.Fatalf("missing required environment variable %s",k)}; return v }
-func parseTokens(raw string) map[string]bool { m:=map[string]bool{}; for _,v:=range strings.Split(raw,","){v=strings.ToLower(strings.TrimSpace(v));if v!="" {if len(v)!=42||!strings.HasPrefix(v,"0x"){log.Fatalf("invalid token contract in allowlist")};m[v]=true}};return m }
+func validAddress(v string) bool {
+ if len(v)!=42 || !strings.HasPrefix(v,"0x") { return false }
+ _,err:=hex.DecodeString(v[2:]); return err==nil
+}
+func parseTokens(raw string) map[string]bool { m:=map[string]bool{}; for _,v:=range strings.Split(raw,","){v=strings.ToLower(strings.TrimSpace(v));if v!="" {if !validAddress(v){log.Fatalf("invalid token contract in allowlist")};m[v]=true}};return m }
 func hexUint(s string)(uint64,error){ n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok||!n.IsUint64(){return 0,errors.New("invalid hex quantity")};return n.Uint64(),nil }
 func topicAddress(topic string) string { s:=strings.TrimPrefix(strings.ToLower(topic),"0x"); if len(s)!=64{return ""}; return "0x"+s[24:] }
 func hexAmount(s string) string { n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok{return "0"};return n.String() }
@@ -58,7 +61,7 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 	// events in the rewound window are removed and will be re-read from canonical blocks.
 	if cursor>0 {
 		a.mu.RLock(); old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]; a.mu.RUnlock()
-		if old!="" { var block struct{Hash string `json:"hash"`}; tag:="0x"+strconv.FormatUint(cursor,16); if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&block);e==nil&&block.Hash!=""&& !strings.EqualFold(block.Hash,old) {
+		if old!="" { var block struct{Hash string `json:"hash"`}; tag:="0x"+strconv.FormatUint(cursor,16); if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&block);e!=nil{return fmt.Errorf("%s reorg check: %w",c.Name,e)}; if block.Hash!=""&& !strings.EqualFold(block.Hash,old) {
 			rewind:=uint64(0);if cursor>64{rewind=cursor-64}
 			a.mu.Lock();for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>=rewind{delete(a.st.Events,id)}};for key:=range a.st.Hashes{if strings.HasPrefix(key,fmt.Sprintf("%d:",c.ID)){var height uint64;_,_=fmt.Sscanf(key,fmt.Sprintf("%d:%%d",c.ID),&height);if height>=rewind{delete(a.st.Hashes,key)}}};a.st.Cursors[c.ID]=rewind;if e=a.saveLocked();e!=nil{a.mu.Unlock();return e};cursor=rewind;a.mu.Unlock()
 		} }
@@ -84,7 +87,7 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 	return nil
 }
 func main(){
-	deposit:=strings.ToLower(required("EVM_DEPOSIT_ADDRESS"));if len(deposit)!=42||!strings.HasPrefix(deposit,"0x"){log.Fatal("EVM_DEPOSIT_ADDRESS must be a 20-byte 0x address")}
+	deposit:=strings.ToLower(required("EVM_DEPOSIT_ADDRESS"));if !validAddress(deposit){log.Fatal("EVM_DEPOSIT_ADDRESS must be a valid 20-byte 0x address")}
 	token:=required("OBSERVER_API_TOKEN");conf:=uint64(12);if v:=env("EVM_MIN_CONFIRMATIONS");v!=""{n,e:=strconv.ParseUint(v,10,64);if e!=nil||n<1{log.Fatal("EVM_MIN_CONFIRMATIONS must be positive")};conf=n}
 	path:=env("EVM_JOURNAL_PATH");if path==""{path="/data/evm-events.json"}
 	a:=&app{deposit:deposit,minConf:conf,path:path,token:token,st:state{Cursors:map[int64]uint64{},Hashes:map[string]string{},Events:map[string]observation{}}}
@@ -92,7 +95,7 @@ func main(){
 	configs:=[]struct{name,id,url,tokens string}{{"ethereum", "1",required("ETH_RPC_URL"),env("ETH_TOKEN_CONTRACTS")},{"bnb", "56",required("BNB_RPC_URL"),env("BNB_TOKEN_CONTRACTS")}}
 	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
 		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);var chainHex string;e:=c.RPC.call(ctx,"eth_chainId",[]any{},&chainHex);cancel();if e!=nil{log.Fatalf("%s RPC unavailable: %v",v.name,e)};got,e:=hexUint(chainHex);if e!=nil||got!=uint64(c.ID){log.Fatalf("%s chain ID mismatch: got %s expected %d",v.name,chainHex,c.ID)}
-		if start:=env(strings.ToUpper(v.name)+"_START_BLOCK");start!=""&&a.st.Cursors[c.ID]==0{n,e:=strconv.ParseUint(start,10,64);if e!=nil||n<1{log.Fatalf("invalid start block for %s",v.name)};a.st.Cursors[c.ID]=n-1}
+		if a.st.Cursors[c.ID]==0 { start:=env(strings.ToUpper(v.name)+"_START_BLOCK"); if start=="" { log.Fatalf("missing %s_START_BLOCK; set the first block to scan to avoid an accidental genesis scan",strings.ToUpper(v.name)) }; n,e:=strconv.ParseUint(start,10,64); if e!=nil||n<1 { log.Fatalf("invalid start block for %s",v.name) }; a.st.Cursors[c.ID]=n-1 }
 		a.chains=append(a.chains,c)
 	}
 	mux:=http.NewServeMux();mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){write(w,200,map[string]any{"status":"ok","mode":"read_only_observer","chains":[]string{"ethereum","bnb"},"credit_created":false,"withdrawal_enabled":false})})
@@ -104,4 +107,3 @@ func main(){
 }
 func write(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func auth(next http.Handler,token string)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){got:=strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer ");if got==""||subtle.ConstantTimeCompare([]byte(got),[]byte(token))!=1{http.Error(w,"unauthorized",401);return};next.ServeHTTP(w,r)})}
-var _ = hex.EncodeToString
