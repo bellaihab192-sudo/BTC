@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"encoding/json"
@@ -53,7 +54,8 @@ func TestRPCClientUsesQuickNodeTokenHeader(t *testing.T) {
 	}
 	if !result.OK { t.Fatal("RPC result was not decoded") }
 }
-\nfunc TestBearerAuthorization(t *testing.T) {
+
+func TestBearerAuthorization(t *testing.T) {
 	handler := authorized(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "test-secret")
