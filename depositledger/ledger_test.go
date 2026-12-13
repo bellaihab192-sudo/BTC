@@ -12,7 +12,7 @@ import (
 
 func fixture(t *testing.T) (Binding, FinalizedEvent, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
 	h := sha256.Sum256(pub)
 	address := "btc" + hex.EncodeToString(h[:])
