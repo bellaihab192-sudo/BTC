@@ -24,6 +24,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
  && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
  && python3 /tmp/patch_canonical_amm_quote.py "$ROOT/cmd/node/main.go" \
+ && python3 /tmp/patch_permissionless_amm_swap.py "$ROOT" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
