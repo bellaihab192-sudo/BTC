@@ -24,7 +24,9 @@ Before any BTC transfer is enabled, choose and independently review one custody 
 - **Federated or threshold custody:** requires a published signer set, threshold policy, key ceremony, hardware-backed key custody, rotation/recovery procedures, withdrawal limits, independent monitoring, and a public audit. This is a trusted custody bridge, not trustless.
 - **Bitcoin light-client verification:** requires consensus header validation, difficulty/work verification, reorg handling, and proof-of-inclusion verification in the candidate chain. A simple explorer API response is not proof.
 
-No model is selected or active yet.
+**Implementation decision:** use a federated threshold-custody model as the initial bridge architecture for BTC Mainnet v10. This is a trusted custody bridge, not a trustless bridge. The signer threshold, signer identities, key ceremony, hardware custody, rotation/recovery procedures, and per-asset limits must be independently approved and published before any deposit or withdrawal can be enabled.
+
+**Operational status:** architecture selected; no signer quorum, custody contract/service, bridge-credit consensus rule, or external withdrawal executor is verified as deployed. Therefore every external deposit and withdrawal remains disabled.
 
 ## 4. Adapter contract
 
