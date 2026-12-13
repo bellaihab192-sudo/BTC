@@ -47,6 +47,9 @@ func TestBroadcastRefusesInitialBlockDownload(t *testing.T) {
 func TestBroadcastSignedRawTransaction(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-token") != "test-quicknode-token" {
+			t.Errorf("QuickNode x-token header missing")
+		}
 		var req rpcRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatal(err)
@@ -63,7 +66,7 @@ func TestBroadcastSignedRawTransaction(t *testing.T) {
 		_, _ = w.Write([]byte(`{"result":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","error":null,"id":"btc-mainnet-gateway"}`))
 	}))
 	defer srv.Close()
-	c := &Client{endpoint: srv.URL, http: srv.Client()}
+	c := &Client{endpoint: srv.URL, token: "test-quicknode-token", http: srv.Client()}
 	id, info, err := c.BroadcastMainnet(context.Background(), "01000000")
 	if err != nil {
 		t.Fatal(err)
