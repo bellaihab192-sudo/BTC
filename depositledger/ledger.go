@@ -1,6 +1,7 @@
 package depositledger
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +34,8 @@ type FinalizedEvent struct {
 	RequiredFinality uint64
 	State string
 	VerificationSource string
+	SourceNetworkID string
+	SourceNetworkGenesis string
 }
 type Credit struct {
 	EventID string `json:"event_id"`
@@ -55,6 +58,7 @@ type Ledger struct {
 	path string
 	networkID string
 	genesis string
+	verifierKey ed25519.PublicKey
 	credits map[string]Credit
 	now func() time.Time
 }
@@ -73,6 +77,52 @@ func Open(path,networkID,genesis string)(*Ledger,error){
 	return l,nil
 }
 
+// OpenWithVerifier opens the local BTC ledger with one explicitly trusted
+// observer-attestor public key. The key must belong to an independently operated
+// verifier that checks source-chain canonicality and finality before signing.
+func OpenWithVerifier(path, networkID, genesis, verifierPublicKeyHex string) (*Ledger, error) {
+	key, err := hex.DecodeString(strings.TrimSpace(verifierPublicKeyHex))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return nil, errors.New("trusted verifier public key must be a 32-byte Ed25519 key")
+	}
+	l, err := Open(path, networkID, genesis)
+	if err != nil { return nil, err }
+	l.verifierKey = ed25519.PublicKey(append([]byte(nil), key...))
+	return l, nil
+}
+
+// AttestationMessage returns the canonical bytes an authorized verifier must sign.
+// The signature binds both the local ledger destination identity and the external
+// source-chain identity, asset, amount, recipient, event ID and finality metadata.
+func AttestationMessage(event FinalizedEvent) ([]byte, error) {
+	return json.Marshal(event)
+}
+
+// ApplyFinalizedDeposit deliberately refuses unsigned caller-supplied events.
+// Use ApplyAttestedDeposit with a signature from the configured trusted verifier.
+func (l *Ledger) ApplyFinalizedDeposit(binding Binding, event FinalizedEvent) (Credit, bool, error) {
+	return Credit{}, false, errors.New("unsigned finalized events are not accepted; a trusted verifier attestation is required")
+}
+
+// ApplyAttestedDeposit verifies an Ed25519 attestation before accounting. This is
+// still an internal primitive: it does not prove that the verifier itself is honest,
+// does not verify chain proofs, and does not mint spendable native-chain UTXOs.
+func (l *Ledger) ApplyAttestedDeposit(binding Binding, event FinalizedEvent, signatureHex string) (Credit, bool, error) {
+	if len(l.verifierKey) != ed25519.PublicKeySize {
+		return Credit{}, false, errors.New("trusted verifier key is not configured")
+	}
+	sig, err := hex.DecodeString(strings.TrimSpace(signatureHex))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return Credit{}, false, errors.New("invalid verifier attestation signature encoding")
+	}
+	message, err := AttestationMessage(event)
+	if err != nil { return Credit{}, false, err }
+	if !ed25519.Verify(l.verifierKey, message, sig) {
+		return Credit{}, false, errors.New("verifier attestation signature is invalid")
+	}
+	return l.applyFinalizedDeposit(binding, event)
+}
+
 func addressForPublicKey(publicKey string)(string,error){
 	pub,err:=hex.DecodeString(publicKey)
 	if err!=nil||len(pub)!=32{return "",errors.New("binding has invalid Ed25519 public key")}
@@ -89,12 +139,12 @@ func hashCredit(c Credit)string{
 // ApplyFinalizedDeposit is an internal accounting primitive, not an HTTP endpoint.
 // Callers must obtain Binding from the authenticated address registry and Event from
 // the independently verified GROSS CHAIN journal. It never mints native-chain UTXOs.
-func(l *Ledger)ApplyFinalizedDeposit(binding Binding,event FinalizedEvent)(Credit,bool,error){
+func(l *Ledger)applyFinalizedDeposit(binding Binding,event FinalizedEvent)(Credit,bool,error){
 	l.mu.Lock();defer l.mu.Unlock()
 	if strings.TrimSpace(binding.AccountID)==""||strings.TrimSpace(binding.Address)==""{return Credit{},false,errors.New("verified account binding is required")}
 	expected,err:=addressForPublicKey(binding.PublicKey);if err!=nil||expected!=binding.Address{return Credit{},false,errors.New("account binding public key does not control its address")}
-	if event.EventID==""||event.TxID==""||event.BlockID==""||event.VerificationSource==""{return Credit{},false,errors.New("complete verified source event is required")}
-	if event.NetworkID!=l.networkID||event.NetworkGenesis!=l.genesis{return Credit{},false,errors.New("deposit event belongs to a different network")}
+	if event.EventID==""||event.TxID==""||event.BlockID==""||event.VerificationSource==""||event.SourceNetworkID==""||event.SourceNetworkGenesis==""{return Credit{},false,errors.New("complete source event and external network identity are required")}
+	if event.NetworkID!=l.networkID||event.NetworkGenesis!=l.genesis{return Credit{},false,errors.New("deposit event targets a different local ledger identity")}
 	if event.State!="finalized"||event.RequiredFinality==0||event.Finality<event.RequiredFinality{return Credit{},false,errors.New("deposit event has not met its configured finality policy")}
 	if event.To!=binding.Address{return Credit{},false,errors.New("deposit recipient does not match the verified account binding")}
 	if strings.TrimSpace(event.AssetKey)==""||event.Decimals>30{return Credit{},false,errors.New("invalid asset identity or decimals")}
