@@ -22,7 +22,7 @@ Configure a separate instance and verified values for Ethereum and BNB Smart Cha
 - `GET /status`: verifies the RPC chain ID and genesis hash.
 - `POST /scan`: authenticated bounded scan; JSON body: `{"from_block":"0x...","to_block":"0x..."}`.
 
-The scanner only recognizes ERC-20 `Transfer(address,address,uint256)` logs for allowlisted contracts and recipient addresses. Amounts are returned as integer base units. A `finalized_observation` is still only an observation, never a ledger credit.
+The scanner only recognizes ERC-20 `Transfer(address,address,uint256)` logs for allowlisted contracts and recipient addresses. Amounts are returned as integer base units. A `confirmed_observation` only means the configured confirmation threshold was reached; it is not a protocol-finality proof and never creates a ledger credit.
 
 ## Release blockers
 
