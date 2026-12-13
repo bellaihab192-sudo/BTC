@@ -8,7 +8,7 @@ on:
   push:
     branches:
       - main
-      - feature/evm-deposit-observer
+      - feature/evm-deposit-observer\n      - work/evm-observer-hardening
     paths:
       - "evm-observer/**"
       - ".github/workflows/evm-observer.yml"
