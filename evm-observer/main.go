@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math/big"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+
+type rpcClient struct { url string; http *http.Client }
+type rpcReq struct { JSONRPC string `json:"jsonrpc"`; ID int `json:"id"`; Method string `json:"method"`; Params any `json:"params"` }
+type rpcResp struct { Result json.RawMessage `json:"result"`; Error *struct { Code int `json:"code"`; Message string `json:"message"` } `json:"error"` }
+func (c rpcClient) call(ctx context.Context, method string, params any, out any) error {
+	b,_:=json.Marshal(rpcReq{JSONRPC:"2.0",ID:1,Method:method,Params:params})
+	req,e:=http.NewRequestWithContext(ctx,http.MethodPost,c.url,bytes.NewReader(b)); if e!=nil{return e}; req.Header.Set("Content-Type","application/json")
+	resp,e:=c.http.Do(req); if e!=nil{return e}; defer resp.Body.Close()
+	raw,e:=io.ReadAll(io.LimitReader(resp.Body,16<<20)); if e!=nil{return e}; if resp.StatusCode!=200{return fmt.Errorf("RPC HTTP %d",resp.StatusCode)}
+	var env rpcResp; if e=json.Unmarshal(raw,&env);e!=nil{return e}; if env.Error!=nil{return fmt.Errorf("RPC %s (%d)",env.Error.Message,env.Error.Code)}
+	if out==nil{return nil}; return json.Unmarshal(env.Result,out)
+}
+type chainConfig struct { Name string; ID int64; RPC rpcClient; Tokens map[string]bool }
+type observation struct {
+	ID string `json:"id"`; Chain string `json:"chain"`; ChainID int64 `json:"chain_id"`
+	Kind string `json:"kind"`; TxHash string `json:"tx_hash"`; LogIndex string `json:"log_index,omitempty"`
+	BlockNumber uint64 `json:"block_number"`; BlockHash string `json:"block_hash"`
+	From string `json:"from"`; To string `json:"to"`; AssetContract string `json:"asset_contract,omitempty"`
+	AmountRaw string `json:"amount_raw"`; Confirmations uint64 `json:"confirmations"`; State string `json:"state"`
+}
+type state struct { Cursor uint64 `json:"cursor"`; Hashes map[uint64]string `json:"hashes"`; Events map[string]observation `json:"events"` }
+type app struct { mu sync.RWMutex; chains []chainConfig; deposit string; minConf uint64; path,token string; st state }
+func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+func required(k string) string { v:=env(k); if v==""{log.Fatalf("missing required environment variable %s",k)}; return v }
+func parseTokens(raw string) map[string]bool { m:=map[string]bool{}; for _,v:=range strings.Split(raw,","){v=strings.ToLower(strings.TrimSpace(v));if v!="" {if len(v)!=42||!strings.HasPrefix(v,"0x"){log.Fatalf("invalid token contract in allowlist")};m[v]=true}};return m }
+func hexUint(s string)(uint64,error){ n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok||!n.IsUint64(){return 0,errors.New("invalid hex quantity")};return n.Uint64(),nil }
+func topicAddress(topic string) string { s:=strings.TrimPrefix(strings.ToLower(topic),"0x"); if len(s)!=64{return ""}; return "0x"+s[24:] }
+func hexAmount(s string) string { n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok{return "0"};return n.String() }
+func (a *app) saveLocked() error { b,e:=json.MarshalIndent(a.st,"","  ");if e!=nil{return e};if e=os.MkdirAll(filepath.Dir(a.path),0700);e!=nil{return e};tmp:=a.path+".tmp";if e=os.WriteFile(tmp,b,0600);e!=nil{return e};return os.Rename(tmp,a.path) }
+func (a *app) scan(ctx context.Context,c chainConfig) error {
+	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
+	if latest<a.minConf{return nil}; target:=latest-a.minConf+1
+	a.mu.Lock(); cursor:=a.st.Cursor; a.mu.Unlock()
+	// Verify the saved tip before advancing. A mismatch rewinds a safety window;
+	// events in the rewound window are removed and will be re-read from canonical blocks.
+	if cursor>0 {
+		a.mu.RLock(); old:=a.st.Hashes[cursor]; a.mu.RUnlock()
+		if old!="" { var block struct{Hash string `json:"hash"`}; tag:="0x"+strconv.FormatUint(cursor,16); if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&block);e==nil&&block.Hash!=""&& !strings.EqualFold(block.Hash,old) {
+			rewind:=uint64(0);if cursor>64{rewind=cursor-64}
+			a.mu.Lock();for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>=rewind{delete(a.st.Events,id)}};for n:=range a.st.Hashes{if n>=rewind{delete(a.st.Hashes,n)}};a.st.Cursor=rewind;if e=a.saveLocked();e!=nil{a.mu.Unlock();return e};cursor=rewind;a.mu.Unlock()
+		} }
+	}
+	for n:=cursor+1;n<=target;n++ {
+		tag:="0x"+strconv.FormatUint(n,16)
+		var block struct { Hash string `json:"hash"`; Transactions []struct { Hash string `json:"hash"`; From string `json:"from"`; To *string `json:"to"`; Value string `json:"value"` } `json:"transactions"` }
+		if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,true},&block);e!=nil{return e};if block.Hash==""{return fmt.Errorf("%s block %d unavailable",c.Name,n)}
+		found:=[]observation{}
+		for _,tx:=range block.Transactions { if tx.To!=nil&&strings.EqualFold(*tx.To,a.deposit)&&tx.Value!="0x0" {
+			found=append(found,observation{ID:fmt.Sprintf("%d:%s:0",c.ID,strings.ToLower(tx.Hash)),Chain:c.Name,ChainID:c.ID,Kind:"native",TxHash:strings.ToLower(tx.Hash),BlockNumber:n,BlockHash:block.Hash,From:strings.ToLower(tx.From),To:a.deposit,AmountRaw:hexAmount(tx.Value),Confirmations:latest-n+1,State:"observed_confirmed"})
+		} }
+		for contract:=range c.Tokens {
+			var logs []struct { Address string `json:"address"`; Topics []string `json:"topics"`; Data string `json:"data"`; TransactionHash string `json:"transactionHash"`; BlockNumber string `json:"blockNumber"`; BlockHash string `json:"blockHash"`; LogIndex string `json:"logIndex"`; Removed bool `json:"removed"` }
+			filter:=map[string]any{"fromBlock":tag,"toBlock":tag,"address":contract,"topics":[]any{transferTopic,nil,"0x000000000000000000000000"+strings.TrimPrefix(a.deposit,"0x")}}
+			if e=c.RPC.call(ctx,"eth_getLogs",[]any{filter},&logs);e!=nil{return e}
+			for _,lg:=range logs {if lg.Removed||len(lg.Topics)<3{continue};bn,_:=hexUint(lg.BlockNumber);found=append(found,observation{ID:fmt.Sprintf("%d:%s:%s",c.ID,strings.ToLower(lg.TransactionHash),strings.ToLower(lg.LogIndex)),Chain:c.Name,ChainID:c.ID,Kind:"erc20",TxHash:strings.ToLower(lg.TransactionHash),LogIndex:strings.ToLower(lg.LogIndex),BlockNumber:bn,BlockHash:lg.BlockHash,From:topicAddress(lg.Topics[1]),To:topicAddress(lg.Topics[2]),AssetContract:contract,AmountRaw:hexAmount(lg.Data),Confirmations:latest-n+1,State:"observed_confirmed"})}
+		}
+		a.mu.Lock();a.st.Hashes[n]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursor=n
+		if len(a.st.Hashes)>128 {cut:=uint64(0);if n>128{cut=n-128};for h:=range a.st.Hashes{if h<cut{delete(a.st.Hashes,h)}}}
+		e=a.saveLocked();a.mu.Unlock();if e!=nil{return e}
+	}
+	return nil
+}
+func main(){
+	deposit:=strings.ToLower(required("EVM_DEPOSIT_ADDRESS"));if len(deposit)!=42||!strings.HasPrefix(deposit,"0x"){log.Fatal("EVM_DEPOSIT_ADDRESS must be a 20-byte 0x address")}
+	token:=required("OBSERVER_API_TOKEN");conf:=uint64(12);if v:=env("EVM_MIN_CONFIRMATIONS");v!=""{n,e:=strconv.ParseUint(v,10,64);if e!=nil||n<1{log.Fatal("EVM_MIN_CONFIRMATIONS must be positive")};conf=n}
+	path:=env("EVM_JOURNAL_PATH");if path==""{path="/data/evm-events.json"}
+	a:=&app{deposit:deposit,minConf:conf,path:path,token:token,st:state{Hashes:map[uint64]string{},Events:map[string]observation{}}}
+	if b,e:=os.ReadFile(path);e==nil{if e=json.Unmarshal(b,&a.st);e!=nil{log.Fatalf("invalid journal: %v",e)}};if a.st.Hashes==nil{a.st.Hashes=map[uint64]string{}};if a.st.Events==nil{a.st.Events=map[string]observation{}}
+	configs:=[]struct{name,id,url,tokens string}{{"ethereum", "1",required("ETH_RPC_URL"),env("ETH_TOKEN_CONTRACTS")},{"bnb", "56",required("BNB_RPC_URL"),env("BNB_TOKEN_CONTRACTS")}}
+	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
+		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);var chainHex string;e:=c.RPC.call(ctx,"eth_chainId",[]any{},&chainHex);cancel();if e!=nil{log.Fatalf("%s RPC unavailable: %v",v.name,e)};got,e:=hexUint(chainHex);if e!=nil||got!=uint64(c.ID){log.Fatalf("%s chain ID mismatch: got %s expected %d",v.name,chainHex,c.ID)}
+		if start:=env(strings.ToUpper(v.name)+"_START_BLOCK");start!=""&&a.st.Cursor==0{n,e:=strconv.ParseUint(start,10,64);if e!=nil{log.Fatalf("invalid start block for %s",v.name)};a.st.Cursor=n-1}
+		a.chains=append(a.chains,c)
+	}
+	mux:=http.NewServeMux();mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){write(w,200,map[string]any{"status":"ok","mode":"read_only_observer","chains":[]string{"ethereum","bnb"},"credit_created":false,"withdrawal_enabled":false})})
+	protected:=http.NewServeMux();protected.HandleFunc("/bridge/evm/status",func(w http.ResponseWriter,r *http.Request){a.mu.RLock();defer a.mu.RUnlock();write(w,200,map[string]any{"deposit_address":a.deposit,"min_confirmations":a.minConf,"cursors":a.st.Cursor,"event_count":len(a.st.Events),"mode":"read_only","credit_created":false,"withdrawal_enabled":false})})
+	protected.HandleFunc("/bridge/evm/events",func(w http.ResponseWriter,r *http.Request){if r.Method!="GET"{http.Error(w,"GET required",405);return};a.mu.RLock();defer a.mu.RUnlock();events:=make([]observation,0,len(a.st.Events));for _,ev:=range a.st.Events{events=append(events,ev)};write(w,200,map[string]any{"events":events,"credit_created":false,"withdrawal_enabled":false})})
+	mux.Handle("/bridge/",auth(protected,token));mux.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){http.NotFound(w,r)})
+	go func(){for{for _,c:=range a.chains{ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second);if e:=a.scan(ctx,c);e!=nil{log.Printf("%s scan: %v",c.Name,e)};cancel()};time.Sleep(5*time.Second)}}()
+	port:=env("PORT");if port==""{port="8080"};log.Printf("read-only Ethereum/BNB observer listening on :%s",port);log.Fatal(http.ListenAndServe(":"+port,mux))
+}
+func write(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
+func auth(next http.Handler,token string)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){got:=strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer ");if got==""||subtle.ConstantTimeCompare([]byte(got),[]byte(token))!=1{http.Error(w,"unauthorized",401);return};next.ServeHTTP(w,r)})}
+var _ = hex.EncodeToString
