@@ -34,7 +34,7 @@ handlers = r'''	// Bitcoin Mainnet gateway: only broadcasts transactions already
 		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
 		if err != nil { http.Error(w, "Bitcoin RPC configuration is invalid", http.StatusServiceUnavailable); return }
 		info, err := client.BlockchainInfo(r.Context())
-		if err != nil { http.Error(w, "QuickNode Bitcoin RPC is unavailable", http.StatusServiceUnavailable); return }
+		if err != nil { http.Error(w, "QuickNode Bitcoin RPC is unavailable: "+err.Error(), http.StatusServiceUnavailable); return }
 		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": info.Chain == "main" && !info.InitialBlockDownload})
 	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
