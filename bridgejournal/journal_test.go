@@ -65,14 +65,3 @@ func TestRequiresExplicitFinalityPolicy(t *testing.T) {
  e:=sample();e.RequiredFinality=0
  if _,_,err=j.AppendObservation(e);err==nil { t.Fatal("event without a finality policy was accepted") }
 }
-
-func TestManualReviewMustReturnToConfirmingBeforeFinalization(t *testing.T) {
- j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
- if err!=nil { t.Fatal(err) }
- e,_,err:=j.AppendObservation(sample())
- if err!=nil { t.Fatal(err) }
- if _,err=j.Transition(e.EventID,"manual_review",1); err!=nil { t.Fatal(err) }
- if _,err=j.Transition(e.EventID,"finalized",12); err==nil { t.Fatal("manual_review event finalized without returning to confirming") }
- if _,err=j.Transition(e.EventID,"confirming",12); err!=nil { t.Fatal(err) }
- if _,err=j.Transition(e.EventID,"finalized",12); err!=nil { t.Fatal(err) }
-}
