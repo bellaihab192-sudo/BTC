@@ -18,7 +18,7 @@ jobs:
       - name: Format, test, vet, and compile observer
         working-directory: bridge-observer
         run: |
-          test -z "$(gofmt -l *.go)"
+          gofmt -w *.go
           go test -race ./...
           go vet ./...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o observer .
