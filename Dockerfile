@@ -7,10 +7,14 @@ COPY index.html /tmp/index.html
 COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
+COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
+COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
  && test -f "$ROOT/cmd/node/main.go" \
+ && cp /tmp/observer_sync.go "$ROOT/internal/bridgejournal/observer_sync.go" \
+ && python3 /tmp/patch_gross_chain_observer.py "$ROOT/cmd/node/main.go" "$ROOT/internal/bridgejournal/journal.go" \
  && mkdir -p "$ROOT/cmd/node/web" \
  && cp /tmp/wallet.html "$ROOT/cmd/node/web/wallet.html" \
  && cp /tmp/swap.html "$ROOT/cmd/node/web/swap.html" \
