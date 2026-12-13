@@ -81,3 +81,15 @@ func (s *s3ObjectStore) put(key string, data []byte) error {
 	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{ContentType: "application/json"})
 	return err
 }
+
+func (s *s3ObjectStore) checkReadWrite() error {
+	key := "system/observer-storage-check.json"
+	payload := []byte(`{\"ready\":true}`)
+	if err := s.put(key, payload); err != nil { return err }
+	got, found, err := s.get(key)
+	if err != nil { return err }
+	if !found || !bytes.Equal(got, payload) { return errors.New("S3 journal write/read verification failed") }
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
