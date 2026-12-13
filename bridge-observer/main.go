@@ -152,7 +152,7 @@ func main() {
 			"utxos":inventory,
 			"spendable_verified":false,
 			"withdrawal_enabled":false,
-			"note":"This is a read-only snapshot, not a complete reserve proof or signing authorization. Outputs outside the observer journal are not included."
+			"note":"This is a read-only snapshot, not a complete reserve proof or signing authorization. Outputs outside the observer journal are not included.",
 		})
 	})
 	protected.HandleFunc("/bridge/btc/status",func(w http.ResponseWriter,r *http.Request){ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second); defer cancel(); v,e:=status(ctx); if e!=nil { writeJSON(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":e.Error()}); return }; writeJSON(w,200,v) })
