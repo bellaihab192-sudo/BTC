@@ -8,8 +8,8 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
  && test -f "$ROOT/cmd/node/main.go" \
- && mkdir -p "$ROOT/web" \
- && cp /tmp/wallet.html "$ROOT/web/wallet.html" \
+ && mkdir -p "$ROOT/cmd/node/web" \
+ && cp /tmp/wallet.html "$ROOT/cmd/node/web/wallet.html" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
