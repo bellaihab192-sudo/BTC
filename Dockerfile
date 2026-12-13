@@ -6,7 +6,9 @@ COPY swap.html /tmp/swap.html
 COPY index.html /tmp/index.html
 COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
 COPY .github/scripts/patch_canonical_amm_quote.py /tmp/patch_canonical_amm_quote.py
-COPY .github/scripts/patch_bitcoin_mainnet_rpc.py /tmp/patch_bitcoin_mainnet_rpc.py
+COPY .github/scripts/patch_bitcoin_mainnet_rpc.py /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py
+COPY internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
+COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
@@ -25,7 +27,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
  && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
  && python3 /tmp/patch_canonical_amm_quote.py "$ROOT/cmd/node/main.go" \
- && python3 /tmp/patch_bitcoin_mainnet_rpc.py "$ROOT" \
+ && python3 /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
