@@ -67,7 +67,34 @@ func parseHexAmount(s string) (string,error) {
  if _,ok:=n.SetString(raw,16);!ok || n.Sign()<0 { return "",errors.New("invalid hex quantity") }
  return n.String(),nil
 }
-func (a *app) saveLocked() error { b,e:=json.MarshalIndent(a.st,"","  ");if e!=nil{return e};if e=os.MkdirAll(filepath.Dir(a.path),0700);e!=nil{return e};tmp:=a.path+".tmp";if e=os.WriteFile(tmp,b,0600);e!=nil{return e};return os.Rename(tmp,a.path) }
+func (a *app) saveLocked() error {
+ b,e:=json.MarshalIndent(a.st,"","  ");if e!=nil{return e}
+ dir:=filepath.Dir(a.path);if e=os.MkdirAll(dir,0700);e!=nil{return e}
+ tmp:=a.path+".tmp";f,e:=os.OpenFile(tmp,os.O_CREATE|os.O_TRUNC|os.O_WRONLY,0600);if e!=nil{return e}
+ if _,e=f.Write(b);e!=nil{_ = f.Close();return e}
+ if e=f.Sync();e!=nil{_ = f.Close();return e}
+ if e=f.Close();e!=nil{return e}
+ if e=os.Rename(tmp,a.path);e!=nil{return e}
+ d,e:=os.Open(dir);if e!=nil{return e};defer d.Close()
+ return d.Sync()
+}
+func validateEventIdempotency(existing map[string]observation, incoming []observation) error {
+ seen:=make(map[string]observation,len(incoming))
+ for _,ev:=range incoming {
+  if ev.ID=="" { return errors.New("empty event id") }
+  if prior,ok:=seen[ev.ID];ok {
+   a,_:=json.Marshal(prior);b,_:=json.Marshal(ev)
+   if !bytes.Equal(a,b){return fmt.Errorf("conflicting duplicate event id %s in scan batch",ev.ID)}
+   continue
+  }
+  seen[ev.ID]=ev
+  if prior,ok:=existing[ev.ID];ok {
+   a,_:=json.Marshal(prior);b,_:=json.Marshal(ev)
+   if !bytes.Equal(a,b){return fmt.Errorf("event id %s already exists with different payload; reconciliation required",ev.ID)}
+  }
+ }
+ return nil
+}
 func (a *app) scan(ctx context.Context,c chainConfig) error {
 	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
 	if latest<a.minConf{return nil}; target:=latest-a.minConf+1
@@ -123,7 +150,7 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 			if e=c.RPC.call(ctx,"eth_getLogs",[]any{filter},&logs);e!=nil{return e}
 			for _,lg:=range logs {if lg.Removed{continue};if len(lg.Topics)<3||!strings.EqualFold(lg.Topics[0],transferTopic){return fmt.Errorf("%s block %d returned a malformed Transfer log",c.Name,n)};if !strings.EqualFold(lg.Address,contract)||!strings.EqualFold(lg.BlockHash,block.Hash)||!validHash(lg.BlockHash)||!validHash(lg.TransactionHash){return fmt.Errorf("%s block %d returned a log with mismatched or malformed provenance",c.Name,n)};bn,blockErr:=hexUint(lg.BlockNumber);if blockErr!=nil||bn!=n{return fmt.Errorf("%s block %d returned a log with invalid block number",c.Name,n)};if _,idxErr:=hexUint(lg.LogIndex);idxErr!=nil{return fmt.Errorf("%s block %d returned a log with invalid log index",c.Name,n)};from,to:=topicAddress(lg.Topics[1]),topicAddress(lg.Topics[2]);if from==""||to==""||!strings.EqualFold(to,a.deposit){return fmt.Errorf("%s block %d returned a log with invalid indexed addresses",c.Name,n)};amount,amountErr:=parseHexAmount(lg.Data);if amountErr!=nil{return fmt.Errorf("%s block %d returned a log with invalid amount: %w",c.Name,n,amountErr)};found=append(found,observation{ID:fmt.Sprintf("%d:%s:%s",c.ID,strings.ToLower(lg.TransactionHash),strings.ToLower(lg.LogIndex)),Chain:c.Name,ChainID:c.ID,Kind:"erc20",TxHash:strings.ToLower(lg.TransactionHash),LogIndex:strings.ToLower(lg.LogIndex),BlockNumber:bn,BlockHash:lg.BlockHash,From:from,To:to,AssetContract:contract,AmountRaw:amount,Confirmations:latest-n+1,State:"observed_confirmed"})}
 		}
-		a.mu.Lock();a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,n)]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursors[c.ID]=n
+		a.mu.Lock();if e=validateEventIdempotency(a.st.Events,found);e!=nil{a.mu.Unlock();return fmt.Errorf("%s block %d idempotency conflict: %w",c.Name,n,e)};a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,n)]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursors[c.ID]=n
 		if len(a.st.Hashes)>256 {cut:=uint64(0);if n>128{cut=n-128};for key:=range a.st.Hashes{var chainID int64;var h uint64;if _,e:=fmt.Sscanf(key,"%d:%d",&chainID,&h);e==nil&&chainID==c.ID&&h<cut{delete(a.st.Hashes,key)}}}
 		e=a.saveLocked();a.mu.Unlock();if e!=nil{return e}
 	}
