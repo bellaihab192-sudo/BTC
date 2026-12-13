@@ -103,7 +103,9 @@ func(l *Ledger)ApplyFinalizedDeposit(binding Binding,event FinalizedEvent)(Credi
 	c:=Credit{EventID:event.EventID,AccountID:binding.AccountID,Address:binding.Address,AssetKey:event.AssetKey,AmountBaseUnits:amount.String(),Decimals:event.Decimals,CreditedAt:l.now().UTC()}
 	c.PayloadHash=hashCredit(c)
 	if old,exists:=l.credits[event.EventID];exists{
-		if old.PayloadHash!=c.PayloadHash{return Credit{},false,errors.New("event was already credited with conflicting account or amount; manual reconciliation required")}
+		if old.AccountID!=c.AccountID||old.Address!=c.Address||old.AssetKey!=c.AssetKey||old.AmountBaseUnits!=c.AmountBaseUnits||old.Decimals!=c.Decimals{
+			return Credit{},false,errors.New("event was already credited with conflicting account or amount; manual reconciliation required")
+		}
 		return old,false,nil
 	}
 	next:=make(map[string]Credit,len(l.credits)+1)
