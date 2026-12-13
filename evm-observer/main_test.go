@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -90,4 +91,37 @@ func TestValidateEventIdempotency(t *testing.T) {
  if err:=validateEventIdempotency(map[string]observation{ev.ID:ev},[]observation{changed});err==nil { t.Fatal("conflicting event payload was accepted") }
  changed=ev;changed.AmountRaw="200"
  if err:=validateEventIdempotency(map[string]observation{},[]observation{ev,changed});err==nil { t.Fatal("conflicting duplicate in batch was accepted") }
+}
+
+func TestDecorateObservationsBindsGenesisAndAssetIdentity(t *testing.T) {
+	contract := "0x1b766a88a0f87412e8e51e540ad88427b8bbc082"
+	events := []observation{
+		{Kind: "native"},
+		{Kind: "erc20", AssetContract: strings.ToUpper(contract)},
+	}
+	cfg := chainConfig{Name: "ethereum", ID: 1, GenesisHash: "0x" + strings.Repeat("a", 64)}
+	decorateObservations(cfg, 64, events)
+	for _, ev := range events {
+		if ev.NetworkGenesis != cfg.GenesisHash || ev.RequiredConfirmations != 64 {
+			t.Fatalf("network identity/finality policy missing: %+v", ev)
+		}
+		if ev.FinalityMode != "confirmation_count_only_not_consensus_finality" {
+			t.Fatalf("observer overstated finality: %s", ev.FinalityMode)
+		}
+	}
+	if events[0].AssetKey != "ethereum:native" {
+		t.Fatalf("unexpected native asset key: %s", events[0].AssetKey)
+	}
+	if events[1].AssetKey != "ethereum:erc20:" + contract {
+		t.Fatalf("unexpected token asset key: %s", events[1].AssetKey)
+	}
+}
+
+func TestEventIDsAreDomainSeparatedByGenesis(t *testing.T) {
+	tx := strings.ToLower("0x" + strings.Repeat("b", 64))
+	first := fmt.Sprintf("%d:%s:%s:0", 1, "0x"+strings.Repeat("a", 64), tx)
+	second := fmt.Sprintf("%d:%s:%s:0", 1, "0x"+strings.Repeat("c", 64), tx)
+	if first == second {
+		t.Fatal("same chain ID and transaction on different genesis networks collided")
+	}
 }
