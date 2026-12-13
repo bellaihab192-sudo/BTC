@@ -42,7 +42,7 @@ func newS3StateStore(ctx context.Context) (*s3StateStore, error) {
 	if err != nil { return nil, err }
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(endpoint)
-		o.UsePathStyle = true
+		o.UsePathStyle = strings.EqualFold(strings.TrimSpace(os.Getenv("OBSERVER_S3_URL_STYLE")), "path")
 	})
 	return &s3StateStore{client: client, bucket: bucket}, nil
 }
