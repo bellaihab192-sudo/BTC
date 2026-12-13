@@ -21,7 +21,8 @@ consensus change or public launch.
 - Requested treasury address: `btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d`
 - Intended Genesis allocation: 5,000,000 BTC (500,000,000,000,000 base units)
 - Address format check: passed (`btc` prefix followed by 64 lowercase hexadecimal characters).
-- Ownership/public-key derivation check: pending; the public key must be checked against this address before constructing the spendable Genesis output.
+- Supplied Ed25519 public key: `9a6a4ded5ac47485524e394213d7c5102adda4a26bccb343f4655e264a81b2fb`.
+- Ownership/public-key derivation check: PASSED. SHA-256 of the raw 32-byte public key yields `6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d`, matching the recorded `btc` treasury address exactly.
 - Consensus activation: NOT ACTIVE. This records the requested destination only; it does not create a Genesis transaction, UTXO, reserve balance, or spendable funds.
 - The wallet private key remains only with the operator. Never upload or publish it.
 
