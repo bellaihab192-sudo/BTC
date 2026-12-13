@@ -12,7 +12,7 @@ This is an isolated observer for Ethereum Mainnet (chain ID 1) and BNB Smart Cha
 Optional:
 - `ETH_TOKEN_CONTRACTS`: comma-separated allowlisted ERC-20 contract addresses.
 - `BNB_TOKEN_CONTRACTS`: comma-separated allowlisted BEP-20 contract addresses.
-- `ETHEREUM_START_BLOCK`, `BNB_START_BLOCK`: first block to scan (set before first start to avoid scanning from genesis).
+- `ETHEREUM_START_BLOCK`, `BNB_START_BLOCK`: required first block numbers on a fresh journal. The process refuses to start without them to prevent an accidental scan from genesis. Choose a block no later than the first deposit you need to observe.
 - `EVM_MIN_CONFIRMATIONS`: confirmations required before a block is scanned (default 12).
 - `EVM_JOURNAL_PATH`: durable journal path (default `/data/evm-events.json`).
 
