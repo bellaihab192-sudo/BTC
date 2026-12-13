@@ -1,0 +1,29 @@
+name: EVM observer build
+
+on:
+  pull_request:
+    paths:
+      - "evm-observer/**"
+      - ".github/workflows/evm-observer.yml"
+  push:
+    branches:
+      - main
+      - feature/evm-deposit-observer
+    paths:
+      - "evm-observer/**"
+      - ".github/workflows/evm-observer.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: evm-observer/go.mod
+      - name: Compile observer
+        working-directory: evm-observer
+        run: go build -v ./...
+      - name: Build container
+        run: docker build -f evm-observer/Dockerfile evm-observer
