@@ -31,3 +31,12 @@ Mount a persistent Railway volume at `/data`.
 The scanner stores per-chain cursors and recent block hashes. On a detected reorganization it searches the retained 128-block window for a canonical ancestor; if none is found, it stops and requires manual reconciliation instead of silently trusting stale observations.
 
 Events are observations only. The API always reports `credit_created: false` and `withdrawal_enabled: false`. Before any real deposits can be credited, the application needs authenticated deposit-address ownership/account binding, a durable idempotent ledger integration, explicit token metadata/decimals, reconciliation and operational controls. Do not advertise deposits as spendable or enable withdrawals based only on these observations. Withdrawal signing and broadcasting must be implemented separately with isolated key custody and policy controls; this observer needs no private key.
+
+
+## Ledger and account-ownership safety gate
+
+The journal is an idempotent observation store, not a customer balance ledger. It rejects a repeated event identifier if the payload differs, writes through a synced temporary file before atomic rename, and syncs the containing directory. These measures improve crash consistency but do not replace a transactional database or independent backups.
+
+The current configuration monitors one shared `EVM_DEPOSIT_ADDRESS` per observer. A transfer to that shared address cannot identify which customer owns the funds. Do not allocate such an event to a user, display it as spendable, or accept withdrawals against it. Customer credit requires a unique address or verifiable per-deposit memo, authenticated account ownership binding, a transactional ledger with a unique constraint on (chain_id, tx_hash, log_index), asset/decimal allowlists, canonicality and confirmation reconciliation, and audited withdrawal authorization. The observer API bearer token is service-to-service authentication, not end-user identity.
+
+Current status remains observation-only: no customer account binding, no balance credit, no signing, and no withdrawals.
