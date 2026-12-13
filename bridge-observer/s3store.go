@@ -84,7 +84,7 @@ func (s *s3ObjectStore) put(key string, data []byte) error {
 
 func (s *s3ObjectStore) checkReadWrite() error {
 	key := "system/observer-storage-check.json"
-	payload := []byte(`{\"ready\":true}`)
+	payload := []byte("{\"ready\":true}")
 	if err := s.put(key, payload); err != nil { return err }
 	got, found, err := s.get(key)
 	if err != nil { return err }
