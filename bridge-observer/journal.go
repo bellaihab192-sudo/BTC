@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -42,7 +44,7 @@ func openEventJournal(path string) (*eventJournal, error) {
 		return j, nil
 	}
 	if path == "" { return nil, errors.New("OBSERVER_JOURNAL_PATH is required") }
-	if err := os.MkdirAll(filepathDir(path), 0700); err != nil { return nil, err }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { return nil, err }
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 	if err != nil { return nil, err }
 	j.file = f
