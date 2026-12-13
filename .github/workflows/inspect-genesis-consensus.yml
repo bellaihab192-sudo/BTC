@@ -1,0 +1,36 @@
+name: Inspect Genesis consensus source
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-genesis-consensus.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect canonical archived Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc-src
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-src
+          ROOT="$(dirname "$(find /tmp/btc-src -name go.mod -print -quit)")"
+          test -n "$ROOT"
+          echo "SOURCE_ROOT=$ROOT"
+          echo "=== relevant source files ==="
+          find "$ROOT/internal/core" -maxdepth 2 -type f -name '*.go' -print | sort
+          echo "=== consensus symbols ==="
+          grep -R -n -E 'InitialReward|func Reward|func NewGenesis|func \(.*AddBlock|Issued|MaxSupply|Coinbase|type Output|type Block' "$ROOT/internal/core" --include='*.go' | head -240
+          echo "=== types.go ==="
+          sed -n '1,260p' "$ROOT/internal/core/types.go"
+          echo "=== chain implementation files ==="
+          for f in "$ROOT"/internal/core/*.go; do
+            if grep -q -E 'func NewGenesis|func \(.*AddBlock|func Reward|Issued' "$f"; then
+              echo "--- $f ---"
+              sed -n '1,320p' "$f"
+            fi
+          done
+          echo "=== existing monetary tests ==="
+          grep -R -n -E 'Reward|Issued|Genesis|Supply|Coinbase' "$ROOT/internal/core" --include='*_test.go' | head -240
