@@ -26,9 +26,12 @@ handlers = r'''	// Bitcoin Mainnet gateway: only broadcasts transactions already
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }
-		endpoint := os.Getenv("QUICKNODE_BITCOIN_RPC_URL")
-		if endpoint == "" { _ = json.NewEncoder(w).Encode(map[string]any{"configured": false, "chain": "unknown", "broadcast_enabled": false, "reason": "QUICKNODE_BITCOIN_RPC_URL is not configured"}); return }
-		client, err := bitcoinrpc.New(endpoint)
+		endpoint := os.Getenv("BITCOIN_RPC_URL")
+		if endpoint == "" { endpoint = os.Getenv("QUICKNODE_BITCOIN_RPC_URL") }
+		rpcToken := os.Getenv("BITCOIN_RPC_TOKEN")
+		if rpcToken == "" { rpcToken = os.Getenv("QUICKNODE_BITCOIN_RPC_TOKEN") }
+		if endpoint == "" { _ = json.NewEncoder(w).Encode(map[string]any{"configured": false, "chain": "unknown", "broadcast_enabled": false, "reason": "BITCOIN_RPC_URL is not configured"}); return }
+		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
 		if err != nil { http.Error(w, "Bitcoin RPC configuration is invalid", http.StatusServiceUnavailable); return }
 		info, err := client.BlockchainInfo(r.Context())
 		if err != nil { http.Error(w, "QuickNode Bitcoin RPC is unavailable", http.StatusServiceUnavailable); return }
@@ -38,9 +41,12 @@ handlers = r'''	// Bitcoin Mainnet gateway: only broadcasts transactions already
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
-		endpoint := os.Getenv("QUICKNODE_BITCOIN_RPC_URL")
+		endpoint := os.Getenv("BITCOIN_RPC_URL")
+		if endpoint == "" { endpoint = os.Getenv("QUICKNODE_BITCOIN_RPC_URL") }
+		rpcToken := os.Getenv("BITCOIN_RPC_TOKEN")
+		if rpcToken == "" { rpcToken = os.Getenv("QUICKNODE_BITCOIN_RPC_TOKEN") }
 		if endpoint == "" { http.Error(w, "QuickNode Bitcoin Mainnet RPC is not configured", http.StatusServiceUnavailable); return }
-		client, err := bitcoinrpc.New(endpoint)
+		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
 		if err != nil { http.Error(w, "Bitcoin RPC configuration is invalid", http.StatusServiceUnavailable); return }
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
