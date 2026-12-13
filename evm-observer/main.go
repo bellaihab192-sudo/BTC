@@ -45,6 +45,11 @@ type state struct { Cursors map[int64]uint64 `json:"cursors"`; Hashes map[string
 type app struct { mu sync.RWMutex; chains []chainConfig; deposit string; minConf uint64; path,token string; st state }
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 func required(k string) string { v:=env(k); if v==""{log.Fatalf("missing required environment variable %s",k)}; return v }
+func validHash(v string) bool {
+ if len(v)!=66 || !strings.HasPrefix(strings.ToLower(v),"0x") { return false }
+ _,err:=hex.DecodeString(v[2:])
+ return err==nil
+}
 func validAddress(v string) bool {
  if len(v)!=42 || !strings.HasPrefix(v,"0x") { return false }
  _,err:=hex.DecodeString(v[2:]); return err==nil
@@ -130,6 +135,15 @@ func main(){
 	configs:=[]struct{name,id,url,tokens string}{{"ethereum", "1",required("ETH_RPC_URL"),env("ETH_TOKEN_CONTRACTS")},{"bnb", "56",required("BNB_RPC_URL"),env("BNB_TOKEN_CONTRACTS")}}
 	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
 		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);var chainHex string;e:=c.RPC.call(ctx,"eth_chainId",[]any{},&chainHex);cancel();if e!=nil{log.Fatalf("%s RPC unavailable: %v",v.name,e)};got,e:=hexUint(chainHex);if e!=nil||got!=uint64(c.ID){log.Fatalf("%s chain ID mismatch: got %s expected %d",v.name,chainHex,c.ID)}
+        genesisEnv:=strings.ToUpper(v.name)+"_GENESIS_HASH"
+        expectedGenesis:=strings.ToLower(required(genesisEnv))
+        if !validHash(expectedGenesis) { log.Fatalf("%s must be a 32-byte 0x-prefixed genesis hash",genesisEnv) }
+        var genesis struct { Hash string `json:"hash"` }
+        ctx,cancel=context.WithTimeout(context.Background(),15*time.Second)
+        e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{"0x0",false},&genesis)
+        cancel()
+        if e!=nil { log.Fatalf("%s genesis lookup failed: %v",v.name,e) }
+        if !strings.EqualFold(genesis.Hash,expectedGenesis) { log.Fatalf("%s genesis hash mismatch; refusing RPC endpoint",v.name) }
 		if a.st.Cursors[c.ID]==0 { start:=env(strings.ToUpper(v.name)+"_START_BLOCK"); if start=="" { log.Fatalf("missing %s_START_BLOCK; set the first block to scan to avoid an accidental genesis scan",strings.ToUpper(v.name)) }; n,e:=strconv.ParseUint(start,10,64); if e!=nil||n<1 { log.Fatalf("invalid start block for %s",v.name) }; a.st.Cursors[c.ID]=n-1 }
 		a.chains=append(a.chains,c)
 	}
