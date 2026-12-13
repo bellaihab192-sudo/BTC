@@ -55,6 +55,11 @@ func (j *eventJournal) record(ev bridgeObservation) error {
 	j.latest[key]=ev
 	return nil
 }
+func (j *eventJournal) lookup(txid string, vout uint32) (bridgeObservation, bool) {
+	j.mu.Lock(); defer j.mu.Unlock()
+	ev,ok:=j.latest[txid+":"+jsonNumber(vout)]
+	return ev,ok
+}
 func (j *eventJournal) snapshot() []bridgeObservation {
 	j.mu.Lock(); defer j.mu.Unlock()
 	out:=make([]bridgeObservation,0,len(j.latest)); for _,ev:=range j.latest { out=append(out,ev) }; return out
