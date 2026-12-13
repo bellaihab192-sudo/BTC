@@ -136,3 +136,24 @@ Before EVM deposits can be credited:
 The current `depositledger.FinalizedEvent` API is a testable accounting primitive, not a production trust boundary: its exported Go struct can be constructed by any in-process caller, and its `VerificationSource` field is only text. It must not be wired to an HTTP handler or public observer endpoint as-is. In addition, the current ledger identity fields describe the local BTC ledger, while EVM observations describe Ethereum or BNB; those source identities must be represented separately rather than compared as if they were the same chain.
 
 **Current operational result:** EVM observer = read-only; shared deposit address = attribution impossible; local deposit ledger = isolated primitive; EVM-to-BTC credits = disabled; withdrawals = disabled; swaps/AMM execution = disabled.
+
+
+## Signed deposit attestation gate (development-only)
+
+The isolated `depositledger` primitive now rejects unsigned caller-supplied
+"finalized" events. A caller must open it with an explicitly configured
+Ed25519 verifier public key and submit an attestation over the canonical
+serialized event. The signed event binds the local BTC ledger identity and the
+external source-chain ID/genesis identity separately, as well as the asset,
+transaction, block, recipient, amount, and finality fields.
+
+This is only a cryptographic caller-authentication boundary. It does **not**
+prove that an attestor correctly verified an external chain, does not implement
+Ethereum/BNB proof verification, does not establish customer ownership of the
+shared EVM deposit address, and does not create spendable native-chain UTXOs.
+No verifier private key, signer service, API integration, or production
+attestation policy is deployed. Do not configure a production key or enable
+credits from this prototype. A production verifier requires independently
+audited source-chain canonicality/finality checks, key isolation and rotation,
+unique customer deposit attribution, reconciliation, and a transactional
+consensus-integrated credit/withdrawal design.
