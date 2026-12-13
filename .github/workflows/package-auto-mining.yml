@@ -6,7 +6,10 @@ on:
       - ".github/scripts/patch_genesis_reserve.py"
       - ".github/scripts/patch_rpc_auth.py"
       - ".github/scripts/patch_gross_chain_journal.py"
+      - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
       - "bridgejournal/**"
+      - "internal/bitcoinrpc/**"
+      - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
       - ".github/workflows/package-auto-mining.yml"
 permissions:
   contents: write
@@ -30,9 +33,11 @@ jobs:
           python3 .github/scripts/patch_genesis_reserve.py "$ROOT"
           python3 .github/scripts/patch_rpc_auth.py "$ROOT"
           python3 .github/scripts/patch_gross_chain_journal.py "$ROOT"
+          python3 .github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT"
           cd "$ROOT"
-          gofmt -w cmd/node/main.go internal/core/types.go internal/core/replay.go internal/store/store.go internal/core/core_test.go internal/market/market_test.go
+          gofmt -w cmd/node/main.go internal/bitcoinrpc/*.go internal/core/types.go internal/core/replay.go internal/store/store.go internal/core/core_test.go internal/market/market_test.go
           go test ./...
+          go vet ./...
           go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
           rm -f /tmp/bitcoin_btc_v29_final_launch_gate.zip
           zip -qr /tmp/bitcoin_btc_v29_final_launch_gate.zip .
@@ -41,5 +46,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add bitcoin_btc_v29_final_launch_gate.zip
-          git commit -m "Commit BTC v10 Genesis reserve and automatic mining"
+          git commit -m "Package QuickNode Bitcoin Mainnet broadcaster"
           git push
