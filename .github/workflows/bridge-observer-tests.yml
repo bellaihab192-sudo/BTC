@@ -1,0 +1,28 @@
+name: Bridge observer Go tests
+
+on:
+  pull_request:
+    paths:
+      - "bridge-observer/**"
+      - ".github/workflows/bridge-observer-tests.yml"
+  push:
+    branches:
+      - mainnet-observer-durable-journal
+    paths:
+      - "bridge-observer/**"
+      - ".github/workflows/bridge-observer-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridge-observer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge-observer/go.mod
+          cache-dependency-path: bridge-observer/go.sum
+      - run: go test ./...
+      - run: go vet ./...
