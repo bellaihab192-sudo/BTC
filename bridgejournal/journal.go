@@ -60,7 +60,7 @@ func Open(path, networkID, genesis string) (*Journal,error) {
  return j,nil
 }
 func eventID(e Event) string {
- raw:=strings.Join([]string{e.NetworkGenesis,e.TxID,fmt.Sprint(e.EventIndex)},"|")
+ raw:=strings.Join([]string{e.NetworkID,e.NetworkGenesis,e.TxID,fmt.Sprint(e.EventIndex)},"|")
  h:=sha256.Sum256([]byte("gross-chain/event/v1\x00"+raw)); return hex.EncodeToString(h[:])
 }
 func contentHash(e Event) string { e.ContentHash=""; b,_:=json.Marshal(e); h:=sha256.Sum256(b); return hex.EncodeToString(h[:]) }
