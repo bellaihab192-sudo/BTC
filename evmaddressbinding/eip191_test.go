@@ -2,7 +2,6 @@ package evmaddressbinding
 
 import (
 	"encoding/hex"
-	"fmt"
 	"strings"
 	"testing"
 
