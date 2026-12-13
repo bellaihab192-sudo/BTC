@@ -75,3 +75,13 @@ func TestEventIDIsDomainSeparatedByNetworkIdentity(t *testing.T) {
  e.NetworkGenesis="different-genesis"
  if third:=eventID(e); third==first { t.Fatal("event IDs collided across genesis identities") }
 }
+
+func TestEventIDTupleEncodingCannotCollideOnSeparators(t *testing.T) {
+ a:=sample()
+ a.NetworkID="chain|part"
+ a.NetworkGenesis="genesis"
+ b:=sample()
+ b.NetworkID="chain"
+ b.NetworkGenesis="part|genesis"
+ if eventID(a)==eventID(b) { t.Fatal("event ID tuple encoding collided on embedded separators") }
+}
