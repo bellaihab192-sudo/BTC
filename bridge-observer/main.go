@@ -31,7 +31,13 @@ func (r rpcClient) call(ctx context.Context, method string, params any, out any)
 	if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
 	resp, err := r.client.Do(req); if err != nil { return err }; defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20)); if err != nil { return err }
-	if resp.StatusCode != http.StatusOK { return fmt.Errorf("Bitcoin RPC HTTP status %d", resp.StatusCode) }
+	if resp.StatusCode != http.StatusOK {
+\t\tif resp.StatusCode == http.StatusTooManyRequests {
+\t\t\tretryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
+\t\t\tif retryAfter != "" { return fmt.Errorf("Bitcoin RPC HTTP status 429 (provider Retry-After: %s)", retryAfter) }
+\t\t}
+\t\treturn fmt.Errorf("Bitcoin RPC HTTP status %d", resp.StatusCode)
+\t}
 	var envelope rpcResponse; if err=json.Unmarshal(raw,&envelope); err != nil { return err }
 	if envelope.Error != nil { return fmt.Errorf("Bitcoin RPC %s (%d)", envelope.Error.Message, envelope.Error.Code) }
 	if out == nil { return nil }; return json.Unmarshal(envelope.Result,out)
