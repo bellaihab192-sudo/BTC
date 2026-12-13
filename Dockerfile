@@ -6,6 +6,7 @@ COPY swap.html /tmp/swap.html
 COPY index.html /tmp/index.html
 COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
 COPY .github/scripts/patch_canonical_amm_quote.py /tmp/patch_canonical_amm_quote.py
+COPY .github/scripts/patch_permissionless_amm_swap.py /tmp/patch_permissionless_amm_swap.py
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
