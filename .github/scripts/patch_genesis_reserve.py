@@ -40,10 +40,18 @@ ss = store.read_text()
 if 'path + ".pre-v10.bak"' not in ss:
     if '\t"log"' not in ss:
         ss = ss.replace('\t"encoding/json"\n', '\t"encoding/json"\n\t"log"\n', 1)
-    old_blocks = [
-        (''' \t// Rebuild and validate state from genesis instead of trusting persisted UTXO state.
-\t rebuilt := core.NewGenesis(c.Difficulty)
-\t for _, block := range c.Blocks[1:] {'''.replace(/^ /gm,''), '''\t// Rebuild from canonical genesis, never persisted UTXOs. A height-zero
+    old = """\t// Rebuild and validate state from genesis instead of trusting persisted UTXO state.
+\trebuilt := core.NewGenesis(c.Difficulty)
+\tfor _, block := range c.Blocks[1:] {"""
+    if old not in ss:
+        old = """\t// Rebuild from canonical genesis, never persisted UTXOs. Only an empty
+\t// height-zero candidate database can migrate; populated chains must match.
+\trebuilt := core.NewGenesis(c.Difficulty)
+\tif len(c.Blocks) > 1 && c.Blocks[0].Hash != rebuilt.Blocks[0].Hash {
+\t\treturn nil, os.ErrInvalid
+\t}
+\tfor _, block := range c.Blocks[1:] {"""
+    new = """\t// Rebuild from canonical genesis, never persisted UTXOs. A height-zero
 \t// candidate database is backed up before migration; populated chains must
 \t// match the exact v10 genesis and are rejected otherwise.
 \trebuilt := core.NewGenesis(c.Difficulty)
@@ -54,32 +62,10 @@ if 'path + ".pre-v10.bak"' not in ss:
 \t\tif writeErr := os.WriteFile(backupPath, b, 0600); writeErr != nil { return nil, writeErr }
 \t\tlog.Printf("backed up height-zero pre-v10 candidate state to %s before canonical Genesis migration", backupPath)
 \t}
-\tfor _, block := range c.Blocks[1:] {''')),
-        (''' \t// Rebuild from canonical genesis, never persisted UTXOs. Only an empty
-\t // height-zero candidate database can migrate; populated chains must match.
-\t rebuilt := core.NewGenesis(c.Difficulty)
-\t if len(c.Blocks) > 1 && c.Blocks[0].Hash != rebuilt.Blocks[0].Hash {
-\t \treturn nil, os.ErrInvalid
-\t }
-\t for _, block := range c.Blocks[1:] {'''.replace(/^ /gm,''), '''\t// Rebuild from canonical genesis, never persisted UTXOs. A height-zero
-\t// candidate database is backed up before migration; populated chains must
-\t// match the exact v10 genesis and are rejected otherwise.
-\trebuilt := core.NewGenesis(c.Difficulty)
-\tif c.Blocks[0].Hash != rebuilt.Blocks[0].Hash {
-\t\tif len(c.Blocks) > 1 { return nil, os.ErrInvalid }
-\t\tbackupPath := path + ".pre-v10.bak"
-\t\tif _, statErr := os.Stat(backupPath); statErr == nil { return nil, os.ErrExist } else if !os.IsNotExist(statErr) { return nil, statErr }
-\t\tif writeErr := os.WriteFile(backupPath, b, 0600); writeErr != nil { return nil, writeErr }
-\t\tlog.Printf("backed up height-zero pre-v10 candidate state to %s before canonical Genesis migration", backupPath)
-\t}
-\tfor _, block := range c.Blocks[1:] {''')),
-    ]
-    for old, replacement in old_blocks:
-        if old in ss:
-            ss = ss.replace(old, replacement, 1)
-            break
-    else:
+\tfor _, block := range c.Blocks[1:] {"""
+    if old not in ss:
         raise SystemExit("expected pre-v10 state rebuild block not found in internal/store/store.go")
+    ss = ss.replace(old, new, 1)
     store.write_text(ss)
 patch("internal/core/core_test.go", "canonical genesis reserve allocation missing", [
     ('''\tif c.Blocks[0].Hash != "1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476" {
