@@ -4,6 +4,9 @@ on:
     paths:
       - "bridge-observer/**"
       - "bridgejournal/**"
+      - "bridge-observer-sync/**"
+      - ".github/scripts/patch_gross_chain_observer.py"
+      - "Dockerfile"
       - ".github/workflows/bridge-observer.yml"
   workflow_dispatch:
 permissions:
