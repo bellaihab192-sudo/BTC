@@ -78,6 +78,8 @@ jobs:
           go-version: "1.22"
           cache: true
           cache-dependency-path: go.mod
+      - name: Download and verify Go modules
+        run: go mod download
       - name: Normalize Go formatting
         run: gofmt -w evmaddressbinding
       - name: Race-enabled EVM address binding tests
