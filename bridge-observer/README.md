@@ -4,8 +4,8 @@ This is an isolated service. It does not mint, credit, sign, broadcast, or withd
 
 ## Required deployment variables
 
-- `BTC_CORE_RPC_URL`: private Bitcoin Core JSON-RPC URL; do not expose it publicly.
-- `BTC_CORE_RPC_USER` and `BTC_CORE_RPC_PASSWORD`: dedicated read-only RPC credentials.
+- `BTC_CORE_RPC_URL` (or legacy `BITCOIN_RPC_URL`): Bitcoin Core JSON-RPC URL. Use HTTPS for hosted RPC providers and keep it private.
+- `BITCOIN_RPC_TOKEN`: QuickNode token sent in the `x-token` header; alternatively, use both `BTC_CORE_RPC_USER` and `BTC_CORE_RPC_PASSWORD` for Basic Auth.
 - `OBSERVER_API_TOKEN`: high-entropy API bearer token.
 - `BTC_BRIDGE_SCRIPTS`: comma-separated exact scriptPubKey hex values controlled by the approved custody setup. Arbitrary destinations are rejected.
 - `BTC_MIN_CONFIRMATIONS`: positive integer observation threshold. This is an operator policy, not universal finality.
