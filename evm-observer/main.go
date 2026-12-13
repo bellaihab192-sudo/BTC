@@ -119,6 +119,11 @@ func decorateObservations(c chainConfig, required uint64, events []observation) 
 	}
 }
 
+func requireSavedCursorHash(chain string, cursor uint64, hash string) error {
+	if cursor > 0 && hash == "" { return fmt.Errorf("%s saved cursor %d has no retained block hash; observer halted for manual reconciliation", chain, cursor) }
+	return nil
+}
+
 func (a *app) scan(ctx context.Context,c chainConfig) error {
 	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
 	if latest<a.minConf{return nil}; target:=latest-a.minConf+1
@@ -130,7 +135,7 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 		a.mu.RLock()
 		old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]
 		a.mu.RUnlock()
-		if old=="" { return fmt.Errorf("%s saved cursor %d has no retained block hash; observer halted for manual reconciliation",c.Name,cursor) }
+		if err:=requireSavedCursorHash(c.Name,cursor,old); err!=nil { return err }
 		if old!="" {
 			var tip struct{Hash string `json:"hash"`}
 			tag:="0x"+strconv.FormatUint(cursor,16)
