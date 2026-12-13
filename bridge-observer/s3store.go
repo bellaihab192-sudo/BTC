@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -35,9 +35,9 @@ func newS3StateStore(ctx context.Context) (*s3StateStore, error) {
 		return nil, errors.New("S3 persistence requires OBSERVER_S3_ENDPOINT, OBSERVER_S3_BUCKET, OBSERVER_S3_ACCESS_KEY_ID and OBSERVER_S3_SECRET_ACCESS_KEY")
 	}
 	if region == "" { region = "auto" }
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRegion(region),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
+	cfg, err := awsconfig.LoadDefaultConfig(ctx,
+		awsconfig.WithRegion(region),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
 	)
 	if err != nil { return nil, err }
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
