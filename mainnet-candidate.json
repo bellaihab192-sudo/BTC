@@ -1,16 +1,16 @@
 {
-  "network_id": "btc-mainnet-candidate-v8",
+  "network_id": "btc-mainnet-candidate-v9",
   "network_status": "candidate_not_deployed",
   "native_asset_id": "btc:native",
   "symbol": "BTC",
   "decimals": 8,
   "address_prefix": "btc",
   "max_supply_base_units": 2100000000000000,
-  "initial_reward_base_units": 5000000000,
+  "initial_reward_base_units": 3809532887,
   "halving_interval_blocks": 210000,
   "proof_of_work": "double_sha256",
   "genesis_height": 0,
   "genesis_timestamp_unix": 0,
-  "genesis_hash": "d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1",
-  "consensus_note": "V8 consensus reset: unique coinbase-height commitments and 100-block coinbase maturity. Incompatible with prior candidate chain IDs. Candidate only; do not use for public mainnet until consensus, mining, networking, wallet and security audits are finalized."
+  "genesis_hash": "1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476",
+  "consensus_note": "V9 candidate identity and 38.09532887 BTC initial subsidy with 210,000-block halvings. The 5,000,000 BTC Genesis reserve is not yet committed to canonical consensus; public Mainnet launch is blocked pending deterministic treasury key ceremony, Genesis allocation, issuance-cap tests, RPC/P2P hardening, persistence and independent audits."
 }
