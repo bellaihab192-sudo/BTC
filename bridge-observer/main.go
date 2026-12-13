@@ -121,6 +121,7 @@ func main() {
 	portNumber,portErr:=strconv.Atoi(port)
 	if portErr!=nil || portNumber<1 || portNumber>65535 { log.Fatal("PORT must be a valid TCP port between 1 and 65535") }
 	addr:=fmt.Sprintf(":%d",portNumber)
+	go runBlockScanner(context.Background(),cfg,journal)
 	server:=&http.Server{Addr:addr,Handler:mux,ReadHeaderTimeout:5*time.Second}
 	log.Printf("read-only Bitcoin Mainnet observer listening on %s",addr)
 	log.Fatal(server.ListenAndServe())
