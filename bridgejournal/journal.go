@@ -72,10 +72,20 @@ func (j *Journal) AppendObservation(e Event) (Event,bool,error) {
  n,ok:=new(big.Int).SetString(e.AmountBaseUnits,10); if !ok || n.Sign()<=0 || strings.HasPrefix(e.AmountBaseUnits,"+") { return Event{},false,errors.New("amount_base_units must be a positive integer string") }
  if e.Decimals>30 { return Event{},false,errors.New("asset decimals out of range") }
  if e.ObservedAt.IsZero() { e.ObservedAt=time.Now().UTC() }; e.ObservedAt=e.ObservedAt.UTC(); e.State="observed"; e.Version=Version
- id:=eventID(e); if old,exists:=j.state.Events[id]; exists { return old,false,nil }
+ id:=eventID(e); if old,exists:=j.state.Events[id]; exists {
+  if !sameObservation(old,e) { return Event{},false,errors.New("conflicting payload for an existing source event; manual review required") }
+  return old,false,nil
+ }
  e.EventID=id; e.ContentHash=contentHash(e)
  next:=j.state; next.Events=make(map[string]Event,len(j.state.Events)+1); for k,v:=range j.state.Events { next.Events[k]=v }; next.Events[id]=e
  if err:=j.persist(next); err!=nil { return Event{},false,err }; j.state=next; return e,true,nil
+}
+func sameObservation(a,b Event) bool {
+ return a.NetworkID==b.NetworkID && a.NetworkGenesis==b.NetworkGenesis &&
+  a.AssetKey==b.AssetKey && a.TxID==b.TxID && a.EventIndex==b.EventIndex &&
+  a.BlockID==b.BlockID && a.Height==b.Height && a.From==b.From &&
+  a.To==b.To && a.AmountBaseUnits==b.AmountBaseUnits &&
+  a.Decimals==b.Decimals && a.VerificationSource==b.VerificationSource
 }
 func allowed(from,to string) bool {
  switch from {
@@ -96,7 +106,13 @@ func (j *Journal) Transition(id,nextState string,finality uint64) (Event,error) 
 func (j *Journal) persist(st diskState) error {
  if err:=os.MkdirAll(filepath.Dir(j.path),0700); err!=nil { return err }
  b,err:=json.MarshalIndent(st,"","  "); if err!=nil { return err }; tmp:=j.path+".tmp"
- if err=os.WriteFile(tmp,b,0600); err!=nil { return err }; if err=os.Rename(tmp,j.path); err!=nil { _=os.Remove(tmp); return err }; return nil
+ f,err:=os.OpenFile(tmp,os.O_CREATE|os.O_TRUNC|os.O_WRONLY,0600); if err!=nil { return err }
+ if _,err=f.Write(b); err!=nil { _=f.Close(); _=os.Remove(tmp); return err }
+ if err=f.Sync(); err!=nil { _=f.Close(); _=os.Remove(tmp); return err }
+ if err=f.Close(); err!=nil { _=os.Remove(tmp); return err }
+ if err=os.Rename(tmp,j.path); err!=nil { _=os.Remove(tmp); return err }
+ dir,err:=os.Open(filepath.Dir(j.path)); if err!=nil { return err }; defer dir.Close()
+ return dir.Sync()
 }
 func (j *Journal) Events() ([]Event,error) {
  j.mu.RLock(); defer j.mu.RUnlock(); out:=make([]Event,0,len(j.state.Events))
