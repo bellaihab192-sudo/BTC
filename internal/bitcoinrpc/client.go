@@ -19,6 +19,7 @@ const maxRawTransactionBytes = 400_000
 // QuickNode-compatible Bitcoin JSON-RPC endpoint. It never handles private keys.
 type Client struct {
 	endpoint string
+	token    string
 	http     *http.Client
 }
 
@@ -37,6 +38,10 @@ type rpcResponse struct {
 }
 
 func New(endpoint string) (*Client, error) {
+	return NewWithToken(endpoint, "")
+}
+
+func NewWithToken(endpoint, token string) (*Client, error) {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		return nil, errors.New("QuickNode Bitcoin RPC is not configured")
@@ -45,7 +50,7 @@ func New(endpoint string) (*Client, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return nil, errors.New("QuickNode RPC endpoint must be a valid HTTPS URL without embedded credentials")
 	}
-	return &Client{endpoint: endpoint, http: &http.Client{Timeout: 15 * time.Second}}, nil
+	return &Client{endpoint: endpoint, token: token, http: &http.Client{Timeout: 15 * time.Second}}, nil
 }
 
 func (c *Client) call(ctx context.Context, method string, params any, out any) error {
@@ -58,6 +63,9 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("x-token", c.token)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("Bitcoin RPC request failed: %w", err)
