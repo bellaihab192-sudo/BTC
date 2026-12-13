@@ -40,6 +40,10 @@ jobs:
           grep -n -A 90 -E '^func NewGenesis|^func \(c \*Chain\) MineAt|^func \(c \*Chain\) AddBlock|^func Reward|^func blockHash' internal/core/types.go
           echo "=== WALLET MINING UI / API ==="
           grep -RInE 'بدء التعدين|إيقاف التعدين|/mine|mining' web cmd --exclude='*.sum' | head -n 250 || true
+          echo "=== GROSS CHAIN JOURNAL ==="
+          test -f internal/bridgejournal/journal.go
+          grep -nE "gross-chain|AppendObservation|Transition|Status|Events" internal/bridgejournal/journal.go
+          grep -nE "/api/v1/gross-chain/(status|events)|bridgejournal.Open" cmd/node/main.go
           echo "=== TESTS ==="
           go test ./...
           echo "=== NODE BUILD ==="
