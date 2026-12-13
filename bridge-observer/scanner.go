@@ -31,14 +31,22 @@ type scannedBlock struct {
 }
 
 func readScanCursor(path string, start int64, rpc rpcClient) (scanCursor, error) {
-	raw, err := os.ReadFile(path)
+	var raw []byte
+	var err error
+	if observerStore != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		raw, err = observerStore.get(ctx, "observer/scan-cursor.json")
+		cancel()
+	} else {
+		raw, err = os.ReadFile(path)
+	}
 	if err == nil {
 		var c scanCursor
 		if err = json.Unmarshal(raw, &c); err != nil { return c, errors.New("scan cursor is corrupt; refusing to guess scan position") }
 		if c.StartHeight != start || c.Height < start-1 { return c, errors.New("BTC_SCAN_START_HEIGHT changed; refusing unsafe cursor reset") }
 		return c, nil
 	}
-	if !os.IsNotExist(err) { return scanCursor{}, err }
+	if !errors.Is(err, os.ErrNotExist) { return scanCursor{}, err }
 	c := scanCursor{Height:start-1, StartHeight:start}
 	if c.Height >= 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -49,8 +57,14 @@ func readScanCursor(path string, start int64, rpc rpcClient) (scanCursor, error)
 }
 
 func writeScanCursor(path string, c scanCursor) error {
+	b, err := json.Marshal(c)
+	if err != nil { return err }
+	if observerStore != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return observerStore.put(ctx, "observer/scan-cursor.json", b)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { return err }
-	b, err := json.Marshal(c); if err != nil { return err }
 	tmp := path + ".tmp"
 	if err = os.WriteFile(tmp, append(b, '\n'), 0600); err != nil { return err }
 	return os.Rename(tmp, path)
