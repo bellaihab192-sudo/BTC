@@ -35,14 +35,33 @@ patch("internal/core/replay.go", "genesis.Hash != fresh.Blocks[0].Hash || blockH
 \t\tgenesis.PrevHash != fresh.Blocks[0].PrevHash ||
 \t\tgenesis.Hash != fresh.Blocks[0].Hash || blockHash(genesis) != fresh.Blocks[0].Hash {'''),
 ])
-patch("internal/store/store.go", "height-zero candidate database can migrate", [
+patch("internal/store/store.go", "path + \".pre-v10.bak\"", [
+    ('''import (
+\t"encoding/json"
+\t"os"
+\t"path/filepath"
+
+\t"bitcoin-core-v3/internal/core"
+)''', '''import (
+\t"encoding/json"
+\t"log"
+\t"os"
+\t"path/filepath"
+
+\t"bitcoin-core-v3/internal/core"
+)'''),
     ('''\t// Rebuild and validate state from genesis instead of trusting persisted UTXO state.
 \trebuilt := core.NewGenesis(c.Difficulty)
-\tfor _, block := range c.Blocks[1:] {''', '''\t// Rebuild from canonical genesis, never persisted UTXOs. Only an empty
-\t// height-zero candidate database can migrate; populated chains must match.
+\tfor _, block := range c.Blocks[1:] {''', '''\t// Rebuild from canonical genesis, never persisted UTXOs. A height-zero
+\t// candidate database is backed up before migration; populated chains must
+\t// match the exact v10 genesis and are rejected otherwise.
 \trebuilt := core.NewGenesis(c.Difficulty)
-\tif len(c.Blocks) > 1 && c.Blocks[0].Hash != rebuilt.Blocks[0].Hash {
-\t\treturn nil, os.ErrInvalid
+\tif c.Blocks[0].Hash != rebuilt.Blocks[0].Hash {
+\t\tif len(c.Blocks) > 1 { return nil, os.ErrInvalid }
+\t\tbackupPath := path + ".pre-v10.bak"
+\t\tif _, statErr := os.Stat(backupPath); statErr == nil { return nil, os.ErrExist } else if !os.IsNotExist(statErr) { return nil, statErr }
+\t\tif writeErr := os.WriteFile(backupPath, b, 0600); writeErr != nil { return nil, writeErr }
+\t\tlog.Printf("backed up height-zero pre-v10 candidate state to %s before canonical Genesis migration", backupPath)
 \t}
 \tfor _, block := range c.Blocks[1:] {'''),
 ])
@@ -64,6 +83,43 @@ patch("internal/market/market_test.go", "if len(h) != 2 {", [
     ('if s.HolderCount != 1 || s.UTXOCount != 1 {', 'if s.HolderCount != 2 || s.UTXOCount != 2 {'),
     ('if s.UTXOCount != 1 || s.HolderCount != 1 {', 'if s.UTXOCount != 2 || s.HolderCount != 2 {'),
     ('if len(h) != 1 || h[0].Balance != 500 {', 'if len(h) != 2 {'),
+])
+patch("internal/store/store_test.go", "TestLegacyHeightZeroStateBackedUpBeforeGenesisMigration", [
+    ('''import (
+\t"bitcoin-core-v3/internal/core"
+\t"bitcoin-core-v3/internal/wallet"
+\t"path/filepath"
+\t"testing"
+)''', '''import (
+\t"bitcoin-core-v3/internal/core"
+\t"bitcoin-core-v3/internal/wallet"
+\t"encoding/json"
+\t"os"
+\t"path/filepath"
+\t"strings"
+\t"testing"
+)'''),
+    ('''func TestMempoolPersistenceRoundTrip(t *testing.T) {''', '''func TestLegacyHeightZeroStateBackedUpBeforeGenesisMigration(t *testing.T) {
+\tpath := filepath.Join(t.TempDir(), "chain.json")
+\tlegacy := core.Chain{
+\t\tBlocks: []core.Block{{NetworkID: "btc-mainnet-candidate-v9", Height: 0, Timestamp: 0,
+\t\t\tPrevHash: strings.Repeat("0", 64), Transactions: []core.Transaction{},
+\t\t\tHash: "1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476"}},
+\t\tUTXOs: map[string]core.UTXO{}, Difficulty: 12,
+\t}
+\traw, err := json.Marshal(legacy)
+\tif err != nil { t.Fatal(err) }
+\tif err = os.WriteFile(path, raw, 0600); err != nil { t.Fatal(err) }
+\tgot, err := Load(path, 12)
+\tif err != nil { t.Fatal(err) }
+\tif got.Issued != core.GenesisReserve || len(got.Blocks[0].Transactions) != 1 {
+\t\tt.Fatal("legacy height-zero state did not migrate to v10 Genesis")
+\t}
+\tbackup, err := os.ReadFile(path + ".pre-v10.bak")
+\tif err != nil || string(backup) != string(raw) { t.Fatal("pre-v10 state backup missing or changed") }
+}
+
+func TestMempoolPersistenceRoundTrip(t *testing.T) {'''),
 ])
 main = root / "cmd/node/main.go"
 s = main.read_text()
