@@ -1,0 +1,28 @@
+package bridgejournal
+
+import (
+ "path/filepath"
+ "testing"
+ "time"
+)
+func sample() Event { return Event{NetworkID:"btc-mainnet-v10",NetworkGenesis:"genesis-abc",AssetKey:"ethereum:erc20:USDC",TxID:"0xabc",EventIndex:2,BlockID:"0xblock",Height:99,To:"btc-address",AmountBaseUnits:"1000000",Decimals:6,ObservedAt:time.Date(2026,1,1,0,0,0,0,time.UTC),Finality:1,VerificationSource:"test-fixture"} }
+func TestAppendIsIdempotentAndPersistent(t *testing.T) {
+ path:=filepath.Join(t.TempDir(),"journal.json"); j,err:=Open(path,"btc-mainnet-v10","genesis-abc"); if err!=nil { t.Fatal(err) }
+ first,created,err:=j.AppendObservation(sample()); if err!=nil||!created { t.Fatalf("first append: %v %v",created,err) }
+ second,created,err:=j.AppendObservation(sample()); if err!=nil||created||second.EventID!=first.EventID { t.Fatalf("duplicate append: %v %v",created,err) }
+ reopened,err:=Open(path,"btc-mainnet-v10","genesis-abc"); if err!=nil { t.Fatal(err) }; events,err:=reopened.Events(); if err!=nil||len(events)!=1 { t.Fatalf("events=%d err=%v",len(events),err) }
+}
+func TestNetworkIdentityAndStateTransitions(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc"); if err!=nil { t.Fatal(err) }
+ e,_,err:=j.AppendObservation(sample()); if err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"finalized",12); err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"reorged",0); err==nil { t.Fatal("finalized event must be immutable") }
+ bad:=sample(); bad.NetworkGenesis="other-genesis"; if _,_,err=j.AppendObservation(bad); err==nil { t.Fatal("foreign network event accepted") }
+}
+func TestRejectsInvalidAmountAndTerminalTransitions(t *testing.T) {
+ j,_:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ e:=sample(); e.AmountBaseUnits="1.5"; if _,_,err:=j.AppendObservation(e); err==nil { t.Fatal("fractional base units accepted") }
+ e=sample(); stored,_,err:=j.AppendObservation(e); if err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(stored.EventID,"reorged",0); err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(stored.EventID,"finalized",20); err==nil { t.Fatal("reorged event revived") }
+}
