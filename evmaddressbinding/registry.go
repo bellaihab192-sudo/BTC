@@ -60,6 +60,11 @@ type Registry struct {
 	now func() time.Time
 }
 
+// OpenWithEIP191 configures the concrete secp256k1/EIP-191 verifier.
+func OpenWithEIP191(path string) (*Registry, error) {
+	return Open(path, EIP191Verifier{})
+}
+
 func Open(path string, verifier PersonalSignVerifier) (*Registry, error) {
 	if strings.TrimSpace(path)=="" { return nil, errors.New("registry path is required") }
 	if verifier==nil { return nil, errors.New("an audited EIP-191 signature verifier is required") }
