@@ -1,9 +1,22 @@
 # BTC native asset issuance and genesis reserve plan
 
-**Status: PROPOSAL ONLY — NOT ACTIVE CONSENSUS, NOT ISSUED, NOT A LIVE RESERVE.**
+**Status: IMPLEMENTED IN BTC V10 CANDIDATE SOURCE; NOT YET DEPLOYED OR LIVE.**
 
 This document records the requested monetary allocation for review before any
 consensus change or public launch.
+
+
+## Implementation update — BTC v10 candidate
+
+The embedded node source now constructs a deterministic Genesis allocation of exactly 5,000,000 BTC (500,000,000,000,000 base units) to the verified treasury address. The allocation is represented by a Genesis transaction/output, inserted into the initial UTXO set, and included in the chain's initial `Issued` accounting. Subsequent block rewards are capped against the remaining 16,000,000 BTC budget by the existing 21,000,000 BTC consensus ceiling.
+
+- Network identity: `btc-mainnet-v10`
+- Canonical candidate Genesis hash: `bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31`
+- Genesis reserve destination: `btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d`
+- Legacy height-zero state is backed up to `chain.json.pre-v10.bak` before migration; any populated legacy chain is rejected rather than silently reinterpreted.
+- The package workflow runs the full Go test suite and builds the node before repackaging the source archive.
+
+This is a candidate-source implementation, not proof of a deployed Genesis or spendable live reserve. The Mainnet services must complete their new v10 deployment, both nodes must report the same Genesis hash, and the wallet/site API, public P2P endpoint and RPC security must be verified before public launch.
 
 ## Requested monetary policy
 
@@ -63,7 +76,7 @@ Transaction fees are transfers of existing coins, not new issuance.
 
 ## Mandatory implementation requirements
 
-1. Add a genesis allocation output for exactly 5,000,000 BTC to a treasury
+1. Implemented in the v10 candidate source: a genesis allocation output for exactly 5,000,000 BTC to a treasury
    public key/address created in a controlled key ceremony. The public key is
    a required consensus input: without it, a deterministic spendable treasury
    output cannot be constructed. Never commit a private key, seed phrase, or
