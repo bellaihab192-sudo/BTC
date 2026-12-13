@@ -46,12 +46,12 @@ func (a adapter) identify(ctx context.Context) error {
 func (a adapter) scan(ctx context.Context, from,to string) ([]observation,error) {
 	if err:=a.identify(ctx); err!=nil { return nil,err }
 	start,e:=quantity(from); if e!=nil { return nil,e }; end,e:=quantity(to); if e!=nil || end.Cmp(start)<0 || new(big.Int).Sub(end,start).Cmp(big.NewInt(1999))>0 { return nil,errors.New("scan range must be ordered and at most 2000 blocks") }
-	var latestHex string; if err=a.rpc.call(ctx,"eth_blockNumber",[]any{},&latestHex); err!=nil { return nil,err }; latest,e:=quantity(latestHex); if e!=nil { return nil,e }
+	var latestHex string; if err:=a.rpc.call(ctx,"eth_blockNumber",[]any{},&latestHex); err!=nil { return nil,err }; latest,e:=quantity(latestHex); if e!=nil { return nil,e }
 	if end.Cmp(latest)>0 { return nil,errors.New("requested range exceeds latest block") }
 	addrs:=make([]string,0,len(a.contracts)); for addr:=range a.contracts { addrs=append(addrs,addr) }
 	var logs []evmLog
 	filter:=map[string]any{"fromBlock":from,"toBlock":to,"address":addrs,"topics":[]any{transferTopic}}
-	if err=a.rpc.call(ctx,"eth_getLogs",[]any{filter},&logs); err!=nil { return nil,err }
+	if err:=a.rpc.call(ctx,"eth_getLogs",[]any{filter},&logs); err!=nil { return nil,err }
 	out:=make([]observation,0,len(logs))
 	for _,l:=range logs {
 		if l.Removed || len(l.Topics)!=3 || !a.contracts[strings.ToLower(l.Address)] { continue }
