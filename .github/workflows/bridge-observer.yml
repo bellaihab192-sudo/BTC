@@ -40,10 +40,11 @@ jobs:
           path: /tmp/btc-production-go-source.tar.gz
           retention-days: 1
       - name: Format, test, vet, and compile observer
-        working-directory: bridge-observer
         run: |
-          # Materialize module checksums in the clean CI checkout before tests.
-          go mod download
+          set -euo pipefail
+          cd bridge-observer
+          echo "Observer module: $(go env GOMOD)"
+          go mod download all
           test -s go.sum
           gofmt -w *.go
           go test -race ./...
