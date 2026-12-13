@@ -41,7 +41,7 @@ type observation struct {
 	From string `json:"from"`; To string `json:"to"`; AssetContract string `json:"asset_contract,omitempty"`
 	AmountRaw string `json:"amount_raw"`; Confirmations uint64 `json:"confirmations"`; State string `json:"state"`
 }
-type state struct { Cursor uint64 `json:"cursor"`; Hashes map[uint64]string `json:"hashes"`; Events map[string]observation `json:"events"` }
+type state struct { Cursors map[int64]uint64 `json:"cursors"`; Hashes map[string]string `json:"hashes"`; Events map[string]observation `json:"events"` }
 type app struct { mu sync.RWMutex; chains []chainConfig; deposit string; minConf uint64; path,token string; st state }
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 func required(k string) string { v:=env(k); if v==""{log.Fatalf("missing required environment variable %s",k)}; return v }
@@ -53,14 +53,14 @@ func (a *app) saveLocked() error { b,e:=json.MarshalIndent(a.st,"","  ");if e!=n
 func (a *app) scan(ctx context.Context,c chainConfig) error {
 	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
 	if latest<a.minConf{return nil}; target:=latest-a.minConf+1
-	a.mu.Lock(); cursor:=a.st.Cursor; a.mu.Unlock()
+	a.mu.Lock(); cursor:=a.st.Cursors[c.ID]; a.mu.Unlock()
 	// Verify the saved tip before advancing. A mismatch rewinds a safety window;
 	// events in the rewound window are removed and will be re-read from canonical blocks.
 	if cursor>0 {
-		a.mu.RLock(); old:=a.st.Hashes[cursor]; a.mu.RUnlock()
+		a.mu.RLock(); old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]; a.mu.RUnlock()
 		if old!="" { var block struct{Hash string `json:"hash"`}; tag:="0x"+strconv.FormatUint(cursor,16); if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&block);e==nil&&block.Hash!=""&& !strings.EqualFold(block.Hash,old) {
 			rewind:=uint64(0);if cursor>64{rewind=cursor-64}
-			a.mu.Lock();for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>=rewind{delete(a.st.Events,id)}};for n:=range a.st.Hashes{if n>=rewind{delete(a.st.Hashes,n)}};a.st.Cursor=rewind;if e=a.saveLocked();e!=nil{a.mu.Unlock();return e};cursor=rewind;a.mu.Unlock()
+			a.mu.Lock();for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>=rewind{delete(a.st.Events,id)}};for key:=range a.st.Hashes{if strings.HasPrefix(key,fmt.Sprintf("%d:",c.ID)){var height uint64;_,_=fmt.Sscanf(key,fmt.Sprintf("%d:%%d",c.ID),&height);if height>=rewind{delete(a.st.Hashes,key)}}};a.st.Cursors[c.ID]=rewind;if e=a.saveLocked();e!=nil{a.mu.Unlock();return e};cursor=rewind;a.mu.Unlock()
 		} }
 	}
 	for n:=cursor+1;n<=target;n++ {
@@ -77,8 +77,8 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 			if e=c.RPC.call(ctx,"eth_getLogs",[]any{filter},&logs);e!=nil{return e}
 			for _,lg:=range logs {if lg.Removed||len(lg.Topics)<3{continue};bn,_:=hexUint(lg.BlockNumber);found=append(found,observation{ID:fmt.Sprintf("%d:%s:%s",c.ID,strings.ToLower(lg.TransactionHash),strings.ToLower(lg.LogIndex)),Chain:c.Name,ChainID:c.ID,Kind:"erc20",TxHash:strings.ToLower(lg.TransactionHash),LogIndex:strings.ToLower(lg.LogIndex),BlockNumber:bn,BlockHash:lg.BlockHash,From:topicAddress(lg.Topics[1]),To:topicAddress(lg.Topics[2]),AssetContract:contract,AmountRaw:hexAmount(lg.Data),Confirmations:latest-n+1,State:"observed_confirmed"})}
 		}
-		a.mu.Lock();a.st.Hashes[n]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursor=n
-		if len(a.st.Hashes)>128 {cut:=uint64(0);if n>128{cut=n-128};for h:=range a.st.Hashes{if h<cut{delete(a.st.Hashes,h)}}}
+		a.mu.Lock();a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,n)]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursors[c.ID]=n
+		if len(a.st.Hashes)>256 {cut:=uint64(0);if n>128{cut=n-128};for key:=range a.st.Hashes{var chainID int64;var h uint64;if _,e:=fmt.Sscanf(key,"%d:%d",&chainID,&h);e==nil&&chainID==c.ID&&h<cut{delete(a.st.Hashes,key)}}}
 		e=a.saveLocked();a.mu.Unlock();if e!=nil{return e}
 	}
 	return nil
@@ -87,16 +87,16 @@ func main(){
 	deposit:=strings.ToLower(required("EVM_DEPOSIT_ADDRESS"));if len(deposit)!=42||!strings.HasPrefix(deposit,"0x"){log.Fatal("EVM_DEPOSIT_ADDRESS must be a 20-byte 0x address")}
 	token:=required("OBSERVER_API_TOKEN");conf:=uint64(12);if v:=env("EVM_MIN_CONFIRMATIONS");v!=""{n,e:=strconv.ParseUint(v,10,64);if e!=nil||n<1{log.Fatal("EVM_MIN_CONFIRMATIONS must be positive")};conf=n}
 	path:=env("EVM_JOURNAL_PATH");if path==""{path="/data/evm-events.json"}
-	a:=&app{deposit:deposit,minConf:conf,path:path,token:token,st:state{Hashes:map[uint64]string{},Events:map[string]observation{}}}
-	if b,e:=os.ReadFile(path);e==nil{if e=json.Unmarshal(b,&a.st);e!=nil{log.Fatalf("invalid journal: %v",e)}};if a.st.Hashes==nil{a.st.Hashes=map[uint64]string{}};if a.st.Events==nil{a.st.Events=map[string]observation{}}
+	a:=&app{deposit:deposit,minConf:conf,path:path,token:token,st:state{Cursors:map[int64]uint64{},Hashes:map[string]string{},Events:map[string]observation{}}}
+	if b,e:=os.ReadFile(path);e==nil{if e=json.Unmarshal(b,&a.st);e!=nil{log.Fatalf("invalid journal: %v",e)}};if a.st.Cursors==nil{a.st.Cursors=map[int64]uint64{}};if a.st.Hashes==nil{a.st.Hashes=map[string]string{}};if a.st.Events==nil{a.st.Events=map[string]observation{}}
 	configs:=[]struct{name,id,url,tokens string}{{"ethereum", "1",required("ETH_RPC_URL"),env("ETH_TOKEN_CONTRACTS")},{"bnb", "56",required("BNB_RPC_URL"),env("BNB_TOKEN_CONTRACTS")}}
 	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
 		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);var chainHex string;e:=c.RPC.call(ctx,"eth_chainId",[]any{},&chainHex);cancel();if e!=nil{log.Fatalf("%s RPC unavailable: %v",v.name,e)};got,e:=hexUint(chainHex);if e!=nil||got!=uint64(c.ID){log.Fatalf("%s chain ID mismatch: got %s expected %d",v.name,chainHex,c.ID)}
-		if start:=env(strings.ToUpper(v.name)+"_START_BLOCK");start!=""&&a.st.Cursor==0{n,e:=strconv.ParseUint(start,10,64);if e!=nil{log.Fatalf("invalid start block for %s",v.name)};a.st.Cursor=n-1}
+		if start:=env(strings.ToUpper(v.name)+"_START_BLOCK");start!=""&&a.st.Cursors[c.ID]==0{n,e:=strconv.ParseUint(start,10,64);if e!=nil||n<1{log.Fatalf("invalid start block for %s",v.name)};a.st.Cursors[c.ID]=n-1}
 		a.chains=append(a.chains,c)
 	}
 	mux:=http.NewServeMux();mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){write(w,200,map[string]any{"status":"ok","mode":"read_only_observer","chains":[]string{"ethereum","bnb"},"credit_created":false,"withdrawal_enabled":false})})
-	protected:=http.NewServeMux();protected.HandleFunc("/bridge/evm/status",func(w http.ResponseWriter,r *http.Request){a.mu.RLock();defer a.mu.RUnlock();write(w,200,map[string]any{"deposit_address":a.deposit,"min_confirmations":a.minConf,"cursors":a.st.Cursor,"event_count":len(a.st.Events),"mode":"read_only","credit_created":false,"withdrawal_enabled":false})})
+	protected:=http.NewServeMux();protected.HandleFunc("/bridge/evm/status",func(w http.ResponseWriter,r *http.Request){a.mu.RLock();defer a.mu.RUnlock();write(w,200,map[string]any{"deposit_address":a.deposit,"min_confirmations":a.minConf,"cursors":a.st.Cursors,"event_count":len(a.st.Events),"mode":"read_only","credit_created":false,"withdrawal_enabled":false})})
 	protected.HandleFunc("/bridge/evm/events",func(w http.ResponseWriter,r *http.Request){if r.Method!="GET"{http.Error(w,"GET required",405);return};a.mu.RLock();defer a.mu.RUnlock();events:=make([]observation,0,len(a.st.Events));for _,ev:=range a.st.Events{events=append(events,ev)};write(w,200,map[string]any{"events":events,"credit_created":false,"withdrawal_enabled":false})})
 	mux.Handle("/bridge/",auth(protected,token));mux.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){http.NotFound(w,r)})
 	go func(){for{for _,c:=range a.chains{ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second);if e:=a.scan(ctx,c);e!=nil{log.Printf("%s scan: %v",c.Name,e)};cancel()};time.Sleep(5*time.Second)}}()
