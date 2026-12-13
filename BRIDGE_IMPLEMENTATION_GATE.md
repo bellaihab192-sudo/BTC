@@ -6,11 +6,15 @@ This document defines the first safe implementation milestone. It deliberately d
 
 ## 1. Scope and network identity
 
-The local chain is `btc-mainnet-candidate-v8`, with native asset `btc:native` and address prefix `btc`. It is not Bitcoin Mainnet. A candidate-chain address is not a Bitcoin Mainnet address.
+The local chain is `btc-mainnet-v10`, with native asset `btc:native` and address prefix `btc`. It is the project's own independent chain, not Bitcoin Core's Bitcoin Mainnet. A BTC-network address is not a Bitcoin Mainnet address.
 
 A symbol such as BTC, ETH, USDT, USDC, BNB, SOL, or XRP is not a unique cross-chain asset identifier. Every external asset must be identified by its chain, network/genesis identity, and (where applicable) canonical token contract or mint.
 
-## 2. First target: Bitcoin Mainnet adapter
+## 2. External networks in the agreed rollout scope
+
+The requested external targets are Ethereum (ETH, USDT, USDC), BNB Smart Chain (BNB, USDT, USDC), Solana (SOL), and XRP Ledger (XRP). USDT and USDC must be registered separately on each issuing chain; symbols alone are never identifiers. Bitcoin Mainnet observation is a separate read-only integration and does not establish a bridge for the project's native coin.
+
+## 3. Bitcoin Mainnet observer (read-only; separate from native-coin bridging)
 
 Bitcoin Mainnet is the first adapter to design because it is UTXO-based and is the closest external settlement model to this candidate chain. However, the current candidate transaction format has ordinary Ed25519 ownership signatures and no Bitcoin Script, HTLC, timelock, Taproot, or SPV-proof verifier. Therefore a trust-minimized BTC bridge cannot be enabled by simply adding an RPC URL.
 
@@ -22,7 +26,7 @@ Before any BTC transfer is enabled, choose and independently review one custody 
 
 No model is selected or active yet.
 
-## 3. Adapter contract
+## 4. Adapter contract
 
 Each chain adapter must implement the same lifecycle, but chain-specific verification remains separate:
 
@@ -36,7 +40,7 @@ Each chain adapter must implement the same lifecycle, but chain-specific verific
 
 All amounts use integer base units. Floating-point amounts are prohibited. Each source event is unique by (network identity, transaction ID, event/output index). A reorg must be able to reverse an unfinalized observation without creating spendable candidate-chain credit.
 
-## 4. Minimum operational controls
+## 5. Minimum operational controls
 
 - Separate read-only observer credentials from signing credentials.
 - Keep private keys outside GitHub, source archives, logs, and chat; use a dedicated HSM/MPC or audited custody system.
@@ -47,21 +51,25 @@ All amounts use integer base units. Floating-point amounts are prohibited. Each 
 - Run adversarial tests for duplicate events, replay, partial failure, chain reorgs, RPC disagreement, signer outage, and database recovery.
 - Complete independent security review before accepting any public funds.
 
-## 5. Network registry status
+## 6. Network registry status
 
 | Network | Adapter status | Deposits | Withdrawals | Required next work |
 |---|---|---:|---:|---|
-| BTC Mainnet | Not implemented | Disabled | Disabled | Select custody model; add Bitcoin header/transaction verification or audited threshold custody |
+| Ethereum | Not implemented | Disabled | Disabled | Verify chain ID and genesis identity; deploy audited lock/mint/burn contracts; independent event finality and signer policy |
+| BNB Chain | Not implemented | Disabled | Disabled | Verify chain ID and genesis identity; deploy audited lock/mint/burn contracts; independent event finality and signer policy |
+| Solana | Not implemented | Disabled | Disabled | Verify genesis identity; deploy audited program; finalized transaction verifier and signer policy |
+| XRP Ledger | Not implemented | Disabled | Disabled | Verify network identity; establish validated-ledger proof policy and destination-tag handling |
+| BTC Mainnet observer | Read-only observer only | Disabled | Disabled | Observer cannot credit the local chain; select separate custody/verification model before any bridge |
 | Ethereum | Not implemented | Disabled | Disabled | Chain identity, contract, event verifier, finality policy, signer model |
 | BNB Chain | Not implemented | Disabled | Disabled | Chain identity, contract, event verifier, finality policy, signer model |
 | Solana | Not implemented | Disabled | Disabled | Genesis identity, program, finalized transaction verifier, signer model |
 | XRP Ledger | Not implemented | Disabled | Disabled | Network identity, validated-ledger proof policy, destination-tag handling |
 | USDT / USDC | Not implemented | Disabled | Disabled | Separate adapter per issuing network and canonical token contract/mint |
 
-## 6. Release gates
+## 7. Release gates
 
 - [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.
-- [ ] Select BTC custody/verification model and document its trust assumptions.
+- [ ] Select and document a custody/verification model independently for each target chain.
 - [ ] Implement Bitcoin read-only observer against an independently operated Bitcoin node.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
 - [ ] Implement a durable event journal with idempotent processing.
