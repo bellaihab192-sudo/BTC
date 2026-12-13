@@ -22,7 +22,7 @@ func TestStateStoreIdempotentAndReorgReplacement(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "events.json")
 	store, err := newStateStore(path)
 	if err != nil { t.Fatal(err) }
-	event := observation{ChainID:"1", TxHash:"0xabc", LogIndex:"0x0", BlockNumber:"0xa", CreditCreated:false}
+	event := observation{ChainID:"1", GenesisHash:"0xgenesis", TxHash:"0xabc", LogIndex:"0x0", BlockNumber:"0xa", CreditCreated:false}
 	if err := store.ReplaceRange("0xa","0xa", []observation{event}); err != nil { t.Fatal(err) }
 	if err := store.ReplaceRange("0xa","0xa", []observation{event}); err != nil { t.Fatal(err) }
 	got, err := store.Events()
@@ -37,4 +37,10 @@ func TestStateStoreRejectsCreditAndRequiresPath(t *testing.T) {
 	store,err:=newStateStore(filepath.Join(t.TempDir(),"events.json")); if err!=nil { t.Fatal(err) }
 	event:=observation{ChainID:"1",TxHash:"0xabc",LogIndex:"0x0",BlockNumber:"0x1",CreditCreated:true}
 	if err:=store.ReplaceRange("0x1","0x1",[]observation{event}); err==nil { t.Fatal("credit-created event accepted") }
+}
+
+func TestEventKeyIncludesGenesisIdentity(t *testing.T) {
+	a := observation{ChainID:"1", GenesisHash:"0xaaa", TxHash:"0xabc", LogIndex:"0x0"}
+	b := observation{ChainID:"1", GenesisHash:"0xbbb", TxHash:"0xabc", LogIndex:"0x0"}
+	if eventKey(a)==eventKey(b) { t.Fatal("different genesis identities collided") }
 }
