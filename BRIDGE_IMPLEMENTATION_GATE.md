@@ -28,7 +28,7 @@ Before any BTC transfer is enabled, choose and independently review one custody 
 
 **Operational status:** architecture selected. A separate read-only Bitcoin observer implementation is committed under `bridge-observer/` with a dedicated Dockerfile, configuration guide, Bitcoin Mainnet genesis checks, active-chain and inclusion-proof checks, exact scriptPubKey allowlisting, integer-satoshi conversion, and authenticated observation endpoints. Its append-only JSONL journal records verified txid/vout observations, deduplicates unchanged state transitions, fsyncs writes, exposes a read-only events endpoint, and records reorg state. Five journal regression tests (restart replay, idempotency, confirmation updates, corrupt-log fail-closed behavior, and reorg persistence) passed in GitHub Actions. The Dockerfile permission ordering was corrected, and CI now runs race-enabled tests and builds the Docker image. The observer CI run (`49064070762`, commit `bab63892565b467c86b357902404d5f26e28ea6b`) passed: Go formatting, race-enabled tests, `go vet`, binary build, and Docker image build. The GROSS CHAIN journal hardening and replay-conflict tests were added in commits `3b4baf8` and `33ec40e`; an isolated Go module and CI job were added in `0862a83` and `dbca122`. The combined CI run `49064283032` completed successfully, including observer race tests, journal race tests, `go vet` for both packages, and the observer Docker image build. The new journal rejects same-event-ID payload conflicts and syncs its data and parent directory before reporting a durable write. This journal remains a separate root-repository package; it has not yet been integrated into the archived production node source or deployed. This verifies the image build only; it does not deploy the observer or configure live RPC. The Railway observer service still has no configuration in the Mainnet environment, and no independent Bitcoin Core RPC credentials or approved custody script set have been provisioned. No observer is deployed; no bridge-credit consensus rule, signer quorum, custody service, or withdrawal executor is deployed. Therefore every external deposit and withdrawal remains disabled.
 
-## 4. Adapter contract
+## 4. EVM observer milestone (read-only; not deployed)\n\nA separate standard-library Go service has been added under `evm-observer/`. It checks the configured EVM chain ID and genesis block hash before scanning, filters ERC-20 `Transfer` logs by an explicit token-contract allowlist and deposit-address allowlist, verifies that each log's block hash is still canonical, calculates confirmation depth, and returns integer base-unit amounts. Its `/scan` endpoint is authenticated and bounded to 2,000 blocks per request. The service is observation-only: it has no persistent event journal, no native-coin transfer detection, no candidate-chain credit integration, and no withdrawal/signing capability. Its source and parser tests are committed, but CI execution, chain-specific configuration, deployment, persistence/replay handling, independent RPC comparison, and end-to-end tests remain outstanding. It must not be described as an enabled bridge.\n\n## 5. Adapter contract
 
 Each chain adapter must implement the same lifecycle, but chain-specific verification remains separate:
 
@@ -42,7 +42,7 @@ Each chain adapter must implement the same lifecycle, but chain-specific verific
 
 All amounts use integer base units. Floating-point amounts are prohibited. Each source event is unique by (network identity, transaction ID, event/output index). A reorg must be able to reverse an unfinalized observation without creating spendable candidate-chain credit.
 
-## 5. Minimum operational controls
+## 6. Minimum operational controls
 
 - Separate read-only observer credentials from signing credentials.
 - Keep private keys outside GitHub, source archives, logs, and chat; use a dedicated HSM/MPC or audited custody system.
@@ -53,15 +53,15 @@ All amounts use integer base units. Floating-point amounts are prohibited. Each 
 - Run adversarial tests for duplicate events, replay, partial failure, chain reorgs, RPC disagreement, signer outage, and database recovery.
 - Complete independent security review before accepting any public funds.
 
-## 6. Network and asset registry status
+## 7. Network and asset registry status
 
 Network identity and asset identity are separate records. The network registry contains one row per chain; the asset registry contains one row per native or token asset. An asset is not bridgeable until its canonical identifier and verifier are configured and independently checked.
 
 | Network | Chain identity | Adapter | Deposits | Withdrawals |
 |---|---|---|---:|---:|
 | BTC Mainnet observer | Bitcoin genesis hash | Read-only observer only | Disabled | Disabled |
-| Ethereum | EVM chain ID + genesis hash | Not implemented | Disabled | Disabled |
-| BNB Smart Chain | EVM chain ID + genesis hash | Not implemented | Disabled | Disabled |
+| Ethereum | EVM chain ID + genesis hash | Read-only ERC-20 log observer source added; not deployed | Disabled | Disabled |
+| BNB Smart Chain | EVM chain ID + genesis hash | Same EVM observer source; chain-specific configuration and deployment outstanding | Disabled | Disabled |
 | Solana | Genesis identity | Not implemented | Disabled | Disabled |
 | XRP Ledger | Network / validated-ledger identity | Not implemented | Disabled | Disabled |
 | Local BTC chain | `btc-mainnet-v10` | Native consensus | Native transfers only | Native transfers only |
@@ -82,7 +82,7 @@ Network identity and asset identity are separate records. The network registry c
 
 Do not treat the asset keys above as verified contract or mint addresses. Canonical identifiers must be populated from authoritative issuer/network sources and checked against the configured network identity before any adapter can accept events.
 
-## 7. GROSS CHAIN event journal contract
+## 8. GROSS CHAIN event journal contract
 
 GROSS CHAIN must index observed market and bridge events without granting the indexer authority to mint, burn, unlock, or credit assets. The journal is an append-only evidence record; execution and accounting are separate services.
 
@@ -106,9 +106,9 @@ Journal invariants:
 
 This contract is an indexing and audit boundary only. It does not itself implement an adapter, prove external finality, or enable bridge transfers.
 
-## 8. Release gates
+## 9. Release gates
 
-- [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.
+- [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.\n- [ ] Add durable idempotent event persistence and restart/reorg replay tests to the EVM observer.\n- [ ] Run EVM observer Go tests, configure Ethereum and BNB chain IDs/genesis hashes and verified token contracts, then deploy read-only observers.
 - [ ] Select and document a custody/verification model independently for each target chain.
 - [x] Implement an isolated read-only Bitcoin observer service (source committed; Go checks and Docker image build passed in CI).\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node with a persistent volume mounted at `/data`.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
