@@ -56,7 +56,7 @@ func (s *stateStore) load() (storedState, error) {
 }
 
 func eventKey(e observation) string {
-	return strings.ToLower(e.ChainID) + ":" + strings.ToLower(e.TxHash) + ":" + strings.ToLower(e.LogIndex)
+	return strings.ToLower(e.ChainID) + ":" + strings.ToLower(e.GenesisHash) + ":" + strings.ToLower(e.TxHash) + ":" + strings.ToLower(e.LogIndex)
 }
 
 // ReplaceRange makes repeated scans idempotent and removes observations that
