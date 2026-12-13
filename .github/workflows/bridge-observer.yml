@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - "bridge-observer/**"
+      - "bridgejournal/**"
       - ".github/workflows/bridge-observer.yml"
   workflow_dispatch:
 permissions:
@@ -22,6 +23,12 @@ jobs:
           go test -race ./...
           go vet ./...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o observer .
+      - name: Test GROSS CHAIN journal
+        working-directory: bridgejournal
+        run: |
+          gofmt -w *.go
+          go test -race ./...
+          go vet ./... 
       - name: Build observer Docker image
         working-directory: bridge-observer
         run: docker build --tag btc-mainnet-observer:ci .
