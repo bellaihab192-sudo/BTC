@@ -31,5 +31,13 @@ if auth_old in source:
     source = source.replace(auth_old, auth_new, 1)
 elif auth_new not in source:
     raise SystemExit("RPC auth middleware insertion point not found; refusing to patch")
+# Surface the sanitized provider/RPC error instead of masking every failure as a generic 503.
+# bitcoinrpc.Client redacts the configured token before returning HTTP error details.
+status_error_old = '"QuickNode Bitcoin RPC is unavailable"'
+if status_error_old in source:
+    source = source.replace(status_error_old, 'err.Error()')
+else:
+    raise SystemExit("QuickNode status error string not found; refusing to build without diagnostic propagation")
+
 main.write_text(source)
 print("public read-only Bitcoin Mainnet status route enabled; all transaction RPC remains authenticated")
