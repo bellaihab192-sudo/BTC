@@ -179,7 +179,7 @@ func main(){
 	a:=&app{deposit:deposit,minConf:conf,path:path,token:token,st:state{Cursors:map[int64]uint64{},Hashes:map[string]string{},Events:map[string]observation{}}}
 	if b,e:=os.ReadFile(path);e==nil{if e=json.Unmarshal(b,&a.st);e!=nil{log.Fatalf("invalid journal: %v",e)}};if a.st.Cursors==nil{a.st.Cursors=map[int64]uint64{}};if a.st.Hashes==nil{a.st.Hashes=map[string]string{}};if a.st.Events==nil{a.st.Events=map[string]observation{}}
 	configs:=[]struct{name,id,url,tokens string}{{"ethereum", "1",required("ETH_RPC_URL"),env("ETH_TOKEN_CONTRACTS")},{"bnb", "56",required("BNB_RPC_URL"),env("BNB_TOKEN_CONTRACTS")}}
-	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,GenesisHash:expectedGenesis,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
+	for _,v:=range configs{id,_:=strconv.ParseInt(v.id,10,64);c:=chainConfig{Name:v.name,ID:id,RPC:rpcClient{url:v.url,http:&http.Client{Timeout:20*time.Second}},Tokens:parseTokens(v.tokens)}
 		ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);var chainHex string;e:=c.RPC.call(ctx,"eth_chainId",[]any{},&chainHex);cancel();if e!=nil{log.Fatalf("%s RPC unavailable: %v",v.name,e)};got,e:=hexUint(chainHex);if e!=nil||got!=uint64(c.ID){log.Fatalf("%s chain ID mismatch: got %s expected %d",v.name,chainHex,c.ID)}
         genesisEnv:=strings.ToUpper(v.name)+"_GENESIS_HASH"
         expectedGenesis:=strings.ToLower(required(genesisEnv))
@@ -190,6 +190,7 @@ func main(){
         cancel()
         if e!=nil { log.Fatalf("%s genesis lookup failed: %v",v.name,e) }
         if !strings.EqualFold(genesis.Hash,expectedGenesis) { log.Fatalf("%s genesis hash mismatch; refusing RPC endpoint",v.name) }
+		c.GenesisHash=expectedGenesis
 		if a.st.Cursors[c.ID]==0 { start:=env(strings.ToUpper(v.name)+"_START_BLOCK"); if start=="" { log.Fatalf("missing %s_START_BLOCK; set the first block to scan to avoid an accidental genesis scan",strings.ToUpper(v.name)) }; n,e:=strconv.ParseUint(start,10,64); if e!=nil||n<1 { log.Fatalf("invalid start block for %s",v.name) }; a.st.Cursors[c.ID]=n-1 }
 		a.chains=append(a.chains,c)
 	}
