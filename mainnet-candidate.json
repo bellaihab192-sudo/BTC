@@ -12,9 +12,10 @@
   "genesis_height": 0,
   "genesis_timestamp_unix": 0,
   "genesis_hash": "1285337d835c0e6d2d5de605014f10d447e3e5e15ab75f58c56f263d41d74476",
-  "consensus_note": "V9 candidate identity and 38.09532887 BTC initial subsidy with 210,000-block halvings. The 5,000,000 BTC Genesis reserve is not yet committed to canonical consensus; public Mainnet launch is blocked pending deterministic treasury key ceremony, Genesis allocation, issuance-cap tests, RPC/P2P hardening, persistence and independent audits.",
+  "consensus_note": "V9 candidate identity and 38.09532887 BTC initial subsidy with 210,000-block halvings. The supplied 32-byte Ed25519 public key derives the recorded treasury address, but the 5,000,000 BTC Genesis reserve is not yet committed to canonical consensus; public Mainnet launch remains blocked pending Genesis allocation and issuance-cap tests, RPC/P2P hardening, persistence validation and independent audits.",
+  "genesis_treasury_public_key": "9a6a4ded5ac47485524e394213d7c5102adda4a26bccb343f4655e264a81b2fb",
   "genesis_treasury_address": "btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d",
   "genesis_reserve_base_units": 500000000000000,
   "genesis_reserve_status": "proposed_not_in_consensus",
-  "treasury_address_verification": "format_checked_public_key_match_pending"
+  "treasury_address_verification": "passed_sha256_of_raw_ed25519_public_key"
 }
