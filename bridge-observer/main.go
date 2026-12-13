@@ -116,7 +116,12 @@ func main() {
 	mux.Handle("/api/",authorized(protected,cfg.apiToken))
 	mux.Handle("/bridge/",authorized(protected,cfg.apiToken))
 	mux.Handle("/",http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){ http.NotFound(w,r) }))
-	server:=&http.Server{Addr:":8080",Handler:mux,ReadHeaderTimeout:5*time.Second}
-	log.Printf("read-only Bitcoin Mainnet observer listening on :8080")
+	port:=strings.TrimSpace(os.Getenv("PORT"))
+	if port=="" { port="8080" }
+	portNumber,portErr:=strconv.Atoi(port)
+	if portErr!=nil || portNumber<1 || portNumber>65535 { log.Fatal("PORT must be a valid TCP port between 1 and 65535") }
+	addr:=fmt.Sprintf(":%d",portNumber)
+	server:=&http.Server{Addr:addr,Handler:mux,ReadHeaderTimeout:5*time.Second}
+	log.Printf("read-only Bitcoin Mainnet observer listening on %s",addr)
 	log.Fatal(server.ListenAndServe())
 }
