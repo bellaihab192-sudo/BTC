@@ -150,8 +150,21 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 	}
 	cursorPath := strings.TrimSpace(os.Getenv("OBSERVER_SCAN_CURSOR"))
 	if cursorPath == "" { cursorPath = "/data/scan-cursor.json" }
-	cursor, err := readScanCursor(cursorPath, start, cfg.rpc)
-	if err != nil { log.Printf("Bitcoin block scanner disabled: %v", err); return }
+	var cursor scanCursor
+	for {
+		cursor, err = readScanCursor(cursorPath, start, cfg.rpc)
+		if err == nil { break }
+		if start >= 0 {
+			log.Printf("Bitcoin block scanner disabled: %v", err)
+			return
+		}
+		log.Printf("Bitcoin Mainnet tip initialization deferred; retrying in 30 seconds: %v", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30*time.Second):
+		}
+	}
 	start = cursor.StartHeight
 	log.Printf("Bitcoin Mainnet block scanner monitoring new deposits from height %d", cursor.Height+1)
 	ticker := time.NewTicker(30*time.Second); defer ticker.Stop()
