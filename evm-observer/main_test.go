@@ -1,0 +1,58 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestValidAddress(t *testing.T) {
+	valid := "0x1b766a88a0f87412e8e51e540ad88427b8bbc082"
+	if !validAddress(valid) { t.Fatal("expected valid EVM address") }
+	for _, bad := range []string{
+		"", "0x1234", "1b766a88a0f87412e8e51e540ad88427b8bbc082",
+		"0xzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+	} {
+		if validAddress(bad) { t.Fatalf("accepted invalid address %q", bad) }
+	}
+}
+
+func TestHexHelpers(t *testing.T) {
+	if got := hexAmount("0xde0b6b3a7640000"); got != "1000000000000000000" {
+		t.Fatalf("unexpected amount: %s", got)
+	}
+	n, err := hexUint("0x38")
+	if err != nil || n != 56 { t.Fatalf("hexUint: got %d, err %v", n, err) }
+	if _, err := hexUint("0xnothex"); err == nil { t.Fatal("expected malformed hex error") }
+	if got := topicAddress("0x0000000000000000000000001b766a88a0f87412e8e51e540ad88427b8bbc082"); got != "0x1b766a88a0f87412e8e51e540ad88427b8bbc082" {
+		t.Fatalf("unexpected topic address: %s", got)
+	}
+}
+
+func TestTokenAllowlistNormalization(t *testing.T) {
+	address := "0x1b766a88a0f87412e8e51e540ad88427b8bbc082"
+	got := parseTokens(" " + strings.ToUpper(address) + ", " + address + " ")
+	if len(got) != 1 || !got[address] { t.Fatalf("unexpected allowlist: %#v", got) }
+}
+
+func TestBearerAuthentication(t *testing.T) {
+	called := false
+	handler := auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}), "observer-secret")
+	for _, tc := range []struct{name, header string; want int}{
+		{"missing", "", http.StatusUnauthorized},
+		{"wrong", "Bearer wrong", http.StatusUnauthorized},
+		{"correct", "Bearer observer-secret", http.StatusNoContent},
+	} {
+		called = false
+		req := httptest.NewRequest(http.MethodGet, "/bridge/evm/status", nil)
+		if tc.header != "" { req.Header.Set("Authorization", tc.header) }
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tc.want { t.Errorf("%s: got %d want %d", tc.name, rec.Code, tc.want) }
+		if (tc.want == http.StatusNoContent) != called { t.Errorf("%s: handler invocation mismatch", tc.name) }
+	}
+}
