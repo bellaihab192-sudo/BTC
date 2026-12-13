@@ -157,3 +157,24 @@ credits from this prototype. A production verifier requires independently
 audited source-chain canonicality/finality checks, key isolation and rotation,
 unique customer deposit attribution, reconciliation, and a transactional
 consensus-integrated credit/withdrawal design.
+
+
+## 10. EVM account ownership registry prototype (development-only)
+
+An isolated `evmaddressbinding` package now defines network-scoped account/address
+bindings. Challenges include the authenticated local account ID, EVM chain ID,
+verified genesis hash, target address, one-time nonce, and expiry. Failed
+verification consumes the nonce, and persisted bindings are scoped to the
+(chain ID, genesis hash, address) tuple.
+
+**Critical limitation:** the package requires an injected
+`PersonalSignVerifier`; this repository does not yet provide the concrete,
+audited secp256k1/EIP-191 signature recovery implementation. Its unit tests use
+a fake verifier and prove registry behavior only, not cryptographic EVM
+signature correctness. It is not wired to authentication, the EVM observer,
+deposit ledger, website, or Mainnet. Do not accept user signatures or credit
+deposits using a mock or unreviewed verifier. Production use requires a
+well-reviewed EIP-191/EIP-712 implementation, strict signature malleability
+and v/r/s validation, chain/genesis-bound domain separation, authenticated
+account middleware, unique per-account/per-chain deposit destinations, and
+independent security review.
