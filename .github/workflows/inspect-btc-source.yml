@@ -48,6 +48,7 @@ jobs:
           grep -nE "/api/v1/gross-chain/(status|events)|bridgejournal.Open" cmd/node/main.go
           grep -nE "/api/v1/bitcoin/mainnet/(status|broadcast)|BITCOIN_RPC_URL|BITCOIN_RPC_TOKEN|QUICKNODE_BITCOIN_RPC_URL|bitcoinrpc.NewWithToken" cmd/node/main.go
           grep -nE "BroadcastMainnet|getblockchaininfo|sendrawtransaction|InitialBlockDownload" internal/bitcoinrpc/client.go
+          grep -nE "x-token|NewWithToken" internal/bitcoinrpc/client.go
           grep -nE "bitcoinRawTx|bitcoinBroadcast|Bitcoin Mainnet" web/wallet.html
           echo "=== TESTS ==="
           go test ./...
