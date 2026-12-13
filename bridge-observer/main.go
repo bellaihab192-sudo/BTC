@@ -82,15 +82,23 @@ func main() {
 	var statusMu sync.Mutex
 	var cachedStatus map[string]any
 	var cachedStatusAt time.Time
+	var cachedStatusError string
+	var cachedStatusAttemptAt time.Time
 	const statusCacheTTL = 15 * time.Second
+	const statusFailureCacheTTL = 60 * time.Second
 	status:=func(ctx context.Context)(map[string]any,error) {
 		statusMu.Lock()
 		defer statusMu.Unlock()
 		if cachedStatus != nil && time.Since(cachedStatusAt) < statusCacheTTL {
 			return cachedStatus,nil
 		}
+		if cachedStatusError != "" && time.Since(cachedStatusAttemptAt) < statusFailureCacheTTL {
+			return nil,errors.New(cachedStatusError)
+		}
+		cachedStatusAttemptAt = time.Now()
 		info,genesis,e:=cfg.rpc.verifyMainnet(ctx)
-		if e!=nil { return nil,e }
+		if e!=nil { cachedStatusError=e.Error(); return nil,e }
+		cachedStatusError = ""
 		cachedStatus=map[string]any{"network":"main","genesis_hash":genesis,"blocks":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"synced":true,"mode":"read_only","status_cache_ttl_seconds":15}
 		cachedStatusAt=time.Now()
 		return cachedStatus,nil
