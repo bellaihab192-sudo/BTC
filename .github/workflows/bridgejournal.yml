@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/evm-observer-hardening
+      - work/signed-deposit-attestation-gate
       - feature/**
   pull_request:
     paths:
