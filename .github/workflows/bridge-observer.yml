@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           cd bridge-observer
           echo "Observer module: $(go env GOMOD)"
-          go mod download all
+          go mod tidy
           test -s go.sum
           gofmt -w *.go
           go test -race ./...
