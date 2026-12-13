@@ -167,14 +167,14 @@ verified genesis hash, target address, one-time nonce, and expiry. Failed
 verification consumes the nonce, and persisted bindings are scoped to the
 (chain ID, genesis hash, address) tuple.
 
-**Critical limitation:** the package requires an injected
-`PersonalSignVerifier`; this repository does not yet provide the concrete,
-audited secp256k1/EIP-191 signature recovery implementation. Its unit tests use
-a fake verifier and prove registry behavior only, not cryptographic EVM
-signature correctness. It is not wired to authentication, the EVM observer,
-deposit ledger, website, or Mainnet. Do not accept user signatures or credit
-deposits using a mock or unreviewed verifier. Production use requires a
-well-reviewed EIP-191/EIP-712 implementation, strict signature malleability
-and v/r/s validation, chain/genesis-bound domain separation, authenticated
-account middleware, unique per-account/per-chain deposit destinations, and
-independent security review.
+The package now includes a concrete EIP-191 `personal_sign` recovery adapter
+using go-ethereum's secp256k1 and Keccak implementations. It validates the
+65-byte signature, normalizes recovery IDs 0/1 and 27/28, and rejects invalid
+or high-S signature values. `OpenWithEIP191` selects this verifier. Tests
+exercise actual generated secp256k1 signatures as well as registry replay and
+network-scope behavior. This remains a prototype: it is not wired to
+authentication, the EVM observer, deposit ledger, website, or Mainnet.
+Production use still requires authenticated account middleware, unique
+per-account/per-chain deposit destinations, deployment-specific EIP-712
+domain design where appropriate, dependency/security review, and independent
+audit.
