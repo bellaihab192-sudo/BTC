@@ -95,3 +95,20 @@ func TestConflictingFinalityPolicyRequiresManualReview(t *testing.T) {
  changed.RequiredFinality=24
  if _,created,err:=j.AppendObservation(changed);err==nil||created { t.Fatal("changed finality policy was silently accepted for an existing event") }
 }
+
+func TestConfirmationFinalityCannotMoveBackwards(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ e,_,err:=j.AppendObservation(sample())
+ if err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"confirming",8);err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"confirming",7);err==nil { t.Fatal("confirmation finality moved backwards") }
+ if _,err=j.Transition(e.EventID,"finalized",12);err!=nil { t.Fatal(err) }
+}
+func TestConfirmationRequiresPositiveFinality(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ e,_,err:=j.AppendObservation(sample())
+ if err!=nil { t.Fatal(err) }
+ if _,err=j.Transition(e.EventID,"confirming",0);err==nil { t.Fatal("zero-confirmation event entered confirming state") }
+}
