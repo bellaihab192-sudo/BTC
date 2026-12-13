@@ -26,7 +26,7 @@ Before any BTC transfer is enabled, choose and independently review one custody 
 
 **Implementation decision:** use a federated threshold-custody model as the initial bridge architecture for BTC Mainnet v10. This is a trusted custody bridge, not a trustless bridge. The signer threshold, signer identities, key ceremony, hardware custody, rotation/recovery procedures, and per-asset limits must be independently approved and published before any deposit or withdrawal can be enabled.
 
-**Operational status:** architecture selected. A separate read-only Bitcoin observer implementation has now been added under `bridge-observer/` with a dedicated Dockerfile, configuration guide, network/genesis checks, active-chain and inclusion-proof checks, exact scriptPubKey allowlisting, integer-satoshi conversion, and authenticated observation endpoints. Its GitHub Actions compile job is running; it is not yet verified green or deployed. No observer RPC endpoint/credentials or approved custody script set has been provisioned. No durable event journal, signer quorum, custody service, bridge-credit consensus rule, or external withdrawal executor is deployed. Therefore every external deposit and withdrawal remains disabled.
+**Operational status:** architecture selected. A separate read-only Bitcoin observer implementation has been added under `bridge-observer/` with a dedicated Dockerfile, configuration guide, network/genesis checks, active-chain and inclusion-proof checks, exact scriptPubKey allowlisting, integer-satoshi conversion, and authenticated observation endpoints. A durable append-only JSONL journal now records verified txid/vout observations, deduplicates unchanged state transitions, fsyncs writes, exposes a read-only events endpoint, and records a reorg state when a previously confirmed output is found off the active chain. The journal requires a persistent `/data` volume. The initial compile passed; the expanded format/test/vet pipeline is currently running and deployment is still pending. No observer RPC endpoint/credentials or approved custody script set has been provisioned. No durable event journal, signer quorum, custody service, bridge-credit consensus rule, or external withdrawal executor is deployed. Therefore every external deposit and withdrawal remains disabled.
 
 ## 4. Adapter contract
 
@@ -110,7 +110,7 @@ This contract is an indexing and audit boundary only. It does not itself impleme
 
 - [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.
 - [ ] Select and document a custody/verification model independently for each target chain.
-- [x] Implement an isolated read-only Bitcoin observer service (source committed; build/deployment verification still pending).\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node.
+- [x] Implement an isolated read-only Bitcoin observer service (source committed; build/deployment verification still pending).\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node with a persistent volume mounted at `/data`.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
 - [ ] Implement the durable, idempotent GROSS CHAIN event journal defined above.
 - [ ] Complete testnet-only end-to-end tests with valueless test assets.
