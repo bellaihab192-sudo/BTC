@@ -61,8 +61,9 @@ func main() {
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
 	if len(cfg.scripts)==0 { log.Printf("WARNING: no BTC_BRIDGE_SCRIPTS configured; observer remains read-only and all deposit observations are disabled") }
 
-	observerObjectStore, err = newS3ObjectStoreFromEnv()
-	if err != nil { log.Fatalf("configure durable S3 observation store: %v", err) }
+	remoteStore, storeErr := newS3ObjectStoreFromEnv()
+	if storeErr != nil { log.Fatalf("configure durable S3 observation store: %v", storeErr) }
+	observerObjectStore = remoteStore
 	if observerObjectStore != nil { log.Printf("durable Railway object-storage journal enabled") }
 	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
 	if journalPath=="" { journalPath="/data/events.jsonl" }
