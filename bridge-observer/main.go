@@ -100,6 +100,61 @@ func main() {
 	mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){ writeJSON(w,200,map[string]string{"status":"ok","mode":"read_only"}) })
 	protected:=http.NewServeMux()
 	protected.HandleFunc("/bridge/btc/events",func(w http.ResponseWriter,r *http.Request){ if r.Method!=http.MethodGet { http.Error(w,"GET required",405); return }; writeJSON(w,200,map[string]any{"events":journal.snapshot(),"credit_created":false,"withdrawal_enabled":false}) })
+	protected.HandleFunc("/bridge/btc/reserve/utxos",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!=http.MethodGet { http.Error(w,"GET required",http.StatusMethodNotAllowed); return }
+		ctx,cancel:=context.WithTimeout(r.Context(),45*time.Second); defer cancel()
+		netState,e:=status(ctx)
+		if e!=nil { writeJSON(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":e.Error(),"withdrawal_enabled":false}); return }
+		type utxo struct {
+			TxID string `json:"txid"`
+			Vout uint32 `json:"vout"`
+			AmountSatoshis int64 `json:"amount_satoshis"`
+			Confirmations int64 `json:"confirmations"`
+			ScriptPubKey string `json:"script_pub_key"`
+			Spendable bool `json:"spendable"`
+		}
+		const maxRecords=2000
+		events:=journal.snapshot()
+		inventory:=make([]utxo,0)
+		var total int64
+		checked:=0
+		for _,ev:=range events {
+			if checked>=maxRecords { break }
+			if ev.State!="confirmed_observation" || !ev.ProofVerified || ev.Confirmations<cfg.minConfirmations || !cfg.scripts[ev.ScriptPubKey] { continue }
+			checked++
+			var raw json.RawMessage
+			if e=cfg.rpc.call(ctx,"gettxout",[]any{ev.TxID,ev.Vout,true},&raw); e!=nil {
+				writeJSON(w,503,map[string]any{"state":"utxo_check_incomplete","error":"Bitcoin Core gettxout check failed; inventory is not authoritative","checked":checked,"withdrawal_enabled":false}); return
+			}
+			if len(raw)==0 || string(raw)=="null" { continue }
+			var out struct {
+				BestBlock string `json:"bestblock"`
+				Confirmations int64 `json:"confirmations"`
+				Value json.Number `json:"value"`
+				ScriptPubKey struct { Hex string `json:"hex"` } `json:"scriptPubKey"`
+			}
+			if e=json.Unmarshal(raw,&out); e!=nil { writeJSON(w,503,map[string]any{"state":"utxo_response_invalid","withdrawal_enabled":false}); return }
+			if strings.ToLower(out.ScriptPubKey.Hex)!=ev.ScriptPubKey || out.Confirmations<cfg.minConfirmations { continue }
+			sats,e:=amountToSats(out.Value); if e!=nil || sats<=0 { continue }
+			if total>int64(^uint64(0)>>1)-sats { writeJSON(w,503,map[string]any{"state":"utxo_total_overflow","withdrawal_enabled":false}); return }
+			total+=sats
+			inventory=append(inventory,utxo{TxID:ev.TxID,Vout:ev.Vout,AmountSatoshis:sats,Confirmations:out.Confirmations,ScriptPubKey:ev.ScriptPubKey,Spendable:false})
+		}
+		writeJSON(w,200,map[string]any{
+			"state":"read_only_observed_utxo_inventory",
+			"network":netState["network"],
+			"genesis_hash":netState["genesis_hash"],
+			"inventory_scope":"only previously observed outputs paying configured BTC_BRIDGE_SCRIPTS",
+			"checked_observations":checked,
+			"truncated":checked>=maxRecords,
+			"utxo_count":len(inventory),
+			"total_satoshis":total,
+			"utxos":inventory,
+			"spendable_verified":false,
+			"withdrawal_enabled":false,
+			"note":"This is a read-only snapshot, not a complete reserve proof or signing authorization. Outputs outside the observer journal are not included.",
+		})
+	})
 	protected.HandleFunc("/bridge/btc/status",func(w http.ResponseWriter,r *http.Request){ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second); defer cancel(); v,e:=status(ctx); if e!=nil { writeJSON(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":e.Error()}); return }; writeJSON(w,200,v) })
 	protected.HandleFunc("/bridge/btc/broadcast",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!=http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }

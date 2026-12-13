@@ -22,6 +22,7 @@ The service checks chain name and the canonical Bitcoin Mainnet genesis hash at 
 - `GET /healthz`: process health only; no credentials or RPC details.
 - `GET /bridge/btc/status`: authenticated network and node status.
 - `GET /bridge/btc/events`: authenticated latest durable observations, with no crediting effect.
+- `GET /bridge/btc/reserve/utxos`: authenticated read-only snapshot of still-unspent outputs from the observer journal, checked individually with Bitcoin Core `gettxout`. It is deliberately limited to previously observed outputs paying configured `BTC_BRIDGE_SCRIPTS`; it is not a complete reserve inventory, proof of key control, spendability assessment, or withdrawal authorization.
 - `POST /bridge/btc/observe`: authenticated JSON body `{"txid":"64-hex-character-txid","vout":0}`.
 
 The background scanner polls Bitcoin Core every 30 seconds, processes up to 500 blocks per cycle, detects cursor-height reorganizations, rechecks observed event confirmations, verifies transaction inclusion proofs, and records only outputs paying an allowlisted script. Initial monitoring begins at `BTC_SCAN_START_HEIGHT`; when set to `tip`, the first cursor is anchored to the current synced Mainnet tip and historical deposits are intentionally excluded. The cursor is persisted after each processed block.
