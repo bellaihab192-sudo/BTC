@@ -1,6 +1,6 @@
 {
   "network_id": "btc-mainnet-v10",
-  "network_status": "mainnet_genesis_v10_candidate_not_launched",
+  "network_status": "v10_candidate_nodes_online_public_p2p_not_launched",
   "native_asset_id": "btc:native",
   "symbol": "BTC",
   "decimals": 8,
@@ -17,5 +17,8 @@
   "genesis_reserve_base_units": 500000000000000,
   "genesis_reserve_status": "committed_to_v10_candidate_consensus_not_deployed",
   "treasury_address_verification": "passed_sha256_of_raw_ed25519_public_key",
-  "consensus_note": "V10 candidate includes a canonical 5,000,000 BTC Genesis treasury output; reserve counts toward the 21,000,000 BTC hard cap. Candidate is not deployed as a public mainnet; RPC/P2P hardening, persistent-state migration backup, wallet/site compatibility and independent security review remain launch gates."
+  "consensus_note": "BTC v10 candidate is running on two Railway nodes with the same Genesis hash and an ACTIVE public P2P TCP proxy. This is not yet a public launch: block production has not started, no public HTTP wallet/site domain is configured, and RPC remains loopback-only pending security review.",
+  "p2p_public_endpoint": "shuttle.proxy.rlwy.net:39759",
+  "p2p_application_port": 8338,
+  "p2p_protocol_version": 1
 }
