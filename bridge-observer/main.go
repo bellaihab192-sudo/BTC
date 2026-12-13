@@ -15,26 +15,54 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const bitcoinMainnetGenesis = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 
-type rpcClient struct { url, user, pass, token string; client *http.Client }
+type rpcPacer struct { mu sync.Mutex; next time.Time }
+func (p *rpcPacer) wait(ctx context.Context) error {
+	p.mu.Lock()
+	delay := time.Until(p.next)
+	p.next = time.Now().Add(500 * time.Millisecond)
+	p.mu.Unlock()
+	if delay <= 0 { return nil }
+	t := time.NewTimer(delay); defer t.Stop()
+	select { case <-ctx.Done(): return ctx.Err(); case <-t.C: return nil }
+}
+type rpcClient struct { url, user, pass, token string; client *http.Client; pacer *rpcPacer }
 type rpcRequest struct { JSONRPC string `json:"jsonrpc"`; ID string `json:"id"`; Method string `json:"method"`; Params any `json:"params"` }
 type rpcResponse struct { Result json.RawMessage `json:"result"`; Error *struct { Code int `json:"code"`; Message string `json:"message"` } `json:"error"` }
 type config struct { rpc rpcClient; apiToken string; minConfirmations int64; scripts map[string]bool }
 
 func (r rpcClient) call(ctx context.Context, method string, params any, out any) error {
 	body, _ := json.Marshal(rpcRequest{JSONRPC:"1.0", ID:"btc-observer", Method:method, Params:params})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body)); if err != nil { return err }
-	if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
-	resp, err := r.client.Do(req); if err != nil { return err }; defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20)); if err != nil { return err }
-	if resp.StatusCode != http.StatusOK { return fmt.Errorf("Bitcoin RPC HTTP status %d", resp.StatusCode) }
-	var envelope rpcResponse; if err=json.Unmarshal(raw,&envelope); err != nil { return err }
-	if envelope.Error != nil { return fmt.Errorf("Bitcoin RPC %s (%d)", envelope.Error.Message, envelope.Error.Code) }
-	if out == nil { return nil }; return json.Unmarshal(envelope.Result,out)
+	for attempt := 0; attempt < 4; attempt++ {
+		if r.pacer != nil { if err := r.pacer.wait(ctx); err != nil { return err } }
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body)); if err != nil { return err }
+		if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
+		resp, err := r.client.Do(req); if err != nil { return err }
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		retryAfter := resp.Header.Get("Retry-After")
+		status := resp.StatusCode
+		_ = resp.Body.Close()
+		if readErr != nil { return readErr }
+		if status == http.StatusTooManyRequests && attempt < 3 {
+			delay := time.Duration(1<<attempt) * 2 * time.Second
+			if seconds, e := strconv.Atoi(strings.TrimSpace(retryAfter)); e == nil && seconds > 0 { delay = time.Duration(seconds) * time.Second
+			} else if when, e := http.ParseTime(retryAfter); e == nil && time.Until(when) > 0 { delay = time.Until(when) }
+			if delay > 30*time.Second { delay = 30*time.Second }
+			log.Printf("Bitcoin RPC rate limited; retrying %s after %s", method, delay)
+			t := time.NewTimer(delay); select { case <-ctx.Done(): t.Stop(); return ctx.Err(); case <-t.C: }
+			continue
+		}
+		if status != http.StatusOK { return fmt.Errorf("Bitcoin RPC HTTP status %d", status) }
+		var envelope rpcResponse; if err=json.Unmarshal(raw,&envelope); err != nil { return err }
+		if envelope.Error != nil { return fmt.Errorf("Bitcoin RPC %s (%d)", envelope.Error.Message, envelope.Error.Code) }
+		if out == nil { return nil }; return json.Unmarshal(envelope.Result,out)
+	}
+	return errors.New("Bitcoin RPC rate limit retries exhausted")
 }
 
 func envRequired(k string) string { v:=strings.TrimSpace(os.Getenv(k)); if v=="" { log.Fatalf("required environment variable %s is missing",k) }; return v }
@@ -55,7 +83,7 @@ func authorized(next http.Handler, token string) http.Handler {
 func writeJSON(w http.ResponseWriter,status int,v any) { w.Header().Set("Content-Type","application/json"); w.WriteHeader(status); _=json.NewEncoder(w).Encode(v) }
 
 func main() {
-	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
+	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:30*time.Second},pacer:&rpcPacer{}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
 	cfg.minConfirmations=1
 	if raw:=os.Getenv("BTC_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseInt(raw,10,64); if e!=nil || n<1 { log.Fatal("BTC_MIN_CONFIRMATIONS must be a positive integer") }; cfg.minConfirmations=n }
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
