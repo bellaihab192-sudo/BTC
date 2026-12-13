@@ -59,7 +59,7 @@ func main() {
 	cfg.minConfirmations=1
 	if raw:=os.Getenv("BTC_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseInt(raw,10,64); if e!=nil || n<1 { log.Fatal("BTC_MIN_CONFIRMATIONS must be a positive integer") }; cfg.minConfirmations=n }
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
-	if len(cfg.scripts)==0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain at least one approved scriptPubKey; observer will not accept arbitrary destinations") }
+	if len(cfg.scripts)==0 { log.Printf("WARNING: no BTC_BRIDGE_SCRIPTS configured; observer remains read-only and all deposit observations are disabled") }
 
 	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
 	if journalPath=="" { journalPath="/data/events.jsonl" }
@@ -89,6 +89,7 @@ func main() {
 	})
 	protected.HandleFunc("/bridge/btc/observe",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!=http.MethodPost { http.Error(w,"POST required",405); return }
+		if len(cfg.scripts)==0 { writeJSON(w,503,map[string]any{"state":"bridge_scripts_not_configured","credit_created":false,"withdrawal_enabled":false}); return }
 		var input struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"` }
 		d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)); d.DisallowUnknownFields()
 		if e:=d.Decode(&input); e!=nil { http.Error(w,"invalid request",400); return }
