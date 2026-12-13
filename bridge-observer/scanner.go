@@ -43,10 +43,24 @@ func readScanCursor(path string, start int64, rpc rpcClient) (scanCursor, error)
 	if err == nil {
 		var c scanCursor
 		if err = json.Unmarshal(raw, &c); err != nil { return c, errors.New("scan cursor is corrupt; refusing to guess scan position") }
+		if start < 0 { start = c.StartHeight }
 		if c.StartHeight != start || c.Height < start-1 { return c, errors.New("BTC_SCAN_START_HEIGHT changed; refusing unsafe cursor reset") }
 		return c, nil
 	}
 	if !os.IsNotExist(err) { return scanCursor{}, err }
+	if start < 0 {
+		var info struct {
+			Chain string `json:"chain"`
+			Blocks int64 `json:"blocks"`
+			InitialBlockDownload bool `json:"initialblockdownload"`
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := rpc.call(ctx, "getblockchaininfo", []any{}, &info); err != nil { return scanCursor{}, err }
+		if info.Chain != "main" || info.InitialBlockDownload { return scanCursor{}, errors.New("cannot establish a new-deposit start point: Bitcoin Core is not synced to Mainnet") }
+		start = info.Blocks + 1
+		log.Printf("new-deposit monitoring starts after current Bitcoin Mainnet tip at height %d; historical outputs are not credited", start-1)
+	}
 	c := scanCursor{Height:start-1, StartHeight:start}
 	if c.Height >= 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -125,13 +139,21 @@ func refreshObservedFinality(ctx context.Context, cfg config, journal *eventJour
 }
 
 func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
-	start, err := strconvParseStartHeight(os.Getenv("BTC_SCAN_START_HEIGHT"))
-	if err != nil { log.Printf("Bitcoin block scanner disabled: %v", err); return }
+	rawStart := strings.TrimSpace(os.Getenv("BTC_SCAN_START_HEIGHT"))
+	var start int64
+	var err error
+	if strings.EqualFold(rawStart, "tip") {
+		start = -1
+	} else {
+		start, err = strconvParseStartHeight(rawStart)
+		if err != nil { log.Printf("Bitcoin block scanner disabled: %v", err); return }
+	}
 	cursorPath := strings.TrimSpace(os.Getenv("OBSERVER_SCAN_CURSOR"))
 	if cursorPath == "" { cursorPath = "/data/scan-cursor.json" }
 	cursor, err := readScanCursor(cursorPath, start, cfg.rpc)
 	if err != nil { log.Printf("Bitcoin block scanner disabled: %v", err); return }
-	log.Printf("Bitcoin Mainnet block scanner starting at height %d", cursor.Height+1)
+	start = cursor.StartHeight
+	log.Printf("Bitcoin Mainnet block scanner monitoring new deposits from height %d", cursor.Height+1)
 	ticker := time.NewTicker(30*time.Second); defer ticker.Stop()
 	for {
 		select { case <-ctx.Done(): return; default: }
