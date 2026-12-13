@@ -10,7 +10,7 @@ This is an isolated service. It does not mint, credit, sign, broadcast, or withd
 - `BTC_BRIDGE_SCRIPTS`: comma-separated exact scriptPubKey hex values controlled by the approved custody setup. Arbitrary destinations are rejected.
 - `BTC_MIN_CONFIRMATIONS`: positive integer observation threshold. This is an operator policy, not universal finality.
 - `OBSERVER_JOURNAL_PATH`: optional append-only journal path; defaults to `/data/events.jsonl`.
-- `BTC_SCAN_START_HEIGHT`: required non-negative Bitcoin Mainnet block height from which automatic monitoring begins. Choose this only after verifying the custody script deployment height; it is not safe to guess.
+- `BTC_SCAN_START_HEIGHT`: a non-negative Bitcoin Mainnet block height, or `tip` to initialize at the current synced Mainnet tip and monitor only future deposits. `tip` deliberately does not backfill or credit historical outputs; the chosen start height is persisted in the durable cursor.
 - `OBSERVER_SCAN_CURSOR`: optional scan cursor path; defaults to `/data/scan-cursor.json`.
 
 Mount a persistent Railway volume at `/data`; both the event journal and scan cursor must survive restarts.
@@ -24,7 +24,7 @@ The service checks chain name and the canonical Bitcoin Mainnet genesis hash at 
 - `GET /bridge/btc/events`: authenticated latest durable observations, with no crediting effect.
 - `POST /bridge/btc/observe`: authenticated JSON body `{"txid":"64-hex-character-txid","vout":0}`.
 
-The background scanner polls Bitcoin Core every 30 seconds, processes up to 500 blocks per cycle, detects cursor-height reorganizations, rechecks observed event confirmations, verifies transaction inclusion proofs, and records only outputs paying an allowlisted script. Initial monitoring begins at `BTC_SCAN_START_HEIGHT`; the cursor is persisted after each processed block.
+The background scanner polls Bitcoin Core every 30 seconds, processes up to 500 blocks per cycle, detects cursor-height reorganizations, rechecks observed event confirmations, verifies transaction inclusion proofs, and records only outputs paying an allowlisted script. Initial monitoring begins at `BTC_SCAN_START_HEIGHT`; when set to `tip`, the first cursor is anchored to the current synced Mainnet tip and historical deposits are intentionally excluded. The cursor is persisted after each processed block.
 
 Send `Authorization: Bearer <OBSERVER_API_TOKEN>`. The observe endpoint only accepts a txid and output index. It does not accept a mint, credit, signing, withdrawal, or broadcast instruction.
 
