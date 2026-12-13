@@ -3,6 +3,7 @@ package addressbinding
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
 	"testing"
@@ -52,7 +53,8 @@ func TestChallengeExpiresAndNetworkDomainIsSigned(t *testing.T) {
 	now:=time.Now().UTC()
 	r.now=func()time.Time{return now}
 	c,err:=r.IssueChallenge("acct",address,hex.EncodeToString(pub));if err!=nil{t.Fatal(err)}
-	if ed25519.Verify(priv.Public().(ed25519.PublicKey),SigningMessage("genesis-b",c),ed25519.Sign(priv,SigningMessage("genesis-b",c)))==false{t.Fatal("test signature setup failed")}
+	sigForA:=ed25519.Sign(priv,SigningMessage("genesis-a",c))
+	if ed25519.Verify(pub,SigningMessage("genesis-b",c),sigForA){t.Fatal("signature was valid across network genesis domains")}
 	now=now.Add(challengeTTL+time.Second)
 	sig:=ed25519.Sign(priv,SigningMessage("genesis-a",c))
 	if _,err=r.Confirm(c.Nonce,hex.EncodeToString(sig));err==nil{t.Fatal("expired challenge accepted")}
