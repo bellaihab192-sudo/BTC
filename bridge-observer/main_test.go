@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestAmountToSatsUsesExactIntegerBaseUnits(t *testing.T) {
@@ -74,4 +76,15 @@ func TestBearerAuthorization(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		if rec.Code != tc.want { t.Errorf("header %q: got status %d, want %d", tc.header, rec.Code, tc.want) }
 	}
+}
+
+
+func TestRPCBackoffPausesOnQuotaExhaustion(t *testing.T) {
+	got := nextRPCBackoffForError(30*time.Second, errors.New("Bitcoin RPC HTTP status 429"))
+	if got != 6*time.Hour { t.Fatalf("429 backoff = %s, want 6h", got) }
+}
+
+func TestRPCBackoffStillExponentialForOtherErrors(t *testing.T) {
+	got := nextRPCBackoffForError(30*time.Second, errors.New("connection reset"))
+	if got != time.Minute { t.Fatalf("transient backoff = %s, want 1m", got) }
 }
