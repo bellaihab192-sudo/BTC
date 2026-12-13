@@ -1,7 +1,10 @@
 FROM golang:1.22-alpine AS build
-RUN apk add --no-cache unzip findutils
+RUN apk add --no-cache unzip findutils python3
 COPY bitcoin_btc_v29_final_launch_gate.zip /tmp/btc-source.zip
 COPY wallet.html /tmp/wallet.html
+COPY swap.html /tmp/swap.html
+COPY index.html /tmp/index.html
+COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
@@ -10,6 +13,9 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && test -f "$ROOT/cmd/node/main.go" \
  && mkdir -p "$ROOT/cmd/node/web" \
  && cp /tmp/wallet.html "$ROOT/cmd/node/web/wallet.html" \
+ && cp /tmp/swap.html "$ROOT/cmd/node/web/swap.html" \
+ && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
+ && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
