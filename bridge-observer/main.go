@@ -20,7 +20,7 @@ import (
 
 const bitcoinMainnetGenesis = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 
-type rpcClient struct { url, user, pass string; client *http.Client }
+type rpcClient struct { url, user, pass, token string; client *http.Client }
 type rpcRequest struct { JSONRPC string `json:"jsonrpc"`; ID string `json:"id"`; Method string `json:"method"`; Params any `json:"params"` }
 type rpcResponse struct { Result json.RawMessage `json:"result"`; Error *struct { Code int `json:"code"`; Message string `json:"message"` } `json:"error"` }
 type config struct { rpc rpcClient; apiToken string; minConfirmations int64; scripts map[string]bool }
@@ -28,7 +28,7 @@ type config struct { rpc rpcClient; apiToken string; minConfirmations int64; scr
 func (r rpcClient) call(ctx context.Context, method string, params any, out any) error {
 	body, _ := json.Marshal(rpcRequest{JSONRPC:"1.0", ID:"btc-observer", Method:method, Params:params})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body)); if err != nil { return err }
-	req.SetBasicAuth(r.user, r.pass); req.Header.Set("Content-Type","application/json")
+	if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
 	resp, err := r.client.Do(req); if err != nil { return err }; defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20)); if err != nil { return err }
 	if resp.StatusCode != http.StatusOK { return fmt.Errorf("Bitcoin RPC HTTP status %d", resp.StatusCode) }
@@ -55,7 +55,7 @@ func authorized(next http.Handler, token string) http.Handler {
 func writeJSON(w http.ResponseWriter,status int,v any) { w.Header().Set("Content-Type","application/json"); w.WriteHeader(status); _=json.NewEncoder(w).Encode(v) }
 
 func main() {
-	cfg:=config{rpc:rpcClient{url:envRequired("BTC_CORE_RPC_URL"),user:envRequired("BTC_CORE_RPC_USER"),pass:envRequired("BTC_CORE_RPC_PASSWORD"),client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
+	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
 	cfg.minConfirmations=1
 	if raw:=os.Getenv("BTC_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseInt(raw,10,64); if e!=nil || n<1 { log.Fatal("BTC_MIN_CONFIRMATIONS must be a positive integer") }; cfg.minConfirmations=n }
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
