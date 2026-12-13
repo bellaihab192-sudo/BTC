@@ -42,6 +42,9 @@ jobs:
       - name: Format, test, vet, and compile observer
         working-directory: bridge-observer
         run: |
+          # Materialize module checksums in the clean CI checkout before tests.
+          go mod download
+          test -s go.sum
           gofmt -w *.go
           go test -race ./...
           go vet ./...
