@@ -35,7 +35,7 @@ func (r rpc) call(ctx context.Context, method string, params any, out any) error
 type adapter struct { rpc rpc; chainID, genesis string; contracts, recipients map[string]bool; confirmations uint64 }
 type evmLog struct { Address string `json:"address"`; Topics []string `json:"topics"`; Data string `json:"data"`; BlockNumber string `json:"blockNumber"`; BlockHash string `json:"blockHash"`; TxHash string `json:"transactionHash"`; LogIndex string `json:"logIndex"`; Removed bool `json:"removed"` }
 type block struct { Hash string `json:"hash"`; Number string `json:"number"` }
-type observation struct { Network string `json:"network"`; ChainID string `json:"chain_id"`; Contract string `json:"contract"`; From string `json:"from"`; To string `json:"to"`; AmountBaseUnits string `json:"amount_base_units"`; TxHash string `json:"tx_hash"`; LogIndex string `json:"log_index"`; BlockNumber string `json:"block_number"`; BlockHash string `json:"block_hash"`; Confirmations uint64 `json:"confirmations"`; State string `json:"state"`; CreditCreated bool `json:"credit_created"` }
+type observation struct { Network string `json:"network"`; ChainID string `json:"chain_id"`; GenesisHash string `json:"genesis_hash"`; Contract string `json:"contract"`; From string `json:"from"`; To string `json:"to"`; AmountBaseUnits string `json:"amount_base_units"`; TxHash string `json:"tx_hash"`; LogIndex string `json:"log_index"`; BlockNumber string `json:"block_number"`; BlockHash string `json:"block_hash"`; Confirmations uint64 `json:"confirmations"`; State string `json:"state"`; CreditCreated bool `json:"credit_created"` }
 func cleanAddress(s string) (string,error) { s=strings.ToLower(strings.TrimSpace(s)); if len(s)!=42 || !strings.HasPrefix(s,"0x") { return "",errors.New("invalid EVM address") }; if _,e:=hex.DecodeString(s[2:]); e!=nil { return "",errors.New("invalid EVM address") }; return s,nil }
 func topicAddress(s string) (string,error) { s=strings.TrimPrefix(strings.ToLower(s),"0x"); if len(s)!=64 { return "",errors.New("invalid indexed address topic") }; for _,c:=range s[:24] { if c!='0' { return "",errors.New("non-canonical indexed address") } }; return cleanAddress("0x"+s[24:]) }
 func quantity(s string) (*big.Int,error) { if !strings.HasPrefix(s,"0x") { return nil,errors.New("invalid hex quantity") }; n,ok:=new(big.Int).SetString(s[2:],16); if !ok || n.Sign()<0 { return nil,errors.New("invalid hex quantity") }; return n,nil }
@@ -56,11 +56,11 @@ func (a adapter) scan(ctx context.Context, from,to string) ([]observation,error)
 	for _,l:=range logs {
 		if l.Removed || len(l.Topics)!=3 || !a.contracts[strings.ToLower(l.Address)] { continue }
 		fromAddr,e:=topicAddress(l.Topics[1]); if e!=nil { continue }; toAddr,e:=topicAddress(l.Topics[2]); if e!=nil || !a.recipients[toAddr] { continue }
-		amount,e:=quantity(l.Data); if e!=nil { continue }; height,e:=quantity(l.BlockNumber); if e!=nil || height.Cmp(latest)>0 { continue }
-		var canonical block; if e=a.rpc.call(ctx,"eth_getBlockByNumber",[]any{l.BlockNumber,false},&canonical); e!=nil { return nil,e }; if !strings.EqualFold(canonical.Hash,l.BlockHash) { continue }
+		amount,e:=quantity(l.Data); if e!=nil { continue }; height,e:=quantity(l.BlockNumber); if e!=nil || height.Cmp(start)<0 || height.Cmp(end)>0 || height.Cmp(latest)>0 { continue }
+		var canonical block; if e=a.rpc.call(ctx,"eth_getBlockByNumber",[]any{l.BlockNumber,false},&canonical); e!=nil { return nil,e }; if !strings.EqualFold(canonical.Hash,l.BlockHash) || !strings.EqualFold(canonical.Number,l.BlockNumber) { continue }
 		depth:=new(big.Int).Sub(latest,height); depth.Add(depth,big.NewInt(1)); conf:=uint64(0); if depth.IsUint64() { conf=depth.Uint64() }
-		state:="confirming"; if conf>=a.confirmations { state="finalized_observation" }
-		out=append(out,observation{Network:"evm",ChainID:a.chainID,Contract:strings.ToLower(l.Address),From:fromAddr,To:toAddr,AmountBaseUnits:amount.String(),TxHash:l.TxHash,LogIndex:l.LogIndex,BlockNumber:l.BlockNumber,BlockHash:l.BlockHash,Confirmations:conf,State:state,CreditCreated:false})
+		state:="confirming"; if conf>=a.confirmations { state="confirmed_observation" }
+		out=append(out,observation{Network:"evm",ChainID:a.chainID,GenesisHash:a.genesis,Contract:strings.ToLower(l.Address),From:fromAddr,To:toAddr,AmountBaseUnits:amount.String(),TxHash:l.TxHash,LogIndex:l.LogIndex,BlockNumber:l.BlockNumber,BlockHash:l.BlockHash,Confirmations:conf,State:state,CreditCreated:false})
 	}
 	return out,nil
 }
@@ -68,7 +68,7 @@ func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 func list(raw string) map[string]bool { out:=map[string]bool{}; for _,v:=range strings.Split(raw,",") { if a,e:=cleanAddress(v); e==nil { out[a]=true } }; return out }
 func main() {
 	rpcURL:=env("EVM_RPC_URL"); token:=env("EVM_RPC_TOKEN"); api:=env("OBSERVER_API_TOKEN"); chain:=env("EVM_EXPECTED_CHAIN_ID"); genesis:=strings.ToLower(env("EVM_EXPECTED_GENESIS_HASH"))
-	if rpcURL=="" || api=="" || chain=="" || len(genesis)!=66 || !strings.HasPrefix(genesis,"0x") { panic("EVM_RPC_URL, OBSERVER_API_TOKEN, EVM_EXPECTED_CHAIN_ID and EVM_EXPECTED_GENESIS_HASH are required") }
+	if !strings.HasPrefix(rpcURL,"https://") || api=="" || chain=="" || len(genesis)!=66 || !strings.HasPrefix(genesis,"0x") { panic("HTTPS EVM_RPC_URL, OBSERVER_API_TOKEN, EVM_EXPECTED_CHAIN_ID and EVM_EXPECTED_GENESIS_HASH are required") }
 	if _,e:=hex.DecodeString(genesis[2:]); e!=nil { panic("invalid EVM_EXPECTED_GENESIS_HASH") }
 	contracts,recipients:=list(env("EVM_TOKEN_CONTRACTS")),list(env("EVM_DEPOSIT_ADDRESSES")); if len(contracts)==0 || len(recipients)==0 { panic("EVM_TOKEN_CONTRACTS and EVM_DEPOSIT_ADDRESSES must contain verified addresses") }; store,e:=newStateStore(env("EVM_STATE_FILE")); if e!=nil { panic(e) }
 	conf:=uint64(12); if raw:=env("EVM_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseUint(raw,10,64); if e!=nil || n==0 { panic("EVM_MIN_CONFIRMATIONS must be positive") }; conf=n }
@@ -82,5 +82,5 @@ func main() {
 		ctx,cancel:=context.WithTimeout(r.Context(),60*time.Second); defer cancel(); events,e:=a.scan(ctx,req.FromBlock,req.ToBlock); if e!=nil { http.Error(w,"scan verification failed",503); return }
 		if e=store.ReplaceRange(req.FromBlock,req.ToBlock,events); e!=nil { http.Error(w,"durable state write failed",503); return }; w.Header().Set("Content-Type","application/json"); _=json.NewEncoder(w).Encode(map[string]any{"events":events,"persisted":true,"credit_created":false,"withdrawals_enabled":false})
 	})
-	port:=env("PORT"); if port=="" { port="8080" }; if _,e:=strconv.Atoi(port); e!=nil { panic("invalid PORT") }; _=http.ListenAndServe(":"+port,mux)
+	port:=env("PORT"); if port=="" { port="8080" }; if _,e:=strconv.Atoi(port); e!=nil { panic("invalid PORT") }; server:=&http.Server{Addr:":"+port,Handler:mux,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:75*time.Second,IdleTimeout:60*time.Second}; _=server.ListenAndServe()
 }
