@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -78,10 +79,21 @@ func main() {
 	if journalPath=="" { journalPath="/data/events.jsonl" }
 	journal,err:=openEventJournal(journalPath); if err!=nil { log.Fatalf("open durable observation journal: %v",err) }; defer journal.close()
 
+	var statusMu sync.Mutex
+	var cachedStatus map[string]any
+	var cachedStatusAt time.Time
+	const statusCacheTTL = 15 * time.Second
 	status:=func(ctx context.Context)(map[string]any,error) {
+		statusMu.Lock()
+		defer statusMu.Unlock()
+		if cachedStatus != nil && time.Since(cachedStatusAt) < statusCacheTTL {
+			return cachedStatus,nil
+		}
 		info,genesis,e:=cfg.rpc.verifyMainnet(ctx)
 		if e!=nil { return nil,e }
-		return map[string]any{"network":"main","genesis_hash":genesis,"blocks":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"synced":true,"mode":"read_only"},nil
+		cachedStatus=map[string]any{"network":"main","genesis_hash":genesis,"blocks":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"synced":true,"mode":"read_only","status_cache_ttl_seconds":15}
+		cachedStatusAt=time.Now()
+		return cachedStatus,nil
 	}
 
 	mux:=http.NewServeMux()
