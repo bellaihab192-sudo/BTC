@@ -23,5 +23,13 @@ route = '''\tmux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 if 'webFiles.ReadFile("web/index.html")' not in source:
     if marker not in source: raise SystemExit("swap handler insertion point not found")
     source = source.replace(marker, route + marker, 1)
+# The Bitcoin Mainnet status endpoint exposes only public chain metadata. Keep
+# transaction broadcasting and all other RPC routes behind RPC_AUTH_TOKEN.
+auth_old = '\\t\\t\\tif r.URL.Path == \"/health\" && r.Method == http.MethodGet {'
+auth_new = '\\t\\t\\tif (r.URL.Path == \"/health\" && r.Method == http.MethodGet) || (r.URL.Path == \"/api/v1/bitcoin/mainnet/status\" && r.Method == http.MethodGet) {'
+if auth_old in source:
+    source = source.replace(auth_old, auth_new, 1)
+elif auth_new not in source:
+    raise SystemExit("RPC auth middleware insertion point not found; refusing to patch")
 main.write_text(source)
-print("official BTC portal route and embedded homepage patched")
+print("public read-only Bitcoin Mainnet status route enabled; all transaction RPC remains authenticated")
