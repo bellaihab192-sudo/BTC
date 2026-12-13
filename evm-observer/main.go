@@ -70,17 +70,17 @@ func main() {
 	rpcURL:=env("EVM_RPC_URL"); token:=env("EVM_RPC_TOKEN"); api:=env("OBSERVER_API_TOKEN"); chain:=env("EVM_EXPECTED_CHAIN_ID"); genesis:=strings.ToLower(env("EVM_EXPECTED_GENESIS_HASH"))
 	if rpcURL=="" || api=="" || chain=="" || len(genesis)!=66 || !strings.HasPrefix(genesis,"0x") { panic("EVM_RPC_URL, OBSERVER_API_TOKEN, EVM_EXPECTED_CHAIN_ID and EVM_EXPECTED_GENESIS_HASH are required") }
 	if _,e:=hex.DecodeString(genesis[2:]); e!=nil { panic("invalid EVM_EXPECTED_GENESIS_HASH") }
-	contracts,recipients:=list(env("EVM_TOKEN_CONTRACTS")),list(env("EVM_DEPOSIT_ADDRESSES")); if len(contracts)==0 || len(recipients)==0 { panic("EVM_TOKEN_CONTRACTS and EVM_DEPOSIT_ADDRESSES must contain verified addresses") }
+	contracts,recipients:=list(env("EVM_TOKEN_CONTRACTS")),list(env("EVM_DEPOSIT_ADDRESSES")); if len(contracts)==0 || len(recipients)==0 { panic("EVM_TOKEN_CONTRACTS and EVM_DEPOSIT_ADDRESSES must contain verified addresses") }; store,e:=newStateStore(env("EVM_STATE_FILE")); if e!=nil { panic(e) }
 	conf:=uint64(12); if raw:=env("EVM_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseUint(raw,10,64); if e!=nil || n==0 { panic("EVM_MIN_CONFIRMATIONS must be positive") }; conf=n }
 	a:=adapter{rpc:rpc{url:rpcURL,token:token,client:&http.Client{Timeout:20*time.Second}},chainID:chain,genesis:genesis,contracts:contracts,recipients:recipients,confirmations:conf}
 	mux:=http.NewServeMux(); mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){ w.Header().Set("Content-Type","application/json"); _,_=w.Write([]byte(`{"status":"ok","mode":"read_only"}`)) })
 	mux.HandleFunc("/status",func(w http.ResponseWriter,r *http.Request){ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second); defer cancel(); if e:=a.identify(ctx); e!=nil { http.Error(w,"network identity verification failed",503); return }; w.Header().Set("Content-Type","application/json"); _=json.NewEncoder(w).Encode(map[string]any{"state":"network_verified_read_only","chain_id":chain,"genesis_hash":genesis,"deposits_enabled":false,"withdrawals_enabled":false}) })
-	mux.HandleFunc("/scan",func(w http.ResponseWriter,r *http.Request){
+	mux.HandleFunc("/events",func(w http.ResponseWriter,r *http.Request){ got:=strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "); if got=="" || subtle.ConstantTimeCompare([]byte(got),[]byte(api))!=1 { http.Error(w,"unauthorized",401); return }; events,e:=store.Events(); if e!=nil { http.Error(w,"state unavailable",503); return }; w.Header().Set("Content-Type","application/json"); _=json.NewEncoder(w).Encode(map[string]any{"events":events,"credit_created":false}) }); mux.HandleFunc("/scan",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!=http.MethodPost { http.Error(w,"POST required",405); return }
 		got:=strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "); if got=="" || subtle.ConstantTimeCompare([]byte(got),[]byte(api))!=1 { http.Error(w,"unauthorized",401); return }
 		var req struct { FromBlock string `json:"from_block"`; ToBlock string `json:"to_block"` }; d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)); d.DisallowUnknownFields(); if d.Decode(&req)!=nil { http.Error(w,"invalid request",400); return }
 		ctx,cancel:=context.WithTimeout(r.Context(),60*time.Second); defer cancel(); events,e:=a.scan(ctx,req.FromBlock,req.ToBlock); if e!=nil { http.Error(w,"scan verification failed",503); return }
-		w.Header().Set("Content-Type","application/json"); _=json.NewEncoder(w).Encode(map[string]any{"events":events,"credit_created":false,"withdrawals_enabled":false})
+		if e=store.ReplaceRange(req.FromBlock,req.ToBlock,events); e!=nil { http.Error(w,"durable state write failed",503); return }; w.Header().Set("Content-Type","application/json"); _=json.NewEncoder(w).Encode(map[string]any{"events":events,"persisted":true,"credit_created":false,"withdrawals_enabled":false})
 	})
 	port:=env("PORT"); if port=="" { port="8080" }; if _,e:=strconv.Atoi(port); e!=nil { panic("invalid PORT") }; _=http.ListenAndServe(":"+port,mux)
 }
