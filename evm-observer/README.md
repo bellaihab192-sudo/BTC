@@ -4,7 +4,7 @@ This service is an observation component, not a bridge. It does not custody asse
 
 ## Required configuration
 
-- `EVM_RPC_URL`: HTTPS JSON-RPC endpoint for exactly one EVM network.
+- `EVM_STATE_FILE`: required path on a mounted persistent volume (for Railway, mount a volume at `/data` and set `/data/evm-state.json`). The service refuses to start without it. One service instance must own this file; do not scale replicas.\n- `EVM_RPC_URL`: HTTPS JSON-RPC endpoint for exactly one EVM network.
 - `EVM_EXPECTED_CHAIN_ID`: expected decimal chain ID.
 - `EVM_EXPECTED_GENESIS_HASH`: expected 32-byte genesis block hash, including `0x`.
 - `EVM_TOKEN_CONTRACTS`: comma-separated, verified ERC-20 contract addresses.
