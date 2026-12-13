@@ -152,6 +152,15 @@ func nextRPCBackoff(current time.Duration) time.Duration {
 	return next
 }
 
+func nextRPCBackoffForError(current time.Duration, err error) time.Duration {
+	if err != nil && strings.Contains(err.Error(), "HTTP status 429") {
+		// A provider quota response is not a transient node hiccup. Pause
+		// long enough to avoid burning the remaining daily request allowance.
+		return 6 * time.Hour
+	}
+	return nextRPCBackoff(current)
+}
+
 func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 	rawStart := strings.TrimSpace(os.Getenv("BTC_SCAN_START_HEIGHT"))
 	var start int64
@@ -181,7 +190,7 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 			return
 		case <-timer.C:
 		}
-		retryDelay = nextRPCBackoff(retryDelay)
+		retryDelay = nextRPCBackoffForError(retryDelay, err)
 	}
 	retryDelay = 30 * time.Second
 	start = cursor.StartHeight
