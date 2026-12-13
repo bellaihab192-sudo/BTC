@@ -71,6 +71,24 @@ if '"/api/v1/bitcoin/mainnet/broadcast"' not in s:
     if anchor not in s:
         raise SystemExit("Bitcoin RPC handler insertion anchor missing")
     s = s.replace(anchor, handlers + anchor, 1)
+# The website calls these two endpoints directly. Exempt only the read-only
+# status GET and signed-transaction broadcast POST from the node-wide RPC token.
+# Broadcasting still requires a fully signed transaction; no private key is accepted.
+auth_anchor = '''\t\t\tif r.URL.Path == "/health" && r.Method == http.MethodGet {
+\t\t\t\tmux.ServeHTTP(w, r)
+\t\t\t\treturn
+\t\t\t}
+'''
+auth_replacement = auth_anchor + '''\t\t\tif (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
+\t\t\t\t(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
+\t\t\t\tmux.ServeHTTP(w, r)
+\t\t\t\treturn
+\t\t\t}
+'''
+if auth_anchor in s and '"/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost' not in s:
+    s = s.replace(auth_anchor, auth_replacement, 1)
+    main.write_text(s)
+
 main.write_text(s)
 
 wallet = root / "cmd/node/web/wallet.html"
