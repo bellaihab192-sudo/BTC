@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - mainnet-observer-durable-journal
+      - feat/read-only-utxo-inventory
     paths:
       - "bridge-observer/**"
       - ".github/workflows/bridge-observer-tests.yml"
