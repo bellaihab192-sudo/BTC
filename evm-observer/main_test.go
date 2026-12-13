@@ -125,3 +125,11 @@ func TestEventIDsAreDomainSeparatedByGenesis(t *testing.T) {
 		t.Fatal("same chain ID and transaction on different genesis networks collided")
 	}
 }
+
+func TestParseERC20AmountRequiresExactlyOneUint256Word(t *testing.T) {
+ good := "0x" + strings.Repeat("0", 63) + "1"
+ if got,err:=parseERC20Amount(good);err!=nil||got!="1" { t.Fatalf("valid uint256: got=%q err=%v",got,err) }
+ for _,bad:=range []string{"0x1","0x"+strings.Repeat("0",65),"0x"+strings.Repeat("z",64),"1"+strings.Repeat("0",63)} {
+  if _,err:=parseERC20Amount(bad);err==nil { t.Fatalf("accepted malformed ERC-20 amount %q",bad) }
+ }
+}
