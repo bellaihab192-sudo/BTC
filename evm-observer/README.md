@@ -4,8 +4,10 @@ This is an isolated observer for Ethereum Mainnet (chain ID 1) and BNB Smart Cha
 
 ## Required Railway variables
 
-- `ETH_RPC_URL`: trusted Ethereum mainnet JSON-RPC endpoint.\n- `ETHEREUM_GENESIS_HASH`: expected Ethereum Mainnet genesis block hash (32-byte hex); startup refuses an endpoint with a different genesis hash.
-- `BNB_RPC_URL`: trusted BNB Smart Chain mainnet JSON-RPC endpoint.\n- `BNB_GENESIS_HASH`: expected BNB Smart Chain genesis block hash (32-byte hex); startup refuses an endpoint with a different genesis hash.
+- `ETH_RPC_URL`: trusted Ethereum mainnet JSON-RPC endpoint.
+- `ETHEREUM_GENESIS_HASH`: expected Ethereum Mainnet genesis block hash (32-byte hex); startup refuses an endpoint with a different genesis hash.
+- `BNB_RPC_URL`: trusted BNB Smart Chain mainnet JSON-RPC endpoint.
+- `BNB_GENESIS_HASH`: expected BNB Smart Chain genesis block hash (32-byte hex); startup refuses an endpoint with a different genesis hash.
 - `EVM_DEPOSIT_ADDRESS`: one 20-byte EVM deposit address to monitor.
 - `OBSERVER_API_TOKEN`: strong random bearer token for the protected API.
 
