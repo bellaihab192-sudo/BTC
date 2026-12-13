@@ -54,7 +54,7 @@ func Open(path, networkID, genesis string) (*Journal,error) {
   var st diskState
   if err=json.Unmarshal(b,&st); err!=nil { return nil,fmt.Errorf("decode journal: %w",err) }
   if st.Version!=Version || st.NetworkID!=networkID || st.NetworkGenesis!=genesis || st.Events==nil { return nil,errors.New("journal identity or version mismatch") }
-  for id,e:=range st.Events { if id!=e.EventID || e.ContentHash!=contentHash(e) { return nil,fmt.Errorf("journal integrity failure for event %s",id) } }
+  for id,e:=range st.Events { if id!=e.EventID || id!=eventID(e) || e.NetworkID!=networkID || e.NetworkGenesis!=genesis || e.RequiredFinality==0 || e.ContentHash!=contentHash(e) { return nil,fmt.Errorf("journal integrity failure for event %s",id) } }
   j.state=st
  } else if !os.IsNotExist(err) { return nil,err }
  return j,nil
@@ -87,7 +87,7 @@ func sameObservation(a,b Event) bool {
   a.AssetKey==b.AssetKey && a.TxID==b.TxID && a.EventIndex==b.EventIndex &&
   a.BlockID==b.BlockID && a.Height==b.Height && a.From==b.From &&
   a.To==b.To && a.AmountBaseUnits==b.AmountBaseUnits &&
-  a.Decimals==b.Decimals && a.VerificationSource==b.VerificationSource
+  a.Decimals==b.Decimals && a.RequiredFinality==b.RequiredFinality && a.VerificationSource==b.VerificationSource
 }
 func allowed(from,to string) bool {
  switch from {
