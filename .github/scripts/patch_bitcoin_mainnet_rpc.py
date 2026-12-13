@@ -34,7 +34,7 @@ handlers = r'''	// Bitcoin Mainnet gateway: only broadcasts transactions already
 		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
 		if err != nil { http.Error(w, "Bitcoin RPC configuration is invalid", http.StatusServiceUnavailable); return }
 		info, err := client.BlockchainInfo(r.Context())
-		if err != nil { http.Error(w, "QuickNode Bitcoin RPC is unavailable: "+err.Error(), http.StatusServiceUnavailable); return }
+		if err != nil { w.WriteHeader(http.StatusServiceUnavailable); _ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": "unknown", "broadcast_enabled": false, "reason": err.Error()}); return }
 		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": info.Chain == "main" && !info.InitialBlockDownload})
 	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
@@ -106,9 +106,9 @@ if wallet.is_file():
         if card_anchor not in html: raise SystemExit("wallet transaction-history anchor missing")
         html = html.replace(card_anchor, card + card_anchor, 1)
     js_anchor = "setInterval(()=>{if(keyPair)refreshMining()},5000);"
-    js = '''async function refreshBitcoinMainnet(){const state=$('bitcoinMainnetState'),button=$('bitcoinBroadcast');try{const r=await fetch('/api/v1/bitcoin/mainnet/status',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'تعذر فحص QuickNode');button.disabled=!d.broadcast_enabled;state.textContent=!d.configured?'QuickNode غير مهيأ على العقدة.':(d.chain==='main'?'متصل بشبكة Bitcoin Mainnet · ارتفاع '+d.blocks+' · بث المعاملات متاح':('الشبكة المتصلة ليست Bitcoin Mainnet: '+d.chain));}catch(e){button.disabled=true;state.textContent=e.message}}
+    js = '''async function refreshBitcoinMainnet(){const state=$('bitcoinMainnetState'),button=$('bitcoinBroadcast');try{const r=await fetch('/api/v1/bitcoin/mainnet/status',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.reason||d.error||'تعذر فحص QuickNode');button.disabled=!d.broadcast_enabled;state.textContent=!d.configured?'QuickNode غير مهيأ على العقدة.':(d.chain==='main'?'متصل بشبكة Bitcoin Mainnet · ارتفاع '+d.blocks+' · بث المعاملات متاح':('الشبكة المتصلة ليست Bitcoin Mainnet: '+d.chain));}catch(e){button.disabled=true;state.textContent=e.message}}
 $('bitcoinBroadcast').onclick=async()=>{const button=$('bitcoinBroadcast'),status=$('bitcoinBroadcastStatus');button.disabled=true;status.textContent='جارٍ التحقق من شبكة Bitcoin Mainnet وبث المعاملة…';try{const raw=$('bitcoinRawTx').value.trim();if(!/^(?:[0-9a-fA-F]{2})+$/.test(raw))throw Error('أدخل معاملة خام موقّعة بصيغة Hex صحيحة.');const r=await fetch('/api/v1/bitcoin/mainnet/broadcast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw_tx_hex:raw})});const rawResponse=await r.text();let d;try{d=JSON.parse(rawResponse)}catch{d={error:rawResponse}}if(!r.ok)throw Error(d.error||'رفضت عقدة Bitcoin المعاملة');status.textContent='تم بث معاملة Bitcoin Mainnet. TXID: '+d.txid;$('bitcoinRawTx').value='';await refreshBitcoinMainnet()}catch(e){status.textContent='لم يتم البث: '+e.message;await refreshBitcoinMainnet()}finally{button.disabled=false;await refreshBitcoinMainnet()}};
-$('bitcoinStatusRefresh').onclick=refreshBitcoinMainnet;
+$('bitcoinStatusRefresh').onclick=refreshBitcoinMainnet;refreshBitcoinMainnet();
 '''
     if 'async function refreshBitcoinMainnet()' not in html:
         if js_anchor in html:
