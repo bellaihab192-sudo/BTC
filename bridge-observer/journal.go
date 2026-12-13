@@ -2,12 +2,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/minio/minio-go/v7"
 )
 
 type bridgeObservation struct {
@@ -35,8 +38,6 @@ func openEventJournal(path string) (*eventJournal, error) {
 	j := &eventJournal{latest: map[string]bridgeObservation{}}
 	if observerObjectStore != nil {
 		j.remote = true
-		ctxObjects := observerObjectStore.client.ListObjects
-		_ = ctxObjects
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		for obj := range observerObjectStore.client.ListObjects(ctx, observerObjectStore.bucket, minio.ListObjectsOptions{Prefix: "events/", Recursive: true}) {
