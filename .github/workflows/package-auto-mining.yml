@@ -4,6 +4,7 @@ on:
     paths:
       - ".github/scripts/patch_auto_mining.py"
       - ".github/scripts/patch_genesis_reserve.py"
+      - ".github/scripts/patch_rpc_auth.py"
       - ".github/workflows/package-auto-mining.yml"
 permissions:
   contents: write
@@ -25,6 +26,7 @@ jobs:
           test -n "$ROOT"
           python3 .github/scripts/patch_auto_mining.py "$ROOT"
           python3 .github/scripts/patch_genesis_reserve.py "$ROOT"
+          python3 .github/scripts/patch_rpc_auth.py "$ROOT"
           cd "$ROOT"
           gofmt -w cmd/node/main.go internal/core/types.go internal/core/replay.go internal/store/store.go internal/core/core_test.go internal/market/market_test.go
           go test ./...
