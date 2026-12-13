@@ -81,3 +81,13 @@ func TestParseHexAmountRequiresPrefix(t *testing.T) {
 func TestTopicAddressRejectsMalformedHex(t *testing.T) {
  if got:=topicAddress("0x"+strings.Repeat("z",64));got!="" { t.Fatalf("accepted malformed topic: %s",got) }
 }
+
+func TestValidateEventIdempotency(t *testing.T) {
+ ev:=observation{ID:"1:0xabc:0",Chain:"ethereum",ChainID:1,Kind:"native",TxHash:"0xabc",AmountRaw:"100",State:"observed_confirmed"}
+ if err:=validateEventIdempotency(map[string]observation{},[]observation{ev,ev});err!=nil { t.Fatalf("identical duplicate should be idempotent: %v",err) }
+ if err:=validateEventIdempotency(map[string]observation{ev.ID:ev},[]observation{ev});err!=nil { t.Fatalf("existing identical event rejected: %v",err) }
+ changed:=ev;changed.AmountRaw="200"
+ if err:=validateEventIdempotency(map[string]observation{ev.ID:ev},[]observation{changed});err==nil { t.Fatal("conflicting event payload was accepted") }
+ changed=ev;changed.AmountRaw="200"
+ if err:=validateEventIdempotency(map[string]observation{},[]observation{ev,changed});err==nil { t.Fatal("conflicting duplicate in batch was accepted") }
+}
