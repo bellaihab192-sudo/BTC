@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"io"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,7 +33,7 @@ type observerEvent struct {
 }
 type observerEventsResponse struct { Events []observerEvent `json:"events"` }
 
-const bitcoinGenesis = "000000000019d6689c085ae165831e934ff763ae46a2c1a72b3f1b60a8ce26f"
+const bitcoinGenesis = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 
 func observerHTTPClient(rawURL string) (*http.Client, string, error) {
 	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(rawURL), "/"))
@@ -54,8 +55,7 @@ func fetchObserver(ctx context.Context, client *http.Client, base, token, path s
 	if err != nil { return err }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK { return fmt.Errorf("observer returned HTTP %d", resp.StatusCode) }
-	dec := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 2<<20))
-	dec.DisallowUnknownFields()
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 2<<20))
 	return dec.Decode(out)
 }
 
