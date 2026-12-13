@@ -67,19 +67,24 @@ func (j *eventJournal) record(ev bridgeObservation) error {
 	key := ev.TxID + ":" + jsonNumber(ev.Vout)
 	if prev, ok := j.latest[key]; ok && prev.State == ev.State && prev.BlockHash == ev.BlockHash && prev.Confirmations == ev.Confirmations && prev.AmountSatoshis == ev.AmountSatoshis && prev.ProofVerified == ev.ProofVerified { return nil }
 	ev.ObservedAt = time.Now().UTC()
+	previous, existed := j.latest[key]
 	j.latest[key] = ev
+	rollback := func() {
+		if existed { j.latest[key] = previous } else { delete(j.latest, key) }
+	}
 	if j.store != nil {
 		raw, err := json.Marshal(j.latest)
-		if err != nil { return err }
+		if err != nil { rollback(); return err }
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		return j.store.put(ctx, "observer/events.json", raw)
+		if err := j.store.put(ctx, "observer/events.json", raw); err != nil { rollback(); return err }
+		return nil
 	}
 	b, err := json.Marshal(ev)
-	if err != nil { return err }
+	if err != nil { rollback(); return err }
 	b = append(b, '\n')
-	if _, err = j.file.Write(b); err != nil { delete(j.latest, key); return err }
-	if err = j.file.Sync(); err != nil { return err }
+	if _, err = j.file.Write(b); err != nil { rollback(); return err }
+	if err = j.file.Sync(); err != nil { rollback(); return err }
 	return nil
 }
 
