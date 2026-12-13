@@ -72,6 +72,19 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Preserve a short provider diagnostic to distinguish auth, rate-limit and upstream faults.
+		// Never echo the configured access token if a provider reflects it.
+		providerBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		detail := strings.TrimSpace(string(providerBody))
+		if c.token != "" {
+			detail = strings.ReplaceAll(detail, c.token, "[REDACTED]")
+		}
+		if len(detail) > 512 {
+			detail = detail[:512]
+		}
+		if detail != "" {
+			return fmt.Errorf("Bitcoin RPC returned HTTP %d: %s", resp.StatusCode, detail)
+		}
 		return fmt.Errorf("Bitcoin RPC returned HTTP %d", resp.StatusCode)
 	}
 	limited := io.LimitReader(resp.Body, 1<<20)
