@@ -66,11 +66,8 @@ func main() {
 	journal,err:=openEventJournal(journalPath); if err!=nil { log.Fatalf("open durable observation journal: %v",err) }; defer journal.close()
 
 	status:=func(ctx context.Context)(map[string]any,error) {
-		var info struct { Chain string `json:"chain"`; Blocks int64 `json:"blocks"`; Headers int64 `json:"headers"`; InitialBlockDownload bool `json:"initialblockdownload"`; BestBlockHash string `json:"bestblockhash"` }
-		if e:=cfg.rpc.call(ctx,"getblockchaininfo",[]any{},&info); e!=nil { return nil,e }
-		var genesis string; if e:=cfg.rpc.call(ctx,"getblockhash",[]any{0},&genesis); e!=nil { return nil,e }
-		if info.Chain!="main" || genesis!=bitcoinMainnetGenesis { return nil,errors.New("Bitcoin network identity mismatch; refusing non-mainnet node") }
-		if info.InitialBlockDownload { return nil,errors.New("Bitcoin Core is still in initial block download") }
+		info,genesis,e:=cfg.rpc.verifyMainnet(ctx)
+		if e!=nil { return nil,e }
 		return map[string]any{"network":"main","genesis_hash":genesis,"blocks":info.Blocks,"headers":info.Headers,"best_block_hash":info.BestBlockHash,"synced":true,"mode":"read_only"},nil
 	}
 
@@ -79,6 +76,17 @@ func main() {
 	protected:=http.NewServeMux()
 	protected.HandleFunc("/bridge/btc/events",func(w http.ResponseWriter,r *http.Request){ if r.Method!=http.MethodGet { http.Error(w,"GET required",405); return }; writeJSON(w,200,map[string]any{"events":journal.snapshot(),"credit_created":false,"withdrawal_enabled":false}) })
 	protected.HandleFunc("/bridge/btc/status",func(w http.ResponseWriter,r *http.Request){ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second); defer cancel(); v,e:=status(ctx); if e!=nil { writeJSON(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":e.Error()}); return }; writeJSON(w,200,v) })
+	protected.HandleFunc("/bridge/btc/broadcast",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!=http.MethodPost { http.Error(w,"POST required",http.StatusMethodNotAllowed); return }
+		var input struct { RawTxHex string `json:"raw_tx_hex"` }
+		decoder:=json.NewDecoder(http.MaxBytesReader(w,r.Body,400*1024+1024)); decoder.DisallowUnknownFields()
+		if err:=decoder.Decode(&input); err!=nil { writeJSON(w,400,map[string]any{"error":"invalid broadcast request"}); return }
+		if input.RawTxHex=="" { writeJSON(w,400,map[string]any{"error":"raw_tx_hex is required"}); return }
+		ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second); defer cancel()
+		txid,err:=cfg.rpc.broadcastMainnet(ctx,input.RawTxHex)
+		if err!=nil { writeJSON(w,503,map[string]any{"state":"broadcast_rejected","network":"unverified","error":err.Error(),"broadcast":false}); return }
+		writeJSON(w,200,map[string]any{"state":"broadcast_submitted","network":"main","txid":txid,"broadcast":true})
+	})
 	protected.HandleFunc("/bridge/btc/observe",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!=http.MethodPost { http.Error(w,"POST required",405); return }
 		var input struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"` }
