@@ -26,3 +26,32 @@ func TestRejectsInvalidAmountAndTerminalTransitions(t *testing.T) {
  if _,err=j.Transition(stored.EventID,"reorged",0); err!=nil { t.Fatal(err) }
  if _,err=j.Transition(stored.EventID,"finalized",20); err==nil { t.Fatal("reorged event revived") }
 }
+
+func TestConflictingReplayRequiresManualReview(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ original:=sample()
+ if _,created,err:=j.AppendObservation(original); err!=nil||!created { t.Fatalf("append: created=%v err=%v",created,err) }
+ changed:=original
+ changed.AmountBaseUnits="2000000"
+ if _,created,err:=j.AppendObservation(changed); err==nil||created { t.Fatal("conflicting amount replay was silently accepted") }
+}
+
+func TestConflictingBlockReplayRequiresManualReview(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ original:=sample()
+ if _,_,err=j.AppendObservation(original); err!=nil { t.Fatal(err) }
+ changed:=original
+ changed.BlockID="different-block"
+ if _,_,err=j.AppendObservation(changed); err==nil { t.Fatal("conflicting block replay was silently accepted") }
+}
+
+func TestJournalStatusNeverEnablesCredits(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ status:=j.Status()
+ for _,key:=range []string{"ingestion_enabled","bridge_execution_enabled","mint_credit_enabled","market_data_enabled"} {
+  if status[key]!=false { t.Fatalf("%s unexpectedly enabled",key) }
+ }
+}
