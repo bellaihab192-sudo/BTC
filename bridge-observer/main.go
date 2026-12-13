@@ -62,9 +62,10 @@ func main() {
 	if len(cfg.scripts)==0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain at least one approved scriptPubKey; observer will not accept arbitrary destinations") }
 
 	storeCtx, storeCancel := context.WithTimeout(context.Background(), 20*time.Second)
-	observerStore, err = newS3StateStore(storeCtx)
+	store, storeErr := newS3StateStore(storeCtx)
 	storeCancel()
-	if err != nil { log.Fatalf("initialize durable S3 state store: %v", err) }
+	if storeErr != nil { log.Fatalf("initialize durable S3 state store: %v", storeErr) }
+	observerStore = store
 	if observerStore != nil { log.Printf("observer state persistence enabled: S3 object storage") } else { log.Printf("WARNING: observer is using local-disk state; persistence is not guaranteed across redeploys") }
 
 	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
