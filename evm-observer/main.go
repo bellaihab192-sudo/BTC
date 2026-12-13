@@ -52,7 +52,14 @@ func validAddress(v string) bool {
 func parseTokens(raw string) map[string]bool { m:=map[string]bool{}; for _,v:=range strings.Split(raw,","){v=strings.ToLower(strings.TrimSpace(v));if v!="" {if !validAddress(v){log.Fatalf("invalid token contract in allowlist")};m[v]=true}};return m }
 func hexUint(s string)(uint64,error){ n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok||!n.IsUint64(){return 0,errors.New("invalid hex quantity")};return n.Uint64(),nil }
 func topicAddress(topic string) string { s:=strings.TrimPrefix(strings.ToLower(topic),"0x"); if len(s)!=64{return ""}; return "0x"+s[24:] }
-func hexAmount(s string) string { n:=new(big.Int); if _,ok:=n.SetString(strings.TrimPrefix(s,"0x"),16);!ok{return "0"};return n.String() }
+func hexAmount(s string) string { n,err:=parseHexAmount(s); if err!=nil{return "0"}; return n }
+func parseHexAmount(s string) (string,error) {
+ raw:=strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)),"0x")
+ if raw=="" { return "",errors.New("empty hex quantity") }
+ n:=new(big.Int)
+ if _,ok:=n.SetString(raw,16);!ok || n.Sign()<0 { return "",errors.New("invalid hex quantity") }
+ return n.String(),nil
+}
 func (a *app) saveLocked() error { b,e:=json.MarshalIndent(a.st,"","  ");if e!=nil{return e};if e=os.MkdirAll(filepath.Dir(a.path),0700);e!=nil{return e};tmp:=a.path+".tmp";if e=os.WriteFile(tmp,b,0600);e!=nil{return e};return os.Rename(tmp,a.path) }
 func (a *app) scan(ctx context.Context,c chainConfig) error {
 	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
@@ -98,14 +105,15 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 		var block struct { Hash string `json:"hash"`; Transactions []struct { Hash string `json:"hash"`; From string `json:"from"`; To *string `json:"to"`; Value string `json:"value"` } `json:"transactions"` }
 		if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,true},&block);e!=nil{return e};if block.Hash==""{return fmt.Errorf("%s block %d unavailable",c.Name,n)}
 		found:=[]observation{}
-		for _,tx:=range block.Transactions { if tx.To!=nil&&strings.EqualFold(*tx.To,a.deposit)&&tx.Value!="0x0" {
-			found=append(found,observation{ID:fmt.Sprintf("%d:%s:0",c.ID,strings.ToLower(tx.Hash)),Chain:c.Name,ChainID:c.ID,Kind:"native",TxHash:strings.ToLower(tx.Hash),BlockNumber:n,BlockHash:block.Hash,From:strings.ToLower(tx.From),To:a.deposit,AmountRaw:hexAmount(tx.Value),Confirmations:latest-n+1,State:"observed_confirmed"})
+		for _,tx:=range block.Transactions { if tx.To!=nil&&strings.EqualFold(*tx.To,a.deposit) {
+			amount,amountErr:=parseHexAmount(tx.Value); if amountErr!=nil { return fmt.Errorf("%s block %d transaction %s has invalid value: %w",c.Name,n,tx.Hash,amountErr) }; if amount=="0" { continue }
+			found=append(found,observation{ID:fmt.Sprintf("%d:%s:0",c.ID,strings.ToLower(tx.Hash)),Chain:c.Name,ChainID:c.ID,Kind:"native",TxHash:strings.ToLower(tx.Hash),BlockNumber:n,BlockHash:block.Hash,From:strings.ToLower(tx.From),To:a.deposit,AmountRaw:amount,Confirmations:latest-n+1,State:"observed_confirmed"})
 		} }
 		for contract:=range c.Tokens {
 			var logs []struct { Address string `json:"address"`; Topics []string `json:"topics"`; Data string `json:"data"`; TransactionHash string `json:"transactionHash"`; BlockNumber string `json:"blockNumber"`; BlockHash string `json:"blockHash"`; LogIndex string `json:"logIndex"`; Removed bool `json:"removed"` }
 			filter:=map[string]any{"fromBlock":tag,"toBlock":tag,"address":contract,"topics":[]any{transferTopic,nil,"0x000000000000000000000000"+strings.TrimPrefix(a.deposit,"0x")}}
 			if e=c.RPC.call(ctx,"eth_getLogs",[]any{filter},&logs);e!=nil{return e}
-			for _,lg:=range logs {if lg.Removed||len(lg.Topics)<3{continue};bn,_:=hexUint(lg.BlockNumber);found=append(found,observation{ID:fmt.Sprintf("%d:%s:%s",c.ID,strings.ToLower(lg.TransactionHash),strings.ToLower(lg.LogIndex)),Chain:c.Name,ChainID:c.ID,Kind:"erc20",TxHash:strings.ToLower(lg.TransactionHash),LogIndex:strings.ToLower(lg.LogIndex),BlockNumber:bn,BlockHash:lg.BlockHash,From:topicAddress(lg.Topics[1]),To:topicAddress(lg.Topics[2]),AssetContract:contract,AmountRaw:hexAmount(lg.Data),Confirmations:latest-n+1,State:"observed_confirmed"})}
+			for _,lg:=range logs {if lg.Removed||len(lg.Topics)<3{continue};if !strings.EqualFold(lg.Address,contract)||!strings.EqualFold(lg.BlockHash,block.Hash){return fmt.Errorf("%s block %d returned a log with mismatched contract or block hash",c.Name,n)};bn,blockErr:=hexUint(lg.BlockNumber);if blockErr!=nil||bn!=n{return fmt.Errorf("%s block %d returned a log with invalid block number",c.Name,n)};amount,amountErr:=parseHexAmount(lg.Data);if amountErr!=nil{return fmt.Errorf("%s block %d returned a log with invalid amount: %w",c.Name,n,amountErr)};found=append(found,observation{ID:fmt.Sprintf("%d:%s:%s",c.ID,strings.ToLower(lg.TransactionHash),strings.ToLower(lg.LogIndex)),Chain:c.Name,ChainID:c.ID,Kind:"erc20",TxHash:strings.ToLower(lg.TransactionHash),LogIndex:strings.ToLower(lg.LogIndex),BlockNumber:bn,BlockHash:lg.BlockHash,From:topicAddress(lg.Topics[1]),To:topicAddress(lg.Topics[2]),AssetContract:contract,AmountRaw:amount,Confirmations:latest-n+1,State:"observed_confirmed"})}
 		}
 		a.mu.Lock();a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,n)]=block.Hash;for _,ev:=range found{a.st.Events[ev.ID]=ev};a.st.Cursors[c.ID]=n
 		if len(a.st.Hashes)>256 {cut:=uint64(0);if n>128{cut=n-128};for key:=range a.st.Hashes{var chainID int64;var h uint64;if _,e:=fmt.Sscanf(key,"%d:%d",&chainID,&h);e==nil&&chainID==c.ID&&h<cut{delete(a.st.Hashes,key)}}}
