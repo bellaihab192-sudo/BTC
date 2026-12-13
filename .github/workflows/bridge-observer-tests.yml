@@ -24,6 +24,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: bridge-observer/go.mod
-          cache-dependency-path: bridge-observer/go.sum
+      - run: go mod download
       - run: go test ./...
       - run: go vet ./...
