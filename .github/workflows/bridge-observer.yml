@@ -42,6 +42,7 @@ jobs:
       - name: Format, test, vet, and compile observer
         working-directory: bridge-observer
         run: |
+          go mod tidy
           gofmt -w *.go
           go test -race ./...
           go vet ./...
