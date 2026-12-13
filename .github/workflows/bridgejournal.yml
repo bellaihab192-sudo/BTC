@@ -1,0 +1,35 @@
+name: GROSS CHAIN journal tests
+
+on:
+  push:
+    branches:
+      - work/evm-observer-hardening
+      - feature/**
+  pull_request:
+    paths:
+      - "bridgejournal/**"
+      - ".github/workflows/bridgejournal.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridgejournal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: bridgejournal/go.mod
+      - name: Format check
+        run: |
+          test -z "$(gofmt -l .)"
+      - name: Race-enabled tests
+        run: go test -race -count=1 ./...
+      - name: Vet
+        run: go vet ./...
