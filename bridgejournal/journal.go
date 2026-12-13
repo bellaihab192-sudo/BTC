@@ -101,6 +101,8 @@ func allowed(from,to string) bool {
 func (j *Journal) Transition(id,nextState string,finality uint64) (Event,error) {
  j.mu.Lock(); defer j.mu.Unlock(); e,ok:=j.state.Events[id]; if !ok { return Event{},errors.New("unknown event") }
  if !allowed(e.State,nextState) { return Event{},fmt.Errorf("invalid event state transition %s -> %s",e.State,nextState) }
+ if (nextState=="confirming" || nextState=="finalized") && finality==0 { return Event{},errors.New("confirmation finality must be positive") }
+ if (nextState=="confirming" || nextState=="finalized") && finality<e.Finality { return Event{},fmt.Errorf("finality cannot decrease from %d to %d",e.Finality,finality) }
  if nextState=="finalized" && finality<e.RequiredFinality { return Event{},fmt.Errorf("finality %d is below required threshold %d",finality,e.RequiredFinality) }
  if nextState=="finalized" && e.State!="confirming" { return Event{},errors.New("event must pass through confirming before finalization") }
  e.State=nextState; e.Finality=finality; e.ContentHash=contentHash(e)
