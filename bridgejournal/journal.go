@@ -102,7 +102,7 @@ func (j *Journal) Transition(id,nextState string,finality uint64) (Event,error) 
  j.mu.Lock(); defer j.mu.Unlock(); e,ok:=j.state.Events[id]; if !ok { return Event{},errors.New("unknown event") }
  if !allowed(e.State,nextState) { return Event{},fmt.Errorf("invalid event state transition %s -> %s",e.State,nextState) }
  if nextState=="finalized" && finality<e.RequiredFinality { return Event{},fmt.Errorf("finality %d is below required threshold %d",finality,e.RequiredFinality) }
- if nextState=="finalized" && e.State!="confirming" && e.State!="manual_review" { return Event{},errors.New("event must pass through confirming before finalization") }
+ if nextState=="finalized" && e.State!="confirming" { return Event{},errors.New("event must pass through confirming before finalization") }
  e.State=nextState; e.Finality=finality; e.ContentHash=contentHash(e)
  next:=j.state; next.Events=make(map[string]Event,len(j.state.Events)); for k,v:=range j.state.Events { next.Events[k]=v }; next.Events[id]=e
  if err:=j.persist(next); err!=nil { return Event{},err }; j.state=next; return e,nil
