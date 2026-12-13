@@ -1,12 +1,15 @@
 FROM golang:1.22-alpine AS build
 RUN apk add --no-cache unzip findutils
 COPY bitcoin_btc_v29_final_launch_gate.zip /tmp/btc-source.zip
+COPY wallet.html /tmp/wallet.html
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
  && test -f "$ROOT/cmd/node/main.go" \
+ && mkdir -p "$ROOT/web" \
+ && cp /tmp/wallet.html "$ROOT/web/wallet.html" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
