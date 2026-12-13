@@ -58,6 +58,15 @@ handlers = r'''	// Bitcoin Mainnet gateway: only broadcasts transactions already
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "broadcast_to_bitcoin_mainnet", "network": "bitcoin-mainnet", "txid": txid, "blocks": info.Blocks, "note": "This is a Bitcoin Mainnet transaction, separate from the native asset on this chain."})
 	})
 '''
+# Refresh existing handlers as well as newly inserted ones. Older packaged
+# archives may already contain the routes but still use the URL-only client.
+s = s.replace(
+    'endpoint := os.Getenv("QUICKNODE_BITCOIN_RPC_URL")',
+    'endpoint := os.Getenv("BITCOIN_RPC_URL")\n\t\tif endpoint == "" { endpoint = os.Getenv("QUICKNODE_BITCOIN_RPC_URL") }\n\t\trpcToken := os.Getenv("BITCOIN_RPC_TOKEN")\n\t\tif rpcToken == "" { rpcToken = os.Getenv("QUICKNODE_BITCOIN_RPC_TOKEN") }'
+)
+s = s.replace('bitcoinrpc.New(endpoint)', 'bitcoinrpc.NewWithToken(endpoint, rpcToken)')
+s = s.replace('QUICKNODE_BITCOIN_RPC_URL is not configured', 'BITCOIN_RPC_URL is not configured')
+
 if '"/api/v1/bitcoin/mainnet/broadcast"' not in s:
     if anchor not in s:
         raise SystemExit("Bitcoin RPC handler insertion anchor missing")
