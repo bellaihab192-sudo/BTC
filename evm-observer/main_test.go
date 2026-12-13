@@ -64,3 +64,11 @@ func TestParseHexAmountRejectsMalformedValues(t *testing.T) {
  got,err=parseHexAmount("0x0")
  if err!=nil||got!="0" { t.Fatalf("zero got %q, err %v",got,err) }
 }
+
+func TestValidHash(t *testing.T) {
+ good:="0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3"
+ if !validHash(good) { t.Fatal("expected valid 32-byte hash") }
+ for _,bad:=range []string{"","0x1234","zz"+good[2:],"0x"+strings.Repeat("g",64)} {
+  if validHash(bad) { t.Fatalf("accepted invalid hash %q",bad) }
+ }
+}
