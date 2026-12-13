@@ -110,8 +110,7 @@ This contract is an indexing and audit boundary only. It does not itself impleme
 
 - [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.
 - [ ] Select and document a custody/verification model independently for each target chain.
-- [x] Implement an isolated read-only Bitcoin observer service (source committed; Go checks and Docker image build passed in CI).
-- [ ] Deploy and run the observer against an independently operated Bitcoin Mainnet full node with approved RPC credentials and an allowlisted custody script set.\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node with a persistent volume mounted at `/data`.
+- [x] Implement an isolated read-only Bitcoin observer service (source committed; Go checks and Docker image build passed in CI).\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node with a persistent volume mounted at `/data`.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
 - [ ] Integrate observer events into the durable, idempotent GROSS CHAIN accounting journal defined above; the Bitcoin observer journal alone does not implement candidate-chain credits.
 - [ ] Complete testnet-only end-to-end tests with valueless test assets.
