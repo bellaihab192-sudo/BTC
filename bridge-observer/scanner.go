@@ -138,6 +138,20 @@ func refreshObservedFinality(ctx context.Context, cfg config, journal *eventJour
 	}
 }
 
+func nextRPCBackoff(current time.Duration) time.Duration {
+	if current <= 0 {
+		return 30 * time.Second
+	}
+	if current >= 15*time.Minute {
+		return 15 * time.Minute
+	}
+	next := current * 2
+	if next > 15*time.Minute {
+		return 15 * time.Minute
+	}
+	return next
+}
+
 func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 	rawStart := strings.TrimSpace(os.Getenv("BTC_SCAN_START_HEIGHT"))
 	var start int64
@@ -151,6 +165,7 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 	cursorPath := strings.TrimSpace(os.Getenv("OBSERVER_SCAN_CURSOR"))
 	if cursorPath == "" { cursorPath = "/data/scan-cursor.json" }
 	var cursor scanCursor
+	retryDelay := 30 * time.Second
 	for {
 		cursor, err = readScanCursor(cursorPath, start, cfg.rpc)
 		if err == nil { break }
@@ -158,16 +173,19 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 			log.Printf("Bitcoin block scanner disabled: %v", err)
 			return
 		}
-		log.Printf("Bitcoin Mainnet tip initialization deferred; retrying in 30 seconds: %v", err)
+		log.Printf("Bitcoin Mainnet tip initialization deferred; retrying in %s: %v", retryDelay, err)
+		timer := time.NewTimer(retryDelay)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(30*time.Second):
+		case <-timer.C:
 		}
+		retryDelay = nextRPCBackoff(retryDelay)
 	}
+	retryDelay = 30 * time.Second
 	start = cursor.StartHeight
 	log.Printf("Bitcoin Mainnet block scanner monitoring new deposits from height %d", cursor.Height+1)
-	ticker := time.NewTicker(30*time.Second); defer ticker.Stop()
 	for {
 		select { case <-ctx.Done(): return; default: }
 		cycleCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -200,8 +218,19 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 			}
 		}
 		cancel()
-		if err != nil { log.Printf("Bitcoin block scan cycle failed (will retry): %v", err) }
-		select { case <-ctx.Done(): return; case <-ticker.C: }
+		if err != nil {
+			log.Printf("Bitcoin block scan cycle failed (will retry in %s): %v", retryDelay, err)
+			retryDelay = nextRPCBackoff(retryDelay)
+		} else {
+			retryDelay = 30 * time.Second
+		}
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
 	}
 }
 
