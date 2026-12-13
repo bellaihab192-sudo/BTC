@@ -39,6 +39,10 @@ jobs:
           python3 .github/scripts/patch_gross_chain_journal.py "$ROOT"
           python3 .github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT"
           cd "$ROOT"
+          grep -q 'os.Getenv("BITCOIN_RPC_URL")' cmd/node/main.go
+          grep -q 'os.Getenv("BITCOIN_RPC_TOKEN")' cmd/node/main.go
+          grep -q 'bitcoinrpc.NewWithToken(endpoint, rpcToken)' cmd/node/main.go
+          ! grep -q 'bitcoinrpc.New(endpoint)' cmd/node/main.go
           gofmt -w cmd/node/main.go internal/bitcoinrpc/*.go internal/core/types.go internal/core/replay.go internal/store/store.go internal/core/core_test.go internal/market/market_test.go
           go test ./...
           go vet ./...
