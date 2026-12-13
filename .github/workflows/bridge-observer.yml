@@ -52,3 +52,5 @@ jobs:
       - name: Build observer Docker image
         working-directory: bridge-observer
         run: docker build --tag btc-mainnet-observer:ci .
+      - name: Build production Mainnet node from launch archive
+        run: docker build --tag btc-mainnet-node:ci .
