@@ -61,6 +61,10 @@ func main() {
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
 	if len(cfg.scripts)==0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain at least one approved scriptPubKey; observer will not accept arbitrary destinations") }
 
+	journalPath:=strings.TrimSpace(os.Getenv("OBSERVER_JOURNAL_PATH"))
+	if journalPath=="" { journalPath="/data/events.jsonl" }
+	journal,err:=openEventJournal(journalPath); if err!=nil { log.Fatalf("open durable observation journal: %v",err) }; defer journal.close()
+
 	status:=func(ctx context.Context)(map[string]any,error) {
 		var info struct { Chain string `json:"chain"`; Blocks int64 `json:"blocks"`; Headers int64 `json:"headers"`; InitialBlockDownload bool `json:"initialblockdownload"`; BestBlockHash string `json:"bestblockhash"` }
 		if e:=cfg.rpc.call(ctx,"getblockchaininfo",[]any{},&info); e!=nil { return nil,e }
@@ -73,6 +77,7 @@ func main() {
 	mux:=http.NewServeMux()
 	mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){ writeJSON(w,200,map[string]string{"status":"ok","mode":"read_only"}) })
 	protected:=http.NewServeMux()
+	protected.HandleFunc("/bridge/btc/events",func(w http.ResponseWriter,r *http.Request){ if r.Method!=http.MethodGet { http.Error(w,"GET required",405); return }; writeJSON(w,200,map[string]any{"events":journal.snapshot(),"credit_created":false,"withdrawal_enabled":false}) })
 	protected.HandleFunc("/bridge/btc/status",func(w http.ResponseWriter,r *http.Request){ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second); defer cancel(); v,e:=status(ctx); if e!=nil { writeJSON(w,503,map[string]any{"state":"node_unavailable_or_network_mismatch","error":e.Error()}); return }; writeJSON(w,200,v) })
 	protected.HandleFunc("/bridge/btc/observe",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!=http.MethodPost { http.Error(w,"POST required",405); return }
@@ -87,7 +92,12 @@ func main() {
 		if e=cfg.rpc.call(ctx,"getrawtransaction",[]any{strings.ToLower(input.TxID),true},&tx); e!=nil { writeJSON(w,404,map[string]any{"state":"not_found_or_not_indexed"}); return }
 		if tx.TxID!=strings.ToLower(input.TxID) || tx.BlockHash=="" { writeJSON(w,200,map[string]any{"state":"unconfirmed_or_unmined","txid":input.TxID}); return }
 		var header struct { Confirmations int64 `json:"confirmations"`; Height int64 `json:"height"`; Hash string `json:"hash"` }
-		if e=cfg.rpc.call(ctx,"getblockheader",[]any{tx.BlockHash,true},&header); e!=nil || header.Confirmations<1 || header.Hash!=tx.BlockHash { writeJSON(w,200,map[string]any{"state":"reorged_or_not_on_active_chain","txid":input.TxID}); return }
+		if e=cfg.rpc.call(ctx,"getblockheader",[]any{tx.BlockHash,true},&header); e!=nil || header.Confirmations<1 || header.Hash!=tx.BlockHash {
+			if prev,ok:=journal.lookup(strings.ToLower(input.TxID),input.Vout); ok && prev.State=="confirmed_observation" {
+				_ = journal.record(bridgeObservation{TxID:strings.ToLower(input.TxID),Vout:input.Vout,State:"reorged",BlockHash:tx.BlockHash,Confirmations:0,AmountSatoshis:prev.AmountSatoshis,ScriptPubKey:prev.ScriptPubKey,ProofVerified:false})
+			}
+			writeJSON(w,200,map[string]any{"state":"reorged_or_not_on_active_chain","txid":input.TxID}); return
+		}
 		var proof string
 		if e=cfg.rpc.call(ctx,"gettxoutproof",[]any{[]string{input.TxID},tx.BlockHash},&proof); e!=nil { writeJSON(w,503,map[string]any{"state":"proof_unavailable"}); return }
 		var verified []string
@@ -97,6 +107,8 @@ func main() {
 			script:=strings.ToLower(o.ScriptPubKey.Hex); if !cfg.scripts[script] { writeJSON(w,200,map[string]any{"state":"rejected_wrong_output_script","txid":input.TxID,"vout":input.Vout}); return }
 			sats,e:=amountToSats(o.Value); if e!=nil { writeJSON(w,422,map[string]any{"state":"invalid_amount"}); return }
 			state:="confirming"; if header.Confirmations>=cfg.minConfirmations { state="confirmed_observation" }
+			ev:=bridgeObservation{TxID:strings.ToLower(input.TxID),Vout:input.Vout,State:state,BlockHash:tx.BlockHash,BlockHeight:header.Height,Confirmations:header.Confirmations,AmountSatoshis:sats,ScriptPubKey:script,ProofVerified:true}
+			if e=journal.record(ev); e!=nil { writeJSON(w,503,map[string]any{"state":"journal_write_failed","credit_created":false}); return }
 			writeJSON(w,200,map[string]any{"state":state,"network":netState["network"],"genesis_hash":netState["genesis_hash"],"txid":input.TxID,"vout":input.Vout,"block_hash":tx.BlockHash,"block_height":header.Height,"confirmations":header.Confirmations,"amount_satoshis":sats,"script_pub_key":script,"proof_verified":true,"credit_created":false,"withdrawal_enabled":false}); return
 		} }
 		writeJSON(w,404,map[string]any{"state":"vout_not_found"})
