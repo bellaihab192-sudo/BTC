@@ -72,3 +72,12 @@ func TestValidHash(t *testing.T) {
   if validHash(bad) { t.Fatalf("accepted invalid hash %q",bad) }
  }
 }
+
+func TestParseHexAmountRequiresPrefix(t *testing.T) {
+ for _,bad:=range []string{"1","abc","0x","0xzz"} {
+  if _,err:=parseHexAmount(bad);err==nil { t.Fatalf("accepted malformed quantity %q",bad) }
+ }
+}
+func TestTopicAddressRejectsMalformedHex(t *testing.T) {
+ if got:=topicAddress("0x"+strings.Repeat("z",64));got!="" { t.Fatalf("accepted malformed topic: %s",got) }
+}
