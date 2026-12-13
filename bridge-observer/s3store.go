@@ -15,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
+var observerStore *s3StateStore
+
 type s3StateStore struct {
 	client *s3.Client
 	bucket string
