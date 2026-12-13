@@ -18,6 +18,7 @@ jobs:
       - name: Compile read-only observer
         working-directory: bridge-observer
         run: |
-          gofmt -w main.go
+          gofmt -w *.go
           go test ./...
+          go vet ./...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o observer .
