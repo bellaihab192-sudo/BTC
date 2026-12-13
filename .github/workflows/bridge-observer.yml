@@ -1,0 +1,23 @@
+name: Bitcoin observer build
+on:
+  push:
+    paths:
+      - "bridge-observer/**"
+      - ".github/workflows/bridge-observer.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      - name: Compile read-only observer
+        working-directory: bridge-observer
+        run: |
+          gofmt -w main.go
+          go test ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o observer .
