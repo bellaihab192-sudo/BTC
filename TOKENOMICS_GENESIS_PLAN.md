@@ -16,6 +16,15 @@ consensus change or public launch.
 - User-stated reference price: USD 64,000 per BTC; this is not a guaranteed market price.
 - Arithmetic reference valuation of the requested reserve: USD 320,000,000,000. This is not proof of backing, market capitalization, or executable liquidity.
 
+## Operator-supplied Genesis treasury destination
+
+- Requested treasury address: `btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d`
+- Intended Genesis allocation: 5,000,000 BTC (500,000,000,000,000 base units)
+- Address format check: passed (`btc` prefix followed by 64 lowercase hexadecimal characters).
+- Ownership/public-key derivation check: pending; the public key must be checked against this address before constructing the spendable Genesis output.
+- Consensus activation: NOT ACTIVE. This records the requested destination only; it does not create a Genesis transaction, UTXO, reserve balance, or spendable funds.
+- The wallet private key remains only with the operator. Never upload or publish it.
+
 ## Corrected integer-safe subsidy schedule
 
 The current prototype has an empty height-0 genesis block. Its first rewarded
