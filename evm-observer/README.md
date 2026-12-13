@@ -26,4 +26,6 @@ Mount a persistent Railway volume at `/data`.
 
 ## Important limitations
 
+The scanner stores per-chain cursors and recent block hashes. On a detected reorganization it searches the retained 128-block window for a canonical ancestor; if none is found, it stops and requires manual reconciliation instead of silently trusting stale observations.
+
 Events are observations only. The API always reports `credit_created: false` and `withdrawal_enabled: false`. Before any real deposits can be credited, the application needs authenticated deposit-address ownership/account binding, a durable idempotent ledger integration, explicit token metadata/decimals, reconciliation and operational controls. Do not advertise deposits as spendable or enable withdrawals based only on these observations. Withdrawal signing and broadcasting must be implemented separately with isolated key custody and policy controls; this observer needs no private key.
