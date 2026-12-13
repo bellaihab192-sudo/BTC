@@ -58,14 +58,40 @@ func (a *app) scan(ctx context.Context,c chainConfig) error {
 	var latestHex string; if e:=c.RPC.call(ctx,"eth_blockNumber",[]any{},&latestHex);e!=nil{return e}; latest,e:=hexUint(latestHex);if e!=nil{return e}
 	if latest<a.minConf{return nil}; target:=latest-a.minConf+1
 	a.mu.Lock(); cursor:=a.st.Cursors[c.ID]; a.mu.Unlock()
-	// Verify the saved tip before advancing. A mismatch rewinds a safety window;
-	// events in the rewound window are removed and will be re-read from canonical blocks.
+	// Verify the saved tip and locate a canonical ancestor within the retained
+	// 128-block journal window. If no ancestor is found, stop rather than
+	// silently keeping potentially orphaned deposit observations.
 	if cursor>0 {
-		a.mu.RLock(); old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]; a.mu.RUnlock()
-		if old!="" { var block struct{Hash string `json:"hash"`}; tag:="0x"+strconv.FormatUint(cursor,16); if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&block);e!=nil{return fmt.Errorf("%s reorg check: %w",c.Name,e)}; if block.Hash!=""&& !strings.EqualFold(block.Hash,old) {
-			rewind:=uint64(0);if cursor>64{rewind=cursor-64}
-			a.mu.Lock();for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>=rewind{delete(a.st.Events,id)}};for key:=range a.st.Hashes{if strings.HasPrefix(key,fmt.Sprintf("%d:",c.ID)){var height uint64;_,_=fmt.Sscanf(key,fmt.Sprintf("%d:%%d",c.ID),&height);if height>=rewind{delete(a.st.Hashes,key)}}};a.st.Cursors[c.ID]=rewind;if e=a.saveLocked();e!=nil{a.mu.Unlock();return e};cursor=rewind;a.mu.Unlock()
-		} }
+		a.mu.RLock()
+		old:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,cursor)]
+		a.mu.RUnlock()
+		if old!="" {
+			var tip struct{Hash string `json:"hash"`}
+			tag:="0x"+strconv.FormatUint(cursor,16)
+			if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{tag,false},&tip);e!=nil{return fmt.Errorf("%s reorg check: %w",c.Name,e)}
+			if tip.Hash=="" || !strings.EqualFold(tip.Hash,old) {
+				floor:=uint64(0);if cursor>128{floor=cursor-128}
+				ancestor:=uint64(0);found:=false
+				for h:=cursor; ; h-- {
+					a.mu.RLock();saved:=a.st.Hashes[fmt.Sprintf("%d:%d",c.ID,h)];a.mu.RUnlock()
+					if saved!="" {
+						var canonical struct{Hash string `json:"hash"`}
+						blockTag:="0x"+strconv.FormatUint(h,16)
+						if e=c.RPC.call(ctx,"eth_getBlockByNumber",[]any{blockTag,false},&canonical);e!=nil{return fmt.Errorf("%s ancestor lookup at %d: %w",c.Name,h,e)}
+						if canonical.Hash!=""&&strings.EqualFold(canonical.Hash,saved){ancestor=h;found=true;break}
+					}
+					if h==floor{break}
+				}
+				if !found{return fmt.Errorf("%s reorg exceeds retained 128-block window; observer halted for manual reconciliation",c.Name)}
+				a.mu.Lock()
+				for id,ev:=range a.st.Events{if ev.ChainID==c.ID&&ev.BlockNumber>ancestor{delete(a.st.Events,id)}}
+				for key:=range a.st.Hashes{var chainID int64;var h uint64;if _,scanErr:=fmt.Sscanf(key,"%d:%d",&chainID,&h);scanErr==nil&&chainID==c.ID&&h>ancestor{delete(a.st.Hashes,key)}}
+				a.st.Cursors[c.ID]=ancestor
+				if e=a.saveLocked();e!=nil{a.mu.Unlock();return e}
+				cursor=ancestor
+				a.mu.Unlock()
+			}
+		}
 	}
 	for n:=cursor+1;n<=target;n++ {
 		tag:="0x"+strconv.FormatUint(n,16)
