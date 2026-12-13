@@ -1,5 +1,6 @@
 name: Package automatic mining
 on:
+  workflow_dispatch:
   push:
     paths:
       - ".github/scripts/patch_auto_mining.py"
@@ -13,6 +14,9 @@ on:
       - ".github/workflows/package-auto-mining.yml"
 permissions:
   contents: write
+concurrency:
+  group: btc-mainnet-package-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   package:
     runs-on: ubuntu-latest
