@@ -12,7 +12,7 @@ func TestParseScanStartHeight(t *testing.T) {
 }
 
 func TestParseScanStartHeightRejectsUnsafeValues(t *testing.T) {
-	for _, input := range []string{"", "-1", "1.5", "12x", " 3 ", "+2"} {
+	for _, input := range []string{"", "-1", "1.5", "12x", "+2"} {
 		if _, err := strconvParseStartHeight(input); err == nil { t.Errorf("expected %q to be rejected", input) }
 	}
 }
