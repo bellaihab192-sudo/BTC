@@ -93,6 +93,13 @@ $('bitcoinBroadcast').onclick=async()=>{const button=$('bitcoinBroadcast'),statu
 $('bitcoinStatusRefresh').onclick=refreshBitcoinMainnet;
 '''
     if 'async function refreshBitcoinMainnet()' not in html:
-        if js_anchor not in html: raise SystemExit("wallet JavaScript insertion anchor missing")
-        html = html.replace(js_anchor, js + js_anchor, 1)
+        if js_anchor in html:
+            html = html.replace(js_anchor, js + js_anchor, 1)
+        else:
+            # Current wallet UI has no mining interval; attach the controls
+            # before the existing lock-handler assignment instead.
+            js_anchor = "$('lock').onclick="
+            if js_anchor not in html:
+                raise SystemExit("wallet JavaScript insertion anchor missing")
+            html = html.replace(js_anchor, js + js_anchor, 1)
     wallet.write_text(html)
