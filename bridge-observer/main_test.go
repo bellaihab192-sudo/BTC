@@ -32,7 +32,28 @@ func TestAmountToSatsRejectsInvalidPrecisionAndRange(t *testing.T) {
 	}
 }
 
-func TestBearerAuthorization(t *testing.T) {
+
+func TestRPCClientUsesQuickNodeTokenHeader(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("x-token"); got != "quicknode-test-token" {
+			t.Errorf("x-token = %q, want configured token", got)
+		}
+		if _, _, ok := r.BasicAuth(); ok {
+			t.Error("QuickNode token mode must not send Basic Auth")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{"ok":true},"error":null}`))
+	}))
+	defer server.Close()
+
+	client := rpcClient{url: server.URL, token: "quicknode-test-token", client: server.Client()}
+	var result struct { OK bool `json:"ok"` }
+	if err := client.call(context.Background(), "getblockchaininfo", []any{}, &result); err != nil {
+		t.Fatalf("RPC call failed: %v", err)
+	}
+	if !result.OK { t.Fatal("RPC result was not decoded") }
+}
+\nfunc TestBearerAuthorization(t *testing.T) {
 	handler := authorized(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "test-secret")
