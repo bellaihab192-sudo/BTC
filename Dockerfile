@@ -5,6 +5,7 @@ COPY wallet.html /tmp/wallet.html
 COPY swap.html /tmp/swap.html
 COPY index.html /tmp/index.html
 COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
+COPY .github/scripts/patch_auto_mining.py /tmp/patch_auto_mining.py
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
@@ -16,6 +17,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && cp /tmp/swap.html "$ROOT/cmd/node/web/swap.html" \
  && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
  && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
+ && python3 /tmp/patch_auto_mining.py "$ROOT" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
