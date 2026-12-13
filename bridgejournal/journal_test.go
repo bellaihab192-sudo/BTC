@@ -65,3 +65,13 @@ func TestRequiresExplicitFinalityPolicy(t *testing.T) {
  e:=sample();e.RequiredFinality=0
  if _,_,err=j.AppendObservation(e);err==nil { t.Fatal("event without a finality policy was accepted") }
 }
+
+func TestEventIDIsDomainSeparatedByNetworkIdentity(t *testing.T) {
+ e:=sample()
+ first:=eventID(e)
+ e.NetworkID="different-network"
+ if second:=eventID(e); second==first { t.Fatal("event IDs collided across network identities") }
+ e.NetworkID="btc-mainnet-v10"
+ e.NetworkGenesis="different-genesis"
+ if third:=eventID(e); third==first { t.Fatal("event IDs collided across genesis identities") }
+}
