@@ -85,3 +85,13 @@ func TestEventIDTupleEncodingCannotCollideOnSeparators(t *testing.T) {
  b.NetworkGenesis="part|genesis"
  if eventID(a)==eventID(b) { t.Fatal("event ID tuple encoding collided on embedded separators") }
 }
+
+func TestConflictingFinalityPolicyRequiresManualReview(t *testing.T) {
+ j,err:=Open(filepath.Join(t.TempDir(),"journal.json"),"btc-mainnet-v10","genesis-abc")
+ if err!=nil { t.Fatal(err) }
+ original:=sample()
+ if _,created,err:=j.AppendObservation(original);err!=nil||!created { t.Fatalf("append: created=%v err=%v",created,err) }
+ changed:=original
+ changed.RequiredFinality=24
+ if _,created,err:=j.AppendObservation(changed);err==nil||created { t.Fatal("changed finality policy was silently accepted for an existing event") }
+}
