@@ -156,7 +156,9 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 		if err == nil {
 			refreshObservedFinality(cycleCtx, cfg, journal)
 			end := info.Blocks
-			if end > cursor.Height+500 { end = cursor.Height+500 }
+			// Bound each cycle to avoid bursting the hosted RPC provider.
+			const maxBlocksPerCycle int64 = 40
+			if end > cursor.Height+maxBlocksPerCycle { end = cursor.Height+maxBlocksPerCycle }
 			for h := cursor.Height+1; h <= end; h++ {
 				var hash string
 				if err = cfg.rpc.call(cycleCtx, "getblockhash", []any{h}, &hash); err != nil { break }
