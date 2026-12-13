@@ -66,3 +66,5 @@ jobs:
           path: /tmp/btc-source
           if-no-files-found: warn
           retention-days: 2
+
+# Branch-only audit trigger: inspect the exact production source archive.
