@@ -108,7 +108,7 @@ This contract is an indexing and audit boundary only. It does not itself impleme
 
 ## 9. Release gates
 
-- [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.\n- [ ] Add durable idempotent event persistence and restart/reorg replay tests to the EVM observer.\n- [ ] Run EVM observer Go tests, configure Ethereum and BNB chain IDs/genesis hashes and verified token contracts, then deploy read-only observers.
+- [ ] Freeze the candidate-chain bridge-credit transaction semantics and replay protection.\n- [ ] Verify the new durable EVM event journal with CI restart/replay/reorg tests; source now includes an atomic file-backed journal, bounded-range replacement, replay deduplication, and authenticated event retrieval. Configure a persistent volume before deployment.\n- [ ] Run EVM observer Go tests, configure Ethereum and BNB chain IDs/genesis hashes and verified token contracts, then deploy read-only observers.
 - [ ] Select and document a custody/verification model independently for each target chain.
 - [x] Implement an isolated read-only Bitcoin observer service (source committed; Go checks and Docker image build passed in CI).\n- [ ] Configure and deploy it against an independently operated Bitcoin Mainnet full node with a persistent volume mounted at `/data`.
 - [ ] Verify transaction inclusion and confirmation depth; simulate reorgs.
