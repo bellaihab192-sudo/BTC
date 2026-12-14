@@ -8,7 +8,7 @@ This is an isolated service. It does not mint, credit, sign, broadcast, or withd
 - `BITCOIN_RPC_TOKEN`: QuickNode token sent in the `x-token` header; alternatively, use both `BTC_CORE_RPC_USER` and `BTC_CORE_RPC_PASSWORD` for Basic Auth.
 - `OBSERVER_API_TOKEN`: high-entropy API bearer token.
 - `BTC_BRIDGE_SCRIPTS`: comma-separated exact scriptPubKey hex values controlled by the approved custody setup. Arbitrary destinations are rejected.
-- `BTC_MIN_CONFIRMATIONS`: positive integer observation threshold. This is an operator policy, not universal finality.
+- `BTC_MIN_CONFIRMATIONS`: positive integer observation threshold; defaults to 6 Bitcoin Mainnet confirmations. Operators may raise it. This is an observation policy, not universal finality.
 - `OBSERVER_JOURNAL_PATH`: optional append-only journal path; defaults to `/data/events.jsonl`.
 - `BTC_SCAN_START_HEIGHT`: required non-negative Bitcoin Mainnet block height from which automatic monitoring begins. Choose this only after verifying the custody script deployment height; it is not safe to guess.
 - `OBSERVER_SCAN_CURSOR`: optional scan cursor path; defaults to `/data/scan-cursor.json`.
