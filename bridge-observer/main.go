@@ -56,7 +56,8 @@ func writeJSON(w http.ResponseWriter,status int,v any) { w.Header().Set("Content
 
 func main() {
 	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
-	cfg.minConfirmations=1
+	// Require six Bitcoin Mainnet confirmations by default; operators may raise this threshold.
+	cfg.minConfirmations=6
 	if raw:=os.Getenv("BTC_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseInt(raw,10,64); if e!=nil || n<1 { log.Fatal("BTC_MIN_CONFIRMATIONS must be a positive integer") }; cfg.minConfirmations=n }
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
 	if len(cfg.scripts)==0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain at least one approved scriptPubKey; observer will not accept arbitrary destinations") }
