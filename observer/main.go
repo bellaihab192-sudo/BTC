@@ -100,6 +100,62 @@ func (s *server) observe(w http.ResponseWriter,r *http.Request) {
 	state:="confirming"; if tx.Confirmations>=s.minConf { state="confirmed_observation" }
 	jsonOut(w,200,map[string]any{"state":state,"network":"main","txid":in.TxID,"vout":in.Vout,"amount_satoshis":amount,"script_pub_key":in.ScriptPubKey,"block_hash":tx.BlockHash,"confirmations":tx.Confirmations,"required_confirmations":s.minConf,"credit_eligible":false,"warning":"observation only; no candidate-chain credit, signing, or broadcast"})
 }
+type reserveScanRequest struct { Address string `json:"address"` }
+type scanUTXO struct {
+	TxID string `json:"txid"`
+	Vout uint32 `json:"vout"`
+	ScriptPubKey string `json:"scriptPubKey"`
+	Amount json.Number `json:"amount"`
+	Height int64 `json:"height"`
+}
+type scanResult struct { Success bool `json:"success"`; Height int64 `json:"height"`; BestBlock string `json:"bestblock"`; Unspents []scanUTXO `json:"unspents"` }
+type txOutResult struct { BestBlock string `json:"bestblock"`; Confirmations int64 `json:"confirmations"`; Value json.Number `json:"value"`; ScriptPubKey struct { Hex string `json:"hex"` } `json:"scriptPubKey"` }
+
+func (s *server) reserveScan(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost { http.Error(w,"POST required",405); return }
+	r.Body=http.MaxBytesReader(w,r.Body,4096); defer r.Body.Close()
+	var in reserveScanRequest
+	dec:=json.NewDecoder(r.Body); dec.DisallowUnknownFields()
+	if err:=dec.Decode(&in); err!=nil { http.Error(w,"invalid JSON",400); return }
+	a:=strings.TrimSpace(in.Address)
+	if len(a)<26 || len(a)>90 || strings.ContainsAny(a," \t\r\n()") { http.Error(w,"invalid Bitcoin address",400); return }
+	ctx,cancel:=context.WithTimeout(r.Context(),120*time.Second); defer cancel()
+	info,err:=s.identity(ctx); if err!=nil { jsonOut(w,503,map[string]any{"ok":false,"error":err.Error()}); return }
+	var scan scanResult
+	if err=s.rpc.call(ctx,"scantxoutset",[]any{"start",[]string{"addr("+a+")"}},&scan); err!=nil {
+		jsonOut(w,502,map[string]any{"ok":false,"error":"UTXO scan unavailable: "+err.Error(),"network":"main"}); return
+	}
+	if !scan.Success { jsonOut(w,503,map[string]any{"ok":false,"error":"Bitcoin Core did not complete the UTXO scan"}); return }
+	type event struct {
+		TxID string `json:"txid"`; Vout uint32 `json:"vout"`; State string `json:"state"`
+		BlockHash string `json:"block_hash"`; BlockHeight int64 `json:"block_height"`
+		Confirmations int64 `json:"confirmations"`; AmountSatoshis int64 `json:"amount_satoshis"`
+		ScriptPubKey string `json:"script_pub_key"`; ProofVerified bool `json:"proof_verified"`
+		ObservedAt string `json:"observed_at"`
+	}
+	events:=make([]event,0,len(scan.Unspents))
+	for _,u:=range scan.Unspents {
+		if len(u.TxID)!=64 || !validHex(u.TxID) || !validHex(u.ScriptPubKey) || u.Height<0 { continue }
+		var out *txOutResult
+		if err=s.rpc.call(ctx,"gettxout",[]any{u.TxID,u.Vout,true},&out); err!=nil || out==nil { continue }
+		if !strings.EqualFold(out.ScriptPubKey.Hex,u.ScriptPubKey) { continue }
+		amount,e:=satoshis(out.Value); if e!=nil || amount<=0 { continue }
+		var blockHash string
+		if err=s.rpc.call(ctx,"getblockhash",[]any{u.Height},&blockHash); err!=nil { continue }
+		var tx txInfo
+		if err=s.rpc.call(ctx,"getrawtransaction",[]any{u.TxID,true,blockHash},&tx); err!=nil || tx.Confirmations<=0 || !strings.EqualFold(tx.BlockHash,blockHash) { continue }
+		var proof string
+		if err=s.rpc.call(ctx,"gettxoutproof",[]any{[]string{u.TxID},blockHash},&proof); err!=nil { continue }
+		var verified []string
+		if err=s.rpc.call(ctx,"verifytxoutproof",[]any{proof},&verified); err!=nil { continue }
+		proofOK:=false
+		for _,id:=range verified { if strings.EqualFold(id,u.TxID) { proofOK=true; break } }
+		if !proofOK { continue }
+		state:="confirming"; if tx.Confirmations>=s.minConf { state="confirmed_observation" }
+		events=append(events,event{TxID:strings.ToLower(u.TxID),Vout:u.Vout,State:state,BlockHash:blockHash,BlockHeight:u.Height,Confirmations:tx.Confirmations,AmountSatoshis:amount,ScriptPubKey:strings.ToLower(u.ScriptPubKey),ProofVerified:true,ObservedAt:time.Now().UTC().Format(time.RFC3339Nano)})
+	}
+	jsonOut(w,200,map[string]any{"ok":true,"network":"main","height":info.Blocks,"best_block_hash":info.BestBlockHash,"scan_height":scan.Height,"utxo_count":len(events),"events":events,"complete":len(events)==len(scan.Unspents)})
+}
 func main() {
 	raw:=os.Getenv("BITCOIN_RPC_URL"); user:=os.Getenv("BITCOIN_RPC_USER"); pass:=os.Getenv("BITCOIN_RPC_PASSWORD"); token:=os.Getenv("OBSERVER_API_TOKEN"); rpcToken:=os.Getenv("BITCOIN_RPC_TOKEN")
 	minConf:=int64(6); if v:=os.Getenv("OBSERVER_CONFIRMATIONS"); v!="" { n,e:=strconv.ParseInt(v,10,64); if e!=nil || n<1 || n>10000 { log.Fatal("OBSERVER_CONFIRMATIONS must be 1..10000") }; minConf=n }
@@ -112,7 +168,7 @@ func main() {
 		if _,err=s.identity(ctx); err!=nil { log.Printf("observer is running in safe unconfigured mode; Mainnet verification pending: %v",err) }
 		cancel()
 	} else { log.Printf("observer is running in safe unconfigured mode; configure HTTPS Bitcoin Mainnet RPC URL, BITCOIN_RPC_TOKEN (if required), and OBSERVER_API_TOKEN") }
-	mux:=http.NewServeMux(); mux.HandleFunc("/health",s.health); mux.HandleFunc("/status",s.auth(s.status)); mux.HandleFunc("/observe",s.auth(s.observe))
+	mux:=http.NewServeMux(); mux.HandleFunc("/health",s.health); mux.HandleFunc("/status",s.auth(s.status)); mux.HandleFunc("/observe",s.auth(s.observe)); mux.HandleFunc("/reserve/scan",s.auth(s.reserveScan))
 	addr:=os.Getenv("PORT"); if addr=="" { addr="8090" }; if !strings.Contains(addr,":") { addr=":"+addr }
 	log.Printf("read-only Bitcoin Mainnet observer listening on %s",addr)
 	log.Fatal(http.ListenAndServe(addr,mux))
