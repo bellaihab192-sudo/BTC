@@ -274,7 +274,7 @@ func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
 		cancel()
 		if err != nil {
 			log.Printf("Bitcoin block scan cycle failed (will retry in %s): %v", retryDelay, err)
-			retryDelay = nextRPCBackoff(retryDelay)
+			retryDelay = nextRPCBackoffForError(retryDelay, err)
 		} else {
 			retryDelay = 30 * time.Second
 		}
