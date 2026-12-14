@@ -31,7 +31,8 @@ func (r rpcClient) call(ctx context.Context, method string, params any, out any)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body)); if err != nil { return err }
 	if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
 	resp, err := r.client.Do(req); if err != nil { return err }; defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20)); if err != nil { return err }
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1)); if err != nil { return fmt.Errorf("read Bitcoin RPC %s response: %w", method, err) }
+	if len(raw) > 32<<20 { return fmt.Errorf("Bitcoin RPC %s response exceeded 32 MiB safety limit", method) }
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusTooManyRequests {
 			retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
@@ -39,9 +40,9 @@ func (r rpcClient) call(ctx context.Context, method string, params any, out any)
 		}
 		return fmt.Errorf("Bitcoin RPC HTTP status %d", resp.StatusCode)
 	}
-	var envelope rpcResponse; if err=json.Unmarshal(raw,&envelope); err != nil { return err }
+	var envelope rpcResponse; if err=json.Unmarshal(raw,&envelope); err != nil { return fmt.Errorf("Bitcoin RPC %s returned invalid or truncated JSON (%d bytes): %w", method, len(raw), err) }
 	if envelope.Error != nil { return fmt.Errorf("Bitcoin RPC %s (%d)", envelope.Error.Message, envelope.Error.Code) }
-	if out == nil { return nil }; return json.Unmarshal(envelope.Result,out)
+	if out == nil { return nil }; if err=json.Unmarshal(envelope.Result,out); err != nil { return fmt.Errorf("decode Bitcoin RPC %s result (%d bytes): %w", method, len(envelope.Result), err) }; return nil
 }
 
 func envRequired(k string) string { v:=strings.TrimSpace(os.Getenv(k)); if v=="" { log.Fatalf("required environment variable %s is missing",k) }; return v }
