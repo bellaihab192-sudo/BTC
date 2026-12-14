@@ -6,11 +6,54 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
+
+
+type depositScriptsResponse struct {
+ Network string `json:"network"`
+ Scripts []string `json:"scripts"`
+}
+func refreshCustomerDepositScripts(ctx context.Context, cfg config) error {
+ endpoint := strings.TrimSpace(os.Getenv("BTC_DEPOSIT_SCRIPTS_URL"))
+ if endpoint == "" { return errors.New("BTC_DEPOSIT_SCRIPTS_URL is not configured") }
+ req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+ if err != nil { return err }
+ req.Header.Set("Authorization", "Bearer "+cfg.apiToken)
+ req.Header.Set("Accept", "application/json")
+ resp, err := (&http.Client{Timeout:12*time.Second}).Do(req)
+ if err != nil { return err }
+ defer resp.Body.Close()
+ if resp.StatusCode != http.StatusOK { return fmt.Errorf("deposit script registry returned HTTP %d", resp.StatusCode) }
+ var payload depositScriptsResponse
+ if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil { return fmt.Errorf("decode deposit script registry: %w", err) }
+ if payload.Network != "bitcoin-mainnet" || len(payload.Scripts)>10000 { return errors.New("deposit script registry network or size is invalid") }
+ next := make(map[string]bool,len(payload.Scripts))
+ for _, raw := range payload.Scripts {
+  script := strings.ToLower(strings.TrimSpace(raw))
+  if script=="" || len(script)%2!=0 { return errors.New("deposit script registry contains invalid script hex") }
+  if _,err:=hex.DecodeString(script); err!=nil { return errors.New("deposit script registry contains invalid script hex") }
+  next[script]=true
+ }
+ cfg.scriptsMu.Lock(); cfg.dynamicScripts=next; cfg.scriptsMu.Unlock()
+ log.Printf("Bitcoin Mainnet customer deposit script registry refreshed: %d active scripts",len(next))
+ return nil
+}
+func startCustomerDepositScriptRefresh(ctx context.Context,cfg config) {
+ refresh:=func() {
+  callCtx,cancel:=context.WithTimeout(ctx,15*time.Second); defer cancel()
+  if err:=refreshCustomerDepositScripts(callCtx,cfg); err!=nil { log.Printf("customer deposit script refresh deferred: %v",err) }
+ }
+ refresh()
+ go func() {
+  ticker:=time.NewTicker(60*time.Second); defer ticker.Stop()
+  for { select { case <-ctx.Done(): return; case <-ticker.C: refresh() } }
+ }()
+}
 
 type scanCursor struct {
 	Height int64 `json:"height"`
@@ -105,7 +148,7 @@ func scanOneBlock(ctx context.Context, cfg config, journal *eventJournal, height
 		proofChecked := false
 		for _, output := range tx.Vout {
 			script := strings.ToLower(output.ScriptPubKey.Hex)
-			if !cfg.scripts[script] { continue }
+			if !scriptEnabled(cfg, script) { continue }
 			if !proofChecked {
 				if err := verifyBitcoinTxProof(ctx, cfg.rpc, txid, hash); err != nil { return fmt.Errorf("verify transaction %s: %w", txid, err) }
 				proofChecked = true
@@ -162,6 +205,7 @@ func nextRPCBackoffForError(current time.Duration, err error) time.Duration {
 }
 
 func runBlockScanner(ctx context.Context, cfg config, journal *eventJournal) {
+	startCustomerDepositScriptRefresh(ctx,cfg)
 	rawStart := strings.TrimSpace(os.Getenv("BTC_SCAN_START_HEIGHT"))
 	var start int64
 	var err error
