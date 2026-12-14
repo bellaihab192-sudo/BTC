@@ -31,7 +31,7 @@ func (r rpcClient) call(ctx context.Context, method string, params any, out any)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body)); if err != nil { return err }
 	if r.token != "" { req.Header.Set("x-token", r.token) } else { req.SetBasicAuth(r.user, r.pass) }; req.Header.Set("Content-Type","application/json")
 	resp, err := r.client.Do(req); if err != nil { return err }; defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20)); if err != nil { return err }
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20)); if err != nil { return err }
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusTooManyRequests {
 			retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
