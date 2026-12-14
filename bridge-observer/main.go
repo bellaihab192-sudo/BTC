@@ -24,7 +24,18 @@ const bitcoinMainnetGenesis = "000000000019d6689c085ae165831e934ff763ae46a2a6c17
 type rpcClient struct { url, user, pass, token string; client *http.Client }
 type rpcRequest struct { JSONRPC string `json:"jsonrpc"`; ID string `json:"id"`; Method string `json:"method"`; Params any `json:"params"` }
 type rpcResponse struct { Result json.RawMessage `json:"result"`; Error *struct { Code int `json:"code"`; Message string `json:"message"` } `json:"error"` }
-type config struct { rpc rpcClient; apiToken string; minConfirmations int64; scripts map[string]bool }
+type config struct { rpc rpcClient; apiToken string; minConfirmations int64; scripts map[string]bool; dynamicScripts map[string]bool; scriptsMu *sync.RWMutex }
+func scriptEnabled(cfg config, script string) bool {
+ if cfg.scripts[script] { return true }
+ if cfg.scriptsMu == nil { return false }
+ cfg.scriptsMu.RLock(); defer cfg.scriptsMu.RUnlock()
+ return cfg.dynamicScripts[script]
+}
+func scriptCount(cfg config) int {
+ if cfg.scriptsMu == nil { return len(cfg.scripts) }
+ cfg.scriptsMu.RLock(); defer cfg.scriptsMu.RUnlock()
+ return len(cfg.scripts)+len(cfg.dynamicScripts)
+}
 
 func (r rpcClient) call(ctx context.Context, method string, params any, out any) error {
 	body, _ := json.Marshal(rpcRequest{JSONRPC:"1.0", ID:"btc-observer", Method:method, Params:params})
@@ -63,11 +74,11 @@ func authorized(next http.Handler, token string) http.Handler {
 func writeJSON(w http.ResponseWriter,status int,v any) { w.Header().Set("Content-Type","application/json"); w.WriteHeader(status); _=json.NewEncoder(w).Encode(v) }
 
 func main() {
-	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{}}
+	rpcURL:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_URL")); if rpcURL=="" { rpcURL=strings.TrimSpace(os.Getenv("BITCOIN_RPC_URL")) }; if rpcURL=="" { log.Fatal("BTC_CORE_RPC_URL or BITCOIN_RPC_URL is required") }; rpcToken:=strings.TrimSpace(os.Getenv("BITCOIN_RPC_TOKEN")); rpcUser:=strings.TrimSpace(os.Getenv("BTC_CORE_RPC_USER")); rpcPass:=os.Getenv("BTC_CORE_RPC_PASSWORD"); if rpcToken=="" && (rpcUser=="" || rpcPass=="") { log.Fatal("configure BITCOIN_RPC_TOKEN (QuickNode x-token) or both BTC_CORE_RPC_USER and BTC_CORE_RPC_PASSWORD") }; cfg:=config{rpc:rpcClient{url:rpcURL,user:rpcUser,pass:rpcPass,token:rpcToken,client:&http.Client{Timeout:12*time.Second}},apiToken:envRequired("OBSERVER_API_TOKEN"),scripts:map[string]bool{},dynamicScripts:map[string]bool{},scriptsMu:&sync.RWMutex{}}
 	cfg.minConfirmations=1
 	if raw:=os.Getenv("BTC_MIN_CONFIRMATIONS"); raw!="" { n,e:=strconv.ParseInt(raw,10,64); if e!=nil || n<1 { log.Fatal("BTC_MIN_CONFIRMATIONS must be a positive integer") }; cfg.minConfirmations=n }
 	for _,s:=range strings.Split(os.Getenv("BTC_BRIDGE_SCRIPTS"),",") { s=strings.ToLower(strings.TrimSpace(s)); if s!="" { if _,e:=hex.DecodeString(s); e!=nil || len(s)%2!=0 { log.Fatal("BTC_BRIDGE_SCRIPTS must contain comma-separated scriptPubKey hex values") }; cfg.scripts[s]=true } }
-	if len(cfg.scripts)==0 { log.Printf("WARNING: no BTC_BRIDGE_SCRIPTS configured; observer remains read-only and all deposit observations are disabled") }
+	if scriptCount(cfg)==0 { log.Printf("WARNING: no BTC_BRIDGE_SCRIPTS configured; observer remains read-only and all deposit observations are disabled") }
 
 	remoteStore, storeErr := newS3ObjectStoreFromEnv()
 	if storeErr != nil { log.Fatalf("configure durable S3 observation store: %v", storeErr) }
@@ -129,7 +140,7 @@ func main() {
 		checked:=0
 		for _,ev:=range events {
 			if checked>=maxRecords { break }
-			if ev.State!="confirmed_observation" || !ev.ProofVerified || ev.Confirmations<cfg.minConfirmations || !cfg.scripts[ev.ScriptPubKey] { continue }
+			if ev.State!="confirmed_observation" || !ev.ProofVerified || ev.Confirmations<cfg.minConfirmations || !scriptEnabled(cfg, ev.ScriptPubKey) { continue }
 			checked++
 			var raw json.RawMessage
 			if e=cfg.rpc.call(ctx,"gettxout",[]any{ev.TxID,ev.Vout,true},&raw); e!=nil {
@@ -202,7 +213,7 @@ func main() {
 		if e=cfg.rpc.call(ctx,"verifytxoutproof",[]any{proof},&verified); e!=nil { writeJSON(w,503,map[string]any{"state":"proof_verification_failed"}); return }
 		found:=false; for _,id:=range verified { if strings.EqualFold(id,input.TxID) { found=true } }; if !found { writeJSON(w,503,map[string]any{"state":"proof_does_not_commit_to_transaction"}); return }
 		for _,o:=range tx.Vout { if o.N==input.Vout {
-			script:=strings.ToLower(o.ScriptPubKey.Hex); if !cfg.scripts[script] { writeJSON(w,200,map[string]any{"state":"rejected_wrong_output_script","txid":input.TxID,"vout":input.Vout}); return }
+			script:=strings.ToLower(o.ScriptPubKey.Hex); if !scriptEnabled(cfg, script) { writeJSON(w,200,map[string]any{"state":"rejected_wrong_output_script","txid":input.TxID,"vout":input.Vout}); return }
 			sats,e:=amountToSats(o.Value); if e!=nil { writeJSON(w,422,map[string]any{"state":"invalid_amount"}); return }
 			state:="confirming"; if header.Confirmations>=cfg.minConfirmations { state="confirmed_observation" }
 			ev:=bridgeObservation{TxID:strings.ToLower(input.TxID),Vout:input.Vout,State:state,BlockHash:tx.BlockHash,BlockHeight:header.Height,Confirmations:header.Confirmations,AmountSatoshis:sats,ScriptPubKey:script,ProofVerified:true}
