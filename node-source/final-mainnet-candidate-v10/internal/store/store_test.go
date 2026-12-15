@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -117,5 +118,73 @@ func TestLoadMissingMempoolIsEmpty(t *testing.T) {
 	got, err := LoadMempool(filepath.Join(t.TempDir(), "missing.json"))
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, err %v", got, err)
+	}
+}
+
+
+func TestWriteAtomicFileConcurrentSavesLeaveCompletePayload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "chain.json")
+	payloads := [][]byte{
+		[]byte("canonical-state-A"),
+		[]byte("canonical-state-B"),
+		[]byte("canonical-state-C"),
+		[]byte("canonical-state-D"),
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(payloads))
+	for _, payload := range payloads {
+		payload := payload
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- writeAtomicFile(path, payload, 0600)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := false
+	for _, payload := range payloads {
+		if string(got) == string(payload) {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		t.Fatalf("final file contains a partial or unknown payload: %q", got)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "chain.json" {
+		t.Fatalf("temporary files were left behind: %+v", entries)
+	}
+}
+
+func TestWriteAtomicFileReplacesExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomicFile(path, []byte("new-complete-state"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new-complete-state" {
+		t.Fatalf("unexpected replacement payload: %q", got)
 	}
 }

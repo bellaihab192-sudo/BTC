@@ -9,20 +9,56 @@ import (
 	"bitcoin-core-v3/internal/core"
 )
 
-func Save(path string, c *core.Chain) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+// writeAtomicFile makes the rename the visibility boundary and syncs both the
+// file and its parent directory. A successful return therefore means the new
+// name is durably recorded by filesystems that honor fsync semantics.
+func writeAtomicFile(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	// Use a unique same-directory temporary file: a fixed ".tmp" name lets
+	// concurrent saves truncate or rename one another's in-progress payload.
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err = f.Chmod(mode); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+func Save(path string, c *core.Chain) error {
 	b, e := json.MarshalIndent(c, "", "  ")
 	if e != nil {
 		return e
 	}
-	tmp := path + ".tmp"
-	if e = os.WriteFile(tmp, b, 0600); e != nil {
-		return e
-	}
-	return os.Rename(tmp, path)
+	return writeAtomicFile(path, b, 0600)
 }
+
 func Load(path string, difficulty int) (*core.Chain, error) {
 	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
@@ -52,7 +88,7 @@ func Load(path string, difficulty int) (*core.Chain, error) {
 		} else if !os.IsNotExist(statErr) {
 			return nil, statErr
 		}
-		if writeErr := os.WriteFile(backupPath, b, 0600); writeErr != nil {
+		if writeErr := writeAtomicFile(backupPath, b, 0600); writeErr != nil {
 			return nil, writeErr
 		}
 		log.Printf("backed up height-zero pre-v10 candidate state to %s before canonical Genesis migration", backupPath)
@@ -65,28 +101,17 @@ func Load(path string, difficulty int) (*core.Chain, error) {
 	return rebuilt, nil
 }
 
-// SaveMempool atomically persists the node's pending transactions. It stores
-// transactions only; callers must revalidate them against the current chain on load.
+// SaveMempool atomically persists pending transactions. Callers must
+// revalidate them against the current chain on load.
 func SaveMempool(path string, txs []core.Transaction) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(txs, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err = os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeAtomicFile(path, b, 0600)
 }
 
-// LoadMempool reads the persisted transaction candidates. Consensus validation
+// LoadMempool reads persisted transaction candidates. Consensus validation
 // and conflict checks are deliberately left to the node before admission.
 func LoadMempool(path string) ([]core.Transaction, error) {
 	b, err := os.ReadFile(path)
