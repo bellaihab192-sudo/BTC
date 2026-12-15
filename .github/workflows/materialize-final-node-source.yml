@@ -11,6 +11,7 @@ on:
       - 'tools/node-store-tests/store_load_evm_guard_test.go'
       - 'tools/evm-execution-prototype/**'
       - 'node-source/reviewed-mainnet-candidate-v10/**'
+      - 'p2p-v31/**'
   push:
     branches:
       - fix/v31-source-build-guard
