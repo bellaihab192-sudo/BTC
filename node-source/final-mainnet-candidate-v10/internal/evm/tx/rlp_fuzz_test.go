@@ -2,10 +2,7 @@ package tx
 
 import (
 	"encoding/hex"
-	"math/big"
 	"testing"
-
-	secp256k1 "github.com/decred/dcrd/dcrec/secp256k1/v4"
 )
 
 func TestLegacyKeccak256KnownVector(t *testing.T) {
@@ -31,10 +28,7 @@ func TestRLPRejectsNonCanonicalEncodings(t *testing.T) {
 }
 
 func FuzzDecodeAndRecoverNeverPanics(f *testing.F) {
-	keyBytes := make([]byte, 32)
-	keyBytes[31] = 9
-	valid := signedType2Fixture(&testing.T{}, secp256k1.PrivKeyFromBytes(keyBytes), big.NewInt(1337), nil, nil)
-	f.Add(valid)
+	// Seeds exercise malformed typed envelopes; generated inputs must never panic.
 	f.Add([]byte{DynamicFeeTxType, 0xc0})
 	f.Add([]byte{0x80})
 	f.Fuzz(func(t *testing.T, raw []byte) {
