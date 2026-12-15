@@ -1,0 +1,6 @@
+snapshot_kind=complete-docker-source-overlay
+base_snapshot=reviewed-mainnet-candidate-v10
+base_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
+recipe_commit=7540dec2a05acf53fb954b1dc6ef610cf5386442
+overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,process-restart-reorg-integration-test
+status=mainnet_genesis_v10_candidate_not_launched

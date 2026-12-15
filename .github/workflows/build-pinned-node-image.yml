@@ -1,0 +1,46 @@
+name: Build pinned node image (review only)
+
+on:
+  push:
+    branches:
+      - fix/v31-source-build-guard
+    paths:
+      - Dockerfile
+      - SOURCE_BASELINE.lock
+      - node-source/final-mainnet-candidate-v10/**
+      - .github/workflows/build-pinned-node-image.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - SOURCE_BASELINE.lock
+      - node-source/final-mainnet-candidate-v10/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source pin
+        run: |
+          set -euo pipefail
+          expected="$(sed -n 's/^source_tree_sha256=//p' SOURCE_BASELINE.lock)"
+          actual="$(python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          root = Path("node-source/final-mainnet-candidate-v10")
+          rows = []
+          for path in sorted(p for p in root.rglob("*") if p.is_file()):
+              rel = path.relative_to(root).as_posix()
+              rows.append(rel.encode() + b"\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"\n")
+          print(hashlib.sha256(b"".join(rows)).hexdigest())
+          PY
+          )"
+          test "$actual" = "$expected"
+          echo "Source tree verified: $actual"
+      - name: Build production-shaped image without deploying
+        run: docker build --pull --tag btc-node-reviewed-source:ci .

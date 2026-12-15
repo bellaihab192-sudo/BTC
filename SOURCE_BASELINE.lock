@@ -1,0 +1,9 @@
+# Complete node build source; candidate only, not public-mainnet approval.
+source_ref=final-mainnet-candidate-v10
+source_recipe_commit=7540dec2a05acf53fb954b1dc6ef610cf5386442
+source_validation_commit=04b2c47d30d09471c55b0e0f01b62af8a707edac
+source_tree_sha256=e3cbf0c60278edf6d6ee5741df031036ebc90fb5ca16803cf13f1cd7f544b1ee
+source_artifact_run=49457720079
+source_artifact_id=16840746597
+source_provenance=archive-derived-with-official-site-amm-bitcoin-rpc-gross-chain-p2p-v31-and-process-restart-reorg-test
+network_status=mainnet_genesis_v10_candidate_not_launched

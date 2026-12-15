@@ -4,7 +4,7 @@ on:
     paths:
       - "bridge-observer/**"
       - "bridgejournal/**"
-      - "bridge-observer-sync/**"
+      - "node-source/final-mainnet-candidate-v10/**"
       - ".github/scripts/patch_gross_chain_observer.py"
       - "Dockerfile"
       - ".github/workflows/bridge-observer.yml"
@@ -22,14 +22,12 @@ jobs:
       - name: Export production Go source for integration review
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-production-source
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-production-source
-          ROOT="$(dirname "$(find /tmp/btc-production-source -name go.mod -print -quit)")"
-          test -n "$ROOT"
+          ROOT="node-source/final-mainnet-candidate-v10"
+          test -f "$ROOT/go.mod"
           test -f "$ROOT/cmd/node/main.go"
           echo "Production root: $ROOT"
           echo "Go modules:"
-          find /tmp/btc-production-source -name go.mod -print
+          find node-source/final-mainnet-candidate-v10 -name go.mod -print
           echo "Production Go packages:"
           find "$ROOT" -type f -name '*.go' | sed "s#^$ROOT/##" | sort | head -250
           find "$ROOT" -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -print0 | tar --null -T - -czf /tmp/btc-production-go-source.tar.gz
@@ -55,5 +53,5 @@ jobs:
       - name: Build observer Docker image
         working-directory: bridge-observer
         run: docker build --tag btc-mainnet-observer:ci .
-      - name: Build production Mainnet node from launch archive
+      - name: Build node from the pinned reviewed source snapshot
         run: docker build --tag btc-mainnet-node:ci .

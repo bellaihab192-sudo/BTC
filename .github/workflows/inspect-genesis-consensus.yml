@@ -14,10 +14,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-src
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-src
-          ROOT="$(dirname "$(find /tmp/btc-src -name go.mod -print -quit)")"
-          test -n "$ROOT"
+          ROOT="node-source/final-mainnet-candidate-v10"
+          test -f "$ROOT/go.mod"
           echo "=== Genesis / AddBlock / Mine ==="
           sed -n '960,1185p' "$ROOT/internal/core/types.go"
           echo "=== persistence / replay references ==="
