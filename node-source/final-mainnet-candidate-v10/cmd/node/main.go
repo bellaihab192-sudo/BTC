@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -890,28 +889,11 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{"status": "synced"})
 	})
 	rpcToken := os.Getenv("RPC_AUTH_TOKEN")
-	if rpcToken == "" && !strings.HasPrefix(*rpc, "127.0.0.1:") && !strings.HasPrefix(*rpc, "localhost:") {
+	loopbackRPC := strings.HasPrefix(*rpc, "127.0.0.1:") || strings.HasPrefix(*rpc, "localhost:")
+	if rpcToken == "" && !loopbackRPC {
 		log.Fatal("RPC_AUTH_TOKEN required for non-loopback RPC")
 	}
-	var rpcHandler http.Handler = mux
-	if rpcToken != "" {
-		rpcHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if (r.URL.Path == "/health" && r.Method == http.MethodGet) || (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
-				mux.ServeHTTP(w, r)
-				return
-			}
-			if (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
-				(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
-				mux.ServeHTTP(w, r)
-				return
-			}
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("x-token")), []byte(rpcToken)) != 1 {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			mux.ServeHTTP(w, r)
-		})
-	}
+	rpcHandler := authenticatedRPCHandler(mux, rpcToken)
 	log.Printf("P2P %s; RPC %s; authenticated=%t", *listen, *rpc, rpcToken != "")
 	log.Fatal(http.ListenAndServe(*rpc, rpcHandler))
 }
