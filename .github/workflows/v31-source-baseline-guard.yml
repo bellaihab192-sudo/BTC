@@ -20,9 +20,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -RIn --exclude-dir=.git --exclude='*.md' \
-            -E 'bitcoin_btc_v29_final_launch_gate\\.zip|v29_final_launch_gate' \
-            Dockerfile .github 2>/dev/null; then
+          if grep -RInF --exclude-dir=.git --exclude='*.md' \
+            -e 'bitcoin_btc_v29_final_launch_gate.zip' \
+            -e 'v29_final_launch_gate' Dockerfile .github 2>/dev/null; then
             echo "::error::Build still depends on the legacy V29 archive. Replace it with a complete, pinned V31 source tree before any release build."
             exit 1
           fi
@@ -33,6 +33,22 @@ jobs:
           set -euo pipefail
           test -f SOURCE_BASELINE.lock
           grep -Fxq 'source_ref=reviewed-mainnet-candidate-v10' SOURCE_BASELINE.lock
-          grep -Eq '^source_commit=[0-9a-f]{40}$' SOURCE_BASELINE.lock
+          grep -Eq '^source_recipe_commit=[0-9a-f]{40}
+          grep -Eq '^source_tree_sha256=[0-9a-f]{64}$' SOURCE_BASELINE.lock
+          actual="$(python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          root = Path("node-source/reviewed-mainnet-candidate-v10")
+          rows = []
+          for path in sorted(p for p in root.rglob("*") if p.is_file()):
+              rel = path.relative_to(root).as_posix()
+              rows.append(rel.encode() + b"\\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"\\n")
+          print(hashlib.sha256(b"".join(rows)).hexdigest())
+          PY
+          )"
+          expected="$(sed -n 's/^source_tree_sha256=//p' SOURCE_BASELINE.lock)"
+          test "$actual" = "$expected"
+          echo "Reviewed source tree hash matches SOURCE_BASELINE.lock: $actual"
+ SOURCE_BASELINE.lock
           grep -Eq '^source_tree_sha256=[0-9a-f]{64}$' SOURCE_BASELINE.lock
           echo "Pinned V31 source lock format is present."
