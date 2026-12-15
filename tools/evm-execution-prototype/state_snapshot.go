@@ -6,7 +6,6 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/state"
-	"github.com/ethereum/go-ethereum/core/types"
 )
 
 // StateSnapshotDescriptor is the durable reference needed to reopen a committed
@@ -46,7 +45,7 @@ func OpenStateSnapshot(encoded []byte, database state.Database) (*state.StateDB,
 	if err := json.Unmarshal(encoded, &descriptor); err != nil {
 		return nil, StateSnapshotDescriptor{}, err
 	}
-	if descriptor.Version != 1 || descriptor.Root == (common.Hash{}) || descriptor.Root == types.EmptyRootHash {
+	if descriptor.Version != 1 || descriptor.Root == (common.Hash{}) {
 		return nil, StateSnapshotDescriptor{}, ErrInvalidStateSnapshot
 	}
 	reopened, err := state.New(descriptor.Root, database)
