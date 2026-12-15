@@ -89,7 +89,17 @@ type Transaction struct {
 	CoinbaseHeight  uint64     `json:"coinbase_height,omitempty"`
 	ID              string     `json:"id"`
 }
+type EVMBlockCommitment struct {
+	Version         uint32 `json:"version"`
+	StateRoot       string `json:"state_root"`
+	TransactionsRoot string `json:"transactions_root"`
+	ReceiptsRoot    string `json:"receipts_root"`
+	LogsBloom       string `json:"logs_bloom"`
+	GasUsed         uint64 `json:"gas_used"`
+}
+
 type Block struct {
+	EVM          *EVMBlockCommitment `json:"evm,omitempty"`
 	NetworkID    string        `json:"network_id"`
 	Height       uint64        `json:"height"`
 	Timestamp    int64         `json:"timestamp"`
