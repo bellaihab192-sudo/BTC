@@ -113,18 +113,14 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 		n.Mu.Unlock()
 		return errors.New("peer chain has incompatible difficulty")
 	}
-	candidate := core.NewGenesis(n.Chain.Difficulty)
-	if remote.Blocks[0].Hash != candidate.Blocks[0].Hash {
-		n.Mu.Unlock()
-		return errors.New("peer chain has incompatible genesis")
-	}
-	for _, b := range remote.Blocks[1:] {
-		if err := candidate.AddBlock(b); err != nil {
-			n.Mu.Unlock()
-			return errors.New("peer chain failed consensus validation: " + err.Error())
-		}
-	}
+	// Replay every candidate block from the locally configured Genesis.
+	// This rebuilds all consensus-derived indexes and ignores peer state caches.
 	old := n.Chain
+	candidate, err := core.ReplayCanonical(remote.Blocks, old.Difficulty)
+	if err != nil {
+		n.Mu.Unlock()
+		return errors.New("peer chain failed consensus validation: " + err.Error())
+	}
 	oldWork, newWork := old.ChainWork(), candidate.ChainWork()
 	cmp := newWork.Cmp(oldWork)
 	if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
@@ -141,9 +137,9 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	for _, block := range candidate.Blocks[common:] {
 		if len(block.Transactions) > 1 { attached = append(attached, block.Transactions[1:]...) }
 	}
-	n.Chain.Blocks = candidate.Blocks
-	n.Chain.UTXOs = candidate.UTXOs
-	n.Chain.Issued = candidate.Issued
+	// Replace the complete state in one critical section. Copying only
+	// Blocks/UTXOs/Issued leaves stale AMM registries and fee ledgers after reorg.
+	*n.Chain = *candidate
 	onUpdate, onReorg := n.OnUpdate, n.OnReorg
 	n.Mu.Unlock()
 	if onReorg != nil { onReorg(orphaned, attached) }
