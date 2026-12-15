@@ -43,6 +43,12 @@ func TestDecodeAndRecoverEIP1559Signer(t *testing.T) {
 	if got.ChainID.Cmp(chainID) != 0 {
 		t.Fatalf("chain ID = %s, want %s", got.ChainID, chainID)
 	}
+	if len(got.AccessList) != 1 || len(got.AccessList[0].StorageKeys) != 1 {
+		t.Fatalf("access list not decoded: %+v", got.AccessList)
+	}
+	if got.AccessList[0].Address[0] != 0x22 || got.AccessList[0].StorageKeys[0][0] != 0x33 {
+		t.Fatal("access list address or storage key does not match fixture")
+	}
 }
 
 func TestDecodeAndRecoverRejectsMismatchedChainID(t *testing.T) {
@@ -112,6 +118,11 @@ func TestDecodeAndRecoverRejectsHighS(t *testing.T) {
 
 func signedType2Fixture(t *testing.T, key *secp256k1.PrivateKey, chainID *big.Int, to, data []byte) []byte {
 	t.Helper()
+	accessEntry := encodeRLPListRaw([][]byte{
+		rlpEncodeBytes(bytes.Repeat([]byte{0x22}, 20)),
+		encodeRLPListRaw([][]byte{rlpEncodeBytes(bytes.Repeat([]byte{0x33}, 32))}),
+	})
+	accessList := encodeRLPListRaw([][]byte{accessEntry})
 	fields := [][]byte{
 		rlpEncodeBytes(chainID.Bytes()),
 		rlpEncodeBytes(new(big.Int).SetUint64(7).Bytes()),
@@ -121,7 +132,7 @@ func signedType2Fixture(t *testing.T, key *secp256k1.PrivateKey, chainID *big.In
 		rlpEncodeBytes(to),
 		rlpEncodeBytes(big.NewInt(123456).Bytes()),
 		rlpEncodeBytes(data),
-		encodeRLPListRaw(nil),
+		accessList,
 	}
 	unsigned := append([]byte{DynamicFeeTxType}, encodeRLPListRaw(fields)...)
 	hash := keccak256(unsigned)
