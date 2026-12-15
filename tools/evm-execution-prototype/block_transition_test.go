@@ -1,10 +1,11 @@
 package execution
 
 import (
+	"math/big"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/core/tracing"
 )
 
 func TestExecuteBlockIsDeterministicOnParentCopy(t *testing.T) {
@@ -45,7 +46,7 @@ func TestExecuteBlockDiscardsPartialStateOnRejectedTransaction(t *testing.T) {
 	valid, firstSender := makeSignedCall(t, cfg, 0, contract, nil)
 	invalid, secondSender := makeSignedCall(t, cfg, 1, contract, nil)
 	parent := newFundedState(t, firstSender, contract, []byte{0x00})
-	parent.SetBalance(secondSender, parent.GetBalance(firstSender), 0)
+	parent.SetBalance(secondSender, parent.GetBalance(firstSender), tracing.BalanceChangeUnspecified)
 	before := parent.IntermediateRoot(true)
 	block := TestBlockContext(8, 8, 10_000_000, common.Address{})
 
@@ -66,7 +67,7 @@ func TestExecuteBlockRejectsWrongChainBeforeExecution(t *testing.T) {
 	tx, sender := makeSignedCall(t, cfg, 0, contract, nil)
 	parent := newFundedState(t, sender, contract, []byte{0x00})
 	other := *cfg
-	other.ChainID = params.AllEthashProtocolChanges.ChainID
+	other.ChainID = big.NewInt(1338)
 	if _, err := ExecuteBlock(parent, &other, TestBlockContext(9, 9, 10_000_000, common.Address{}), []*SignedTransaction{tx}); err == nil {
 		t.Fatal("expected wrong configured Chain ID to reject block")
 	}
