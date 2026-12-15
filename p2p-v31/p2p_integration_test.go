@@ -38,7 +38,7 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	}
 
 	nodeB.Mu.Lock()
-	_, err = nodeB.Chain.Mine("integration-miner", nil)
+	_, err = nodeB.Chain.Mine("btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d", nil)
 	wantHeight := len(nodeB.Chain.Blocks) - 1
 	wantHash := nodeB.Chain.Blocks[len(nodeB.Chain.Blocks)-1].Hash
 	nodeB.Mu.Unlock()
