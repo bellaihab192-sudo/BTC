@@ -34,12 +34,14 @@ type AppliedTransaction struct {
 // ApplySignedTransaction executes one signed EIP-1559 transaction against a
 // caller-supplied state and canonical block context. geth performs nonce,
 // balance, intrinsic gas, base-fee, and block-gas validation and gas settlement.
-// The caller must serialize calls in block order and own block-level rollback.
+// The caller must pass one shared block GasPool, serialize calls in block order,
+// and own block-level rollback.
 func ApplySignedTransaction(
 	admitted *SignedTransaction,
 	stateDB *state.StateDB,
 	chainConfig *params.ChainConfig,
 	blockContext vm.BlockContext,
+	gasPool *core.GasPool,
 	txIndex int,
 ) (AppliedTransaction, error) {
 	if admitted == nil || admitted.Tx == nil || stateDB == nil ||
@@ -48,7 +50,7 @@ func ApplySignedTransaction(
 		blockContext.BlockNumber == nil || blockContext.BlockNumber.Sign() < 0 ||
 		blockContext.Difficulty == nil || blockContext.BaseFee == nil ||
 		blockContext.GasLimit == 0 || blockContext.CanTransfer == nil ||
-		blockContext.Transfer == nil || blockContext.GetHash == nil || txIndex < 0 {
+		blockContext.Transfer == nil || blockContext.GetHash == nil || gasPool == nil || txIndex < 0 {
 		return AppliedTransaction{}, ErrInvalidBlockContext
 	}
 	tx := admitted.Tx
@@ -67,7 +69,6 @@ func ApplySignedTransaction(
 	stateDB.SetTxContext(tx.Hash(), txIndex)
 	stateDB.Prepare(rules, msg.From, blockContext.Coinbase, tx.To(), vm.ActivePrecompiles(rules), tx.AccessList())
 	snapshot := stateDB.Snapshot()
-	gasPool := new(core.GasPool).AddGas(blockContext.GasLimit)
 	evm := vm.NewEVM(blockContext, core.NewEVMTxContext(msg), stateDB, chainConfig, vm.Config{})
 	execResult, err := core.ApplyMessage(evm, msg, gasPool)
 	if err != nil {
@@ -76,7 +77,7 @@ func ApplySignedTransaction(
 	}
 	stateDB.Finalise(rules.IsEIP158)
 	var contractAddress *common.Address
-	if tx.To() == nil {
+	if tx.To() == nil && !execResult.Failed() {
 		addr := cryptoCreateAddress(msg.From, tx.Nonce())
 		contractAddress = &addr
 	}
