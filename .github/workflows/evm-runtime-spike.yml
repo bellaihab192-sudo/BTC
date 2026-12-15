@@ -1,0 +1,49 @@
+name: EVM runtime compatibility spike
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "work/unified-btc-evm-consensus"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  geth-library-go122-cgo-disabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pinned integration branch
+        uses: actions/checkout@v4
+      - name: Compile pinned upstream EVM execution and state packages
+        run: |
+          docker run --rm \
+            -e CGO_ENABLED=0 \
+            -v "$PWD:/workspace" \
+            -w /tmp/evm-spike \
+            golang:1.22-alpine sh -euxc '
+              apk add --no-cache git
+              go mod init btc-evm-runtime-spike
+              go get github.com/ethereum/go-ethereum@v1.14.13
+              cat > runtime_compile_test.go <<EOF
+              package spike
+
+              import (
+                "testing"
+                "github.com/ethereum/go-ethereum/core/state"
+                "github.com/ethereum/go-ethereum/core/types"
+                "github.com/ethereum/go-ethereum/core/vm"
+                "github.com/ethereum/go-ethereum/params"
+              )
+
+              func TestPinnedRuntimePackagesCompile(t *testing.T) {
+                var _ *state.StateDB
+                var _ *types.Transaction
+                var _ *vm.EVM
+                var _ *params.ChainConfig
+              }
+              EOF
+              go test -mod=mod ./...
+            '
