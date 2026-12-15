@@ -54,6 +54,15 @@ jobs:
           echo "Calculated reviewed source tree digest: $digest"
           test "$digest" = "bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6"
 
+      - name: Preserve downloaded artifact for provenance comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-import-provenance-diagnostic
+          path: /tmp/review-artifact/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Import without modifying source files
         run: |
           set -euo pipefail
