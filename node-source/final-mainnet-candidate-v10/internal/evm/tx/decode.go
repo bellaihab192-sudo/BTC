@@ -35,6 +35,7 @@ var (
 // copied and owned by the returned value. Sender is the recovered 20-byte
 // Ethereum account address. No account balance or nonce state is consulted.
 type Decoded struct {
+	Raw                   []byte
 	ChainID              *big.Int
 	Nonce                uint64
 	MaxPriorityFeePerGas *big.Int
@@ -165,7 +166,7 @@ func DecodeAndRecover(raw []byte, expectedChainID *big.Int) (*Decoded, error) {
 
 	txHash := keccak256(raw)
 	decoded := &Decoded{
-		ChainID: chainID, Nonce: nonce, MaxPriorityFeePerGas: tip,
+		Raw: append([]byte(nil), raw...), ChainID: chainID, Nonce: nonce, MaxPriorityFeePerGas: tip,
 		MaxFeePerGas: maxFee, GasLimit: gasLimit, To: append([]byte(nil), fields[5].payload...),
 		Value: value, Data: append([]byte(nil), fields[7].payload...), AccessList: accessList,
 		YParity: uint8(parity), R: r, S: s, Sender: sender, Hash: txHash, SigningHash: signingHash,
