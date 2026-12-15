@@ -14,7 +14,7 @@ func validConsensusProfileFixture() ConsensusProfile {
 	return ConsensusProfile{
 		Version: 1,
 		NetworkID: "btc-mainnet-v10",
-		ChainID: "1337", // test fixture only; not a proposed production Chain ID
+		ChainID: ProductionChainID,
 		ActivationHeight: &activation,
 		GenesisStateRoot: "0x" + strings.Repeat("1", 64),
 		GasLimit: 8_000_000,
@@ -39,6 +39,8 @@ func TestConsensusProfileRequiresEveryProductionInputExplicitly(t *testing.T) {
 	cases := []func(*ConsensusProfile){
 		func(p *ConsensusProfile) { p.ActivationHeight = nil },
 		func(p *ConsensusProfile) { p.ChainID = "" },
+		func(p *ConsensusProfile) { p.ChainID = "1337" },
+		func(p *ConsensusProfile) { p.ChainID = "5166209612270028404" },
 		func(p *ConsensusProfile) { p.ChainID = "01337" },
 		func(p *ConsensusProfile) { p.ChainID = "1" + strings.Repeat("0", 78) },
 		func(p *ConsensusProfile) { p.GasLimit = 0 },
@@ -132,7 +134,7 @@ func TestLoadConsensusProfileReturnsValidatedFingerprint(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	expected, err := valid.Fingerprint()
 	if err != nil { t.Fatal(err) }
-	if fingerprint != expected || loaded.ChainID != valid.ChainID {
+	if fingerprint != expected || loaded.ChainID != ProductionChainID {
 		t.Fatal("loaded profile or fingerprint differs from validated input")
 	}
 }
