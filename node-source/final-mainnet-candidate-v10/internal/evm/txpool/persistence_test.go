@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	evmtx "bitcoin-core-v3/internal/evm/tx"
 )
 
 func TestPendingPersistenceRestartAndCanonicalRevalidation(t *testing.T) {
