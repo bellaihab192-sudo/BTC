@@ -1,0 +1,95 @@
+name: Materialize complete node build source
+
+on:
+  push:
+    branches:
+      - fix/v31-source-build-guard
+    paths:
+      - .github/workflows/materialize-final-node-source.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+
+      - name: Reproduce the original Docker source overlay exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="node-source/reviewed-mainnet-candidate-v10"
+          ROOT="/tmp/btc-final-build-source"
+          test -f "$BASE/go.mod"
+          rm -rf "$ROOT"
+          mkdir -p "$ROOT"
+          cp -a "$BASE"/. "$ROOT"/
+
+          mkdir -p "$ROOT/internal/bridgejournal" "$ROOT/cmd/node/web"
+          cp bridge-observer-sync/observer_sync.go "$ROOT/internal/bridgejournal/observer_sync.go"
+          cp bridge-observer-sync/observer_sync_test.go "$ROOT/internal/bridgejournal/observer_sync_test.go"
+          python3 .github/scripts/patch_gross_chain_observer.py "$ROOT/cmd/node/main.go" "$ROOT/internal/bridgejournal/journal.go"
+
+          cp wallet.html "$ROOT/cmd/node/web/wallet.html"
+          cp swap.html "$ROOT/cmd/node/web/swap.html"
+          cp index.html "$ROOT/cmd/node/web/index.html"
+          python3 .github/scripts/patch_official_site.py "$ROOT/cmd/node/main.go"
+          python3 .github/scripts/patch_canonical_amm_quote.py "$ROOT/cmd/node/main.go"
+
+          mkdir -p /tmp/btc-repo/.github/scripts /tmp/btc-repo/internal/bitcoinrpc
+          cp .github/scripts/patch_bitcoin_mainnet_rpc.py /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py
+          cp internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
+          cp internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
+          python3 /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT"
+
+          mkdir -p "$ROOT/internal/p2p"
+          rm -f "$ROOT/internal/p2p/"*.go
+          cp p2p-v31/p2p.go "$ROOT/internal/p2p/p2p.go"
+          cp p2p-v31/p2p_test.go "$ROOT/internal/p2p/p2p_test.go"
+          cp p2p-v31/p2p_integration_test.go "$ROOT/internal/p2p/p2p_integration_test.go"
+
+          test -f "$ROOT/internal/p2p/p2p_integration_test.go"
+          test -f "$ROOT/internal/bridgejournal/observer_sync.go"
+          test -f "$ROOT/cmd/node/web/index.html"
+
+          cat > "$ROOT/SOURCE_PROVENANCE.txt" <<EOF
+          snapshot_kind=complete-docker-source-overlay
+          base_snapshot=reviewed-mainnet-candidate-v10
+          base_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
+          recipe_commit=$GITHUB_SHA
+          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31
+          status=mainnet_genesis_v10_candidate_not_launched
+          EOF
+
+          cd "$ROOT"
+          go test ./...
+          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node-final ./cmd/node
+
+          digest="$(python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          root = Path(".")
+          rows = []
+          for path in sorted(p for p in root.rglob("*") if p.is_file()):
+              rel = path.as_posix()
+              rows.append(rel.encode() + b"\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"\n")
+          print(hashlib.sha256(b"".join(rows)).hexdigest())
+          PY
+          )"
+          echo "Complete build source tree SHA-256: $digest"
+          echo "Complete build source tree SHA-256: $digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload complete build source for independent verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-node-final-build-source
+          path: /tmp/btc-final-build-source/
+          if-no-files-found: error
+          retention-days: 7
