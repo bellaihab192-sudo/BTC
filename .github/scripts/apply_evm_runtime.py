@@ -15,6 +15,7 @@ files = [
     "apply_transaction.go", "apply_transaction_test.go",
     "receipts.go", "receipts_test.go",
     "block_transition.go", "block_transition_test.go",
+    "commitment_validation.go", "commitment_validation_test.go",
     "reorg_replay_test.go",
     "state_commit.go", "state_commit_test.go", "state_commit_disk_test.go",
 ]
