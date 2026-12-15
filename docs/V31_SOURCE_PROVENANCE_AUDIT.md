@@ -16,6 +16,9 @@ Read-only audit of the V31 integration baseline and its GitHub Actions evidence.
    - The extracted tree contained `cmd/node/main.go`, `internal/core/types.go`, `internal/p2p/p2p.go`, `internal/store/store.go`, bridge journal and Bitcoin RPC packages, and their tests.
 3. The artifact was downloaded and independently inspected in a clean temporary directory. SHA-256 of the downloaded **review artifact ZIP** (not the original repository source archive) is:
    `c9591c7fb22d867bcaa449ed89482dca8cfcf294a4b7d24235d263978e6bb78b`
+   The extracted 65-file tree has a deterministic path/content tree digest of:
+   `bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6`
+   Tree digest procedure: sort all regular files by relative POSIX path; for each file append `relative_path + NUL + lowercase_hex(SHA256(file_bytes)) + LF` to the digest stream; SHA-256 the resulting stream.
 4. The extracted tree was independently re-tested:
    - `go test ./...` passed for cmd/node and all packages.
    - `go build -trimpath -ldflags='-s -w' -o /tmp/btc-node-review ./cmd/node` passed.
