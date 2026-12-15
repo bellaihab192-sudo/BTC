@@ -10,12 +10,23 @@ source = repo / "tools/evm-execution-prototype"
 target = root / "internal/evm"
 files = [
     "runtime.go", "runtime_test.go",
+    "consensus_profile.go", "consensus_profile_test.go",
     "signed_transaction.go", "signed_transaction_test.go",
+    "block_payload.go", "block_payload_test.go",
     "apply_transaction.go", "apply_transaction_test.go",
     "receipts.go", "receipts_test.go",
     "block_transition.go", "block_transition_test.go",
+    "commitment_validation.go", "commitment_validation_test.go",
+    "committed_block.go", "committed_block_test.go",
+    "bitcoin_block_context.go", "bitcoin_block_context_test.go",
+    "snapshot_bundle.go", "snapshot_bundle_test.go",
     "reorg_replay_test.go",
     "state_commit.go", "state_commit_test.go", "state_commit_disk_test.go",
+    "state_snapshot.go", "state_snapshot_test.go",
+    "state_snapshot_disk_test.go",
+    "paired_state_snapshot.go", "paired_state_snapshot_test.go",
+    "consensus_snapshot.go", "consensus_snapshot_test.go",
+    "consensus_snapshot_open.go", "consensus_snapshot_open_test.go",
 ]
 target.mkdir(parents=True, exist_ok=True)
 for name in files:

@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"encoding/json"
 	"net"
 	"testing"
 	"time"
@@ -80,4 +81,48 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("node A did not receive transaction broadcast from node B")
 	}
+}
+
+
+// TestP2PRejectsEVMCommitmentUntilConsensusExecutionIsConfigured verifies
+// that peer synchronization cannot bypass the canonical AddBlock fail-closed
+// guard. This is deliberately a rejection test, not an EVM activation test.
+func TestP2PRejectsEVMCommitmentUntilConsensusExecutionIsConfigured(t *testing.T) {
+    local := New("local", core.NewGenesis(1), nil)
+    remote := core.NewGenesis(1)
+
+    remote.Mine("btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d", nil)
+    height := uint64(len(remote.Blocks) - 1)
+    block := remote.Blocks[len(remote.Blocks)-1]
+    block.EVM = &core.EVMBlockCommitment{
+        Version: 1,
+        StateRoot: "unverified-state-root",
+        TransactionsRoot: "unverified-transactions-root",
+        ReceiptsRoot: "unverified-receipts-root",
+        LogsBloom: "unverified-bloom",
+    }
+    block.Hash = ""
+    raw, err := json.Marshal(block)
+    if err != nil {
+        t.Fatal(err)
+    }
+    block.Hash = core.DoubleHash(raw)
+    for !core.HasWork(block.Hash, remote.ExpectedDifficulty(height)) {
+        block.Nonce++
+        block.Hash = ""
+        raw, err = json.Marshal(block)
+        if err != nil {
+            t.Fatal(err)
+        }
+        block.Hash = core.DoubleHash(raw)
+    }
+    remote.Blocks[len(remote.Blocks)-1] = block
+
+    local.acceptChain(remote)
+    if got := len(local.Chain.Blocks); got != 1 {
+        t.Fatalf("peer chain with unvalidated EVM commitment was adopted: height=%d", got-1)
+    }
+    if got := local.Chain.Blocks[0].Hash; got != core.NewGenesis(1).Blocks[0].Hash {
+        t.Fatalf("local canonical genesis changed after rejected peer chain: %s", got)
+    }
 }

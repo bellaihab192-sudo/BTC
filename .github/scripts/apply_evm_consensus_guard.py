@@ -18,12 +18,18 @@ test = root / "internal/core/evm_consensus_guard_test.go"
 test.write_text("""package core
 
 import (
+    "bytes"
+    "encoding/json"
     "strings"
     "testing"
 )
 
 func TestAddBlockRejectsUnvalidatedEVMCommitmentWithoutMutation(t *testing.T) {
     chain := NewGenesis(1)
+    beforeState, err := json.Marshal(chain)
+    if err != nil {
+        t.Fatalf("marshal pre-state: %v", err)
+    }
     beforeIssued := chain.Issued
     beforeHeight := len(chain.Blocks)
 
@@ -46,12 +52,16 @@ func TestAddBlockRejectsUnvalidatedEVMCommitmentWithoutMutation(t *testing.T) {
         block.Nonce++
     }
 
-    err := chain.AddBlock(block)
+    err = chain.AddBlock(block)
     if err == nil || !strings.Contains(err.Error(), "EVM commitment rejected") {
         t.Fatalf("expected fail-closed EVM rejection, got %v", err)
     }
-    if len(chain.Blocks) != beforeHeight || chain.Issued != beforeIssued {
-        t.Fatal("rejected EVM block mutated canonical chain state")
+    afterState, err := json.Marshal(chain)
+    if err != nil {
+        t.Fatalf("marshal post-state: %v", err)
+    }
+    if len(chain.Blocks) != beforeHeight || chain.Issued != beforeIssued || !bytes.Equal(beforeState, afterState) {
+        t.Fatal("rejected EVM block mutated canonical Bitcoin/UTXO/AMM chain state")
     }
 }
 """)
