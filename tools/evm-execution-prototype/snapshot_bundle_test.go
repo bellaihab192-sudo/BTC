@@ -35,7 +35,7 @@ func TestSnapshotRejectsWrongParentAndDoesNotMoveCanonicalTip(t *testing.T) {
 func TestSnapshotIgnoresOrphanGenerationAndDetectsCorruption(t *testing.T) {
 	root:=t.TempDir()
 	tip:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	orphan:=filepath.Join(root,"generation-"+tip)
+	orphan:=filepath.Join(root,"generation-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 	if err:=os.MkdirAll(orphan,0700); err!=nil { t.Fatal(err) }
 	if _,_,_,err:=ReadPublishedSnapshot(root); !errors.Is(err,os.ErrNotExist) { t.Fatalf("orphan treated as canonical: %v",err) }
 	if err:=PublishSnapshot(root,"",tip,[]byte("btc"),[]byte("evm")); err!=nil { t.Fatal(err) }
