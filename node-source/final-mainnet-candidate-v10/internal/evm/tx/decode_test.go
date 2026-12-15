@@ -2,6 +2,7 @@ package tx
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"math/big"
 	"testing"
@@ -9,6 +10,64 @@ import (
 	secp256k1 "github.com/decred/dcrd/dcrec/secp256k1/v4"
 	secpECDSA "github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 )
+
+// TestDecodeAndRecoverPublishedSepoliaVector checks an independently published
+// signed EIP-1559 transaction example. The source publishes the raw envelope,
+// recovered sender, and transaction hash; this is a test fixture only and is
+// deliberately bound to Sepolia Chain ID 11155111, never a production setting.
+// Source: Mastering Ethereum, 2nd edition, transaction example (block 7135937).
+func TestDecodeAndRecoverPublishedSepoliaVector(t *testing.T) {
+	const rawHex = "02f87583aa36a714847735940085174876e8008303000094b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34865af3107a400080c001a03f8ed18cb03ee0fe3fbc3f0a7477a2f68db6ec84450e77e702b82a3f2c873aa4a0205c4f6a16ea8ad13a148cc3105814cd4a6860cd26a771651199c85ccb7c7f0f"
+	raw, err := hex.DecodeString(rawHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeAndRecover(raw, big.NewInt(11155111))
+	if err != nil {
+		t.Fatalf("DecodeAndRecover published Sepolia vector: %v", err)
+	}
+	if got.Sender != mustAddress(t, "7e41354afe84800680ceb104c5fc99ecb98a25f0") {
+		t.Fatalf("recovered sender = %x, want published Sepolia sender", got.Sender)
+	}
+	if got.Hash != mustHash(t, "07bfbeb337e19763a1f74d989dae2953807dcb06822354cfefb16405a11beb93") {
+		t.Fatalf("transaction hash = %x, want published transaction hash", got.Hash)
+	}
+	if got.ChainID.Cmp(big.NewInt(11155111)) != 0 || got.Nonce != 20 || got.GasLimit != 196608 {
+		t.Fatalf("decoded chain/nonce/gas = %s/%d/%d", got.ChainID, got.Nonce, got.GasLimit)
+	}
+	wantTo := mustAddress(t, "b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34")
+	if !bytes.Equal(got.To, wantTo[:]) {
+		t.Fatalf("recipient = %x, want published recipient", got.To)
+	}
+	if got.Value.Cmp(new(big.Int).SetUint64(100000000000000)) != 0 {
+		t.Fatalf("value = %s, want 1125899906842624 wei", got.Value)
+	}
+	if len(got.AccessList) != 0 || len(got.Data) != 0 || got.YParity != 1 {
+		t.Fatalf("unexpected access list/data/parity: access=%d data=%x parity=%d", len(got.AccessList), got.Data, got.YParity)
+	}
+}
+
+func mustAddress(t *testing.T, value string) [20]byte {
+	t.Helper()
+	decoded, err := hex.DecodeString(value)
+	if err != nil || len(decoded) != 20 {
+		t.Fatalf("invalid address fixture %q", value)
+	}
+	var out [20]byte
+	copy(out[:], decoded)
+	return out
+}
+
+func mustHash(t *testing.T, value string) [32]byte {
+	t.Helper()
+	decoded, err := hex.DecodeString(value)
+	if err != nil || len(decoded) != 32 {
+		t.Fatalf("invalid hash fixture %q", value)
+	}
+	var out [32]byte
+	copy(out[:], decoded)
+	return out
+}
 
 func TestDecodeAndRecoverEIP1559Signer(t *testing.T) {
 	privateBytes := make([]byte, 32)
