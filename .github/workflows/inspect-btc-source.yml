@@ -2,12 +2,8 @@ name: Inspect BTC node source
 on:
   push:
     paths:
-      - "bitcoin_btc_v29_final_launch_gate.zip"
       - "Dockerfile"
-      - "p2p-v31/**"
-      - "internal/bitcoinrpc/**"
-      - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
-      - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
+      - "node-source/reviewed-mainnet-candidate-v10/**"
       - ".github/workflows/inspect-btc-source.yml"
   workflow_dispatch:
 permissions:
@@ -22,10 +18,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-source
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
-          ROOT="$(dirname "$(find /tmp/btc-source -name go.mod -print -quit)")"
-          test -n "$ROOT"
+          ROOT="node-source/reviewed-mainnet-candidate-v10"
+          test -f "$ROOT/go.mod"
           cd "$ROOT"
           echo "=== SOURCE TREE ==="
           find . -maxdepth 3 -type f | sort
@@ -42,7 +36,7 @@ jobs:
           echo "=== CORE GENESIS AND MINING IMPLEMENTATION ==="
           grep -n -A 90 -E '^func NewGenesis|^func \(c \*Chain\) MineAt|^func \(c \*Chain\) AddBlock|^func Reward|^func blockHash' internal/core/types.go
           echo "=== WALLET MINING UI / API ==="
-          grep -RInE 'بدء التعدين|إيقاف التعدين|/mine|mining' web cmd --exclude='*.sum' | head -n 250 || true
+          grep -RInE 'بدء التعدين|إيقاف التعدين|/mine|mining' cmd/node/web cmd --exclude='*.sum' | head -n 250 || true
           echo "=== GROSS CHAIN JOURNAL ==="
           test -f internal/bridgejournal/journal.go
           grep -nE "gross-chain|AppendObservation|Transition|Status|Events" internal/bridgejournal/journal.go
@@ -63,6 +57,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: btc-node-source-review
-          path: /tmp/btc-source
+          path: node-source/reviewed-mainnet-candidate-v10
           if-no-files-found: warn
           retention-days: 2
