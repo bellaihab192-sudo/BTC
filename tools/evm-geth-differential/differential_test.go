@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
@@ -42,7 +43,7 @@ func TestPublishedSepoliaType2VectorWithGeth(t *testing.T) {
 	if tx.Value().Cmp(big.NewInt(100000000000000)) != 0 {
 		t.Fatalf("value = %s, want 100000000000000", tx.Value())
 	}
-	wantTo := commonAddress("b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34")
+	wantTo := common.HexToAddress("b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34")
 	if tx.To() == nil || *tx.To() != wantTo {
 		t.Fatalf("recipient = %v, want %s", tx.To(), wantTo.Hex())
 	}
@@ -59,18 +60,9 @@ func TestPublishedSepoliaType2VectorWithGeth(t *testing.T) {
 	if got := sender.Hex(); got != "0x7e41354afe84800680ceb104c5fc99ecb98a25f0" {
 		t.Fatalf("go-ethereum recovered sender = %s, want published sender", got)
 	}
-	_, _, parity := tx.RawSignatureValues()
+	parity, _, _ := tx.RawSignatureValues()
 	if parity.Cmp(big.NewInt(1)) != 0 {
 		t.Fatalf("signature parity = %s, want 1", parity)
 	}
 }
 
-func commonAddress(s string) [20]byte {
-	b, err := hex.DecodeString(s)
-	if err != nil || len(b) != 20 {
-		panic("invalid fixed address fixture")
-	}
-	var out [20]byte
-	copy(out[:], b)
-	return out
-}
