@@ -3,6 +3,7 @@ package execution
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"testing"
@@ -79,4 +80,33 @@ func TestRecoverSnapshotPublicationRejectsWrongParentAndCorruption(t *testing.T)
 	if err:=os.WriteFile(filepath.Join(dir,"evm.snapshot"),[]byte("tampered"),0600); err!=nil { t.Fatal(err) }
 	if err:=RecoverSnapshotPublication(root,parent,tip); !errors.Is(err,ErrSnapshotCorrupt) { t.Fatalf("corrupt recovery: %v",err) }
 	if _,_,_,err:=ReadPublishedSnapshot(root); !errors.Is(err,os.ErrNotExist) { t.Fatalf("corrupt generation became canonical: %v",err) }
+}
+
+func TestRebuildAndPublishRequiresHeavierBranchAndSuccessfulReplay(t *testing.T) {
+	root:=t.TempDir()
+	parent:=""
+	tipA:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	tipB:="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if err:=PublishSnapshot(root,parent,tipA,[]byte("btc-a"),[]byte("evm-a")); err!=nil { t.Fatal(err) }
+
+	called:=false
+	err:=RebuildAndPublishCanonicalSnapshot(root,tipA,tipB,big.NewInt(10),big.NewInt(10),func()([]byte,[]byte,error){
+		called=true; return []byte("btc-b"),[]byte("evm-b"),nil
+	})
+	if err==nil || called { t.Fatal("equal-work branch should be rejected before replay") }
+
+	replayErr:=errors.New("invalid EVM state root")
+	err=RebuildAndPublishCanonicalSnapshot(root,tipA,tipB,big.NewInt(10),big.NewInt(11),func()([]byte,[]byte,error){
+		return nil,nil,replayErr
+	})
+	if !errors.Is(err,replayErr) { t.Fatalf("expected replay error, got %v",err) }
+	m,_,_,err:=ReadPublishedSnapshot(root); if err!=nil { t.Fatal(err) }
+	if m.NewTip!=tipA { t.Fatal("failed replay changed published tip") }
+
+	err=RebuildAndPublishCanonicalSnapshot(root,tipA,tipB,big.NewInt(10),big.NewInt(11),func()([]byte,[]byte,error){
+		return []byte("btc-b"),[]byte("evm-b"),nil
+	})
+	if err!=nil { t.Fatal(err) }
+	m,btc,evm,err:=ReadPublishedSnapshot(root); if err!=nil { t.Fatal(err) }
+	if m.NewTip!=tipB || string(btc)!="btc-b" || string(evm)!="evm-b" { t.Fatal("successful heavier replay was not published as a pair") }
 }
