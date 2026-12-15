@@ -121,7 +121,7 @@ func (p *Pool) RestoreRaw(raws [][]byte, state AccountReader, baseFee *big.Int, 
 	if err = candidate.SetBlockContext(baseFee, blockGasLimit); err != nil {
 		return []Rejected{{Err: err}}
 	}
-	rejected := candidate.restoreRawLocked(raws)
+	rejected := candidate.restoreRaw(raws)
 
 	p.state = candidate.state
 	p.cfg = candidate.cfg
@@ -131,7 +131,7 @@ func (p *Pool) RestoreRaw(raws [][]byte, state AccountReader, baseFee *big.Int, 
 	return rejected
 }
 
-func (p *Pool) restoreRawLocked(raws [][]byte) []Rejected {
+func (p *Pool) restoreRaw(raws [][]byte) []Rejected {
 	items := make([]decodedPending, 0, len(raws))
 	rejected := make([]Rejected, 0)
 	for _, raw := range raws {
