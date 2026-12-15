@@ -39,8 +39,5 @@ func OpenPublishedStateSnapshot(root string, database state.Database) (SnapshotM
 	if err != nil {
 		return SnapshotManifest{}, nil, nil, StateSnapshotDescriptor{}, err
 	}
-	if descriptor.BlockNumber == 0 && manifest.NewTip == "" {
-		return SnapshotManifest{}, nil, nil, StateSnapshotDescriptor{}, ErrInvalidStateSnapshot
-	}
 	return manifest, bitcoinSnapshot, reopened, descriptor, nil
 }
