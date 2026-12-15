@@ -37,7 +37,7 @@ The base archive-derived source snapshot remains separately preserved at `node-s
 
 Final source tree SHA-256 after adding the process-restart/reorg integration test:
 
-`4b7b592d39d9995c7f37649328bca54eafcbe308db9f06dc710774136fce331b`
+`e8317b1283d6eaebbf67f8a491cc842ade465eb61f9f7fa177c41568424a9b1b`
 
 The corresponding artifact is GitHub Actions run `49457720079`, artifact ID `16840746597`. Its provenance file records the base snapshot, recipe commit, and applied overlays. The import workflow checked the original 70-file build snapshot and exact tree digest before committing it. A 71st file, `cmd/node/main_restart_test.go`, was then added as a separate test-only overlay and included in the updated source lock.
 
@@ -46,7 +46,7 @@ The corresponding artifact is GitHub Actions run `49457720079`, artifact ID `168
 - `go test ./...` passed on the complete materialized source.
 - `go build -trimpath -ldflags='-s -w' ./cmd/node` passed.
 - The P2P TCP integration test `TestTwoIndependentNodesSynchronizeAndPropagateBlock` covers handshake, initial sync, block announcement/adoption, and transaction relay between two independent in-process nodes over TCP.
-- `TestProcessRestartReloadsPersistedReorgedChain` launches a real node OS process, syncs it to a heavier peer branch, verifies the reorged chain was saved, stops the process, and starts a fresh process using the same data directory; the canonical tip is preserved.
+- `TestTwoProcessSyncReorgAndRestart` launches two independent node OS processes, synchronizes the second to the first node's heavier branch, verifies the reorged chain was saved, stops the second process, and starts it again with the same data directory; the canonical tip is preserved.
 - The root Dockerfile now builds directly from `node-source/final-mainnet-candidate-v10`; it runs the full Go test suite before compiling the node.
 - CI build and observer workflows are configured to verify/build this pinned source without deploying it.
 
