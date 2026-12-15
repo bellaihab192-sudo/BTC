@@ -1,0 +1,125 @@
+package execution
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+var (
+	ErrSnapshotParentMismatch = errors.New("snapshot parent does not match published canonical tip")
+	ErrSnapshotCorrupt = errors.New("published execution snapshot is corrupt")
+)
+
+// SnapshotManifest describes one immutable BTC+EVM state generation.
+// Both payloads are durable before CURRENT is atomically replaced.
+type SnapshotManifest struct {
+	Version int    `json:"version"`
+	ParentTip string `json:"parent_tip"`
+	NewTip string `json:"new_tip"`
+	BitcoinSHA256 string `json:"bitcoin_sha256"`
+	EVMSHA256 string `json:"evm_sha256"`
+}
+
+var snapshotMu sync.Mutex
+
+func validTipHash(s string) bool {
+	if len(s) != 64 { return false }
+	_, err := hex.DecodeString(s)
+	return err == nil && strings.ToLower(s) == s
+}
+
+func digest(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func writeDurable(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil { return err }
+	if _, err = f.Write(data); err != nil { _ = f.Close(); return err }
+	if err = f.Sync(); err != nil { _ = f.Close(); return err }
+	return f.Close()
+}
+
+func syncDir(path string) error {
+	f, err := os.Open(path)
+	if err != nil { return err }
+	defer f.Close()
+	return f.Sync()
+}
+
+func readCurrentTip(root string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(root, "CURRENT"))
+	if os.IsNotExist(err) { return "", nil }
+	if err != nil { return "", err }
+	tip := strings.TrimSpace(string(b))
+	if !validTipHash(tip) { return "", ErrSnapshotCorrupt }
+	return tip, nil
+}
+
+// PublishSnapshot writes a complete immutable BTC+EVM generation and only then
+// atomically publishes its tip. A crash before CURRENT replacement leaves an
+// unreachable generation; readers continue using the previous complete one.
+// This primitive is deliberately not wired into node consensus or AddBlock.
+func PublishSnapshot(root, expectedParent, newTip string, bitcoinState, evmState []byte) error {
+	if !validTipHash(newTip) || (expectedParent != "" && !validTipHash(expectedParent)) ||
+		len(bitcoinState) == 0 || len(evmState) == 0 {
+		return errors.New("invalid or incomplete execution snapshot")
+	}
+	snapshotMu.Lock()
+	defer snapshotMu.Unlock()
+
+	if err := os.MkdirAll(root, 0700); err != nil { return err }
+	current, err := readCurrentTip(root)
+	if err != nil { return err }
+	if current != expectedParent { return ErrSnapshotParentMismatch }
+	if current == newTip { return errors.New("new tip is already published") }
+
+	stage, final := filepath.Join(root, ".stage-"+newTip), filepath.Join(root, "generation-"+newTip)
+	if _, err := os.Stat(final); err == nil { return errors.New("snapshot generation already exists") } else if !os.IsNotExist(err) { return err }
+	if err := os.Mkdir(stage, 0700); err != nil { return err }
+	defer os.RemoveAll(stage)
+
+	manifest := SnapshotManifest{Version:1, ParentTip:expectedParent, NewTip:newTip, BitcoinSHA256:digest(bitcoinState), EVMSHA256:digest(evmState)}
+	mb, err := json.Marshal(manifest); if err != nil { return err }
+	for name, data := range map[string][]byte{"bitcoin.snapshot":bitcoinState, "evm.snapshot":evmState, "manifest.json":mb} {
+		if err := writeDurable(filepath.Join(stage,name),data,0600); err != nil { return err }
+	}
+	if err := syncDir(stage); err != nil { return err }
+	if err := os.Rename(stage,final); err != nil { return err }
+	if err := syncDir(root); err != nil { return err }
+
+	tmp := filepath.Join(root,".CURRENT.tmp")
+	_ = os.Remove(tmp)
+	if err := writeDurable(tmp,[]byte(newTip+"
+"),0600); err != nil { return err }
+	if err := os.Rename(tmp,filepath.Join(root,"CURRENT")); err != nil { return err }
+	return syncDir(root)
+}
+
+// ReadPublishedSnapshot only follows CURRENT and verifies both payload digests.
+// Orphaned staging/generation directories are never considered canonical.
+func ReadPublishedSnapshot(root string) (SnapshotManifest, []byte, []byte, error) {
+	snapshotMu.Lock()
+	defer snapshotMu.Unlock()
+	tip, err := readCurrentTip(root)
+	if err != nil { return SnapshotManifest{},nil,nil,err }
+	if tip == "" { return SnapshotManifest{},nil,nil,os.ErrNotExist }
+	dir := filepath.Join(root,"generation-"+tip)
+	mb, err := os.ReadFile(filepath.Join(dir,"manifest.json")); if err != nil { return SnapshotManifest{},nil,nil,err }
+	var m SnapshotManifest
+	if err := json.Unmarshal(mb,&m); err != nil { return SnapshotManifest{},nil,nil,fmt.Errorf("%w: manifest: %v",ErrSnapshotCorrupt,err) }
+	btc, err := os.ReadFile(filepath.Join(dir,"bitcoin.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
+	evm, err := os.ReadFile(filepath.Join(dir,"evm.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
+	if m.Version != 1 || m.NewTip != tip || digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 {
+		return SnapshotManifest{},nil,nil,ErrSnapshotCorrupt
+	}
+	return m,btc,evm,nil
+}
