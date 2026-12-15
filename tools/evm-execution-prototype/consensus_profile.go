@@ -117,9 +117,17 @@ func (p ConsensusProfile) Fingerprint() (string, error) {
 // missing fields, trailing JSON values, and invalid profiles are all rejected.
 func LoadConsensusProfile(path string) (ConsensusProfile, string, error) {
 	var profile ConsensusProfile
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return profile, "", err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, MaxConsensusProfileBytes+1))
+	closeErr := file.Close()
+	if readErr != nil {
+		return ConsensusProfile{}, "", readErr
+	}
+	if closeErr != nil {
+		return ConsensusProfile{}, "", closeErr
 	}
 	if len(data) == 0 || len(data) > MaxConsensusProfileBytes {
 		return ConsensusProfile{}, "", errors.Join(ErrInvalidConsensusProfile, errors.New("consensus profile size is empty or exceeds 1 MiB"))
