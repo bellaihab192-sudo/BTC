@@ -1,0 +1,23 @@
+name: EVM envelope types isolated tests
+
+on:
+  pull_request:
+    paths:
+      - "internal/evm/types/**"
+      - ".github/workflows/evm-types.yml"
+      - "go.mod"
+
+permissions:
+  contents: read
+
+jobs:
+  evm-envelope-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: false
+      - name: Test isolated EVM envelope package
+        run: go test ./internal/evm/types
