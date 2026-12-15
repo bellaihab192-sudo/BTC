@@ -1,0 +1,62 @@
+name: BTC and EVM consensus build gate
+
+on:
+  pull_request:
+    paths:
+      - "node-source/final-mainnet-candidate-v10/**"
+      - "tools/evm-execution-prototype/**"
+      - ".github/scripts/apply_evm_runtime.py"
+      - ".github/workflows/evm-consensus-build.yml"
+  push:
+    branches:
+      - "feature/v11-durable-canonical-store"
+    paths:
+      - "node-source/final-mainnet-candidate-v10/**"
+      - "tools/evm-execution-prototype/**"
+      - ".github/scripts/apply_evm_runtime.py"
+      - ".github/workflows/evm-consensus-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  btc-node:
+    name: BTC node tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+          cache-dependency-path: node-source/final-mainnet-candidate-v10/go.sum
+      - name: Test canonical BTC node
+        working-directory: node-source/final-mainnet-candidate-v10
+        run: go test ./...
+      - name: Vet canonical BTC node
+        working-directory: node-source/final-mainnet-candidate-v10
+        run: go vet ./...
+
+  evm-prototype:
+    name: EVM prototype and node overlay tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+          cache-dependency-path: |
+            tools/evm-execution-prototype/go.sum
+            node-source/final-mainnet-candidate-v10/go.sum
+      - name: Test isolated EVM execution prototype
+        working-directory: tools/evm-execution-prototype
+        run: go test ./...
+      - name: Materialize EVM overlay without changing tracked node source
+        run: |
+          mkdir -p "$RUNNER_TEMP/btc-node-with-evm"
+          cp -a node-source/final-mainnet-candidate-v10/. "$RUNNER_TEMP/btc-node-with-evm/"
+          python3 .github/scripts/apply_evm_runtime.py "$RUNNER_TEMP/btc-node-with-evm"
+      - name: Compile and test overlaid EVM package in node module
+        working-directory: ${{ runner.temp }}/btc-node-with-evm
+        run: go test ./...
