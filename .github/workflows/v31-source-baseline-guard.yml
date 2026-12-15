@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -RInF --exclude-dir=.git --exclude='*.md' \
+          if grep -RInF --exclude-dir=.git --exclude='*.md' --exclude='v31-source-baseline-guard.yml' \
             -e 'bitcoin_btc_v29_final_launch_gate.zip' \
             -e 'v29_final_launch_gate' Dockerfile .github 2>/dev/null; then
             echo "::error::Build still depends on the legacy V29 archive."
