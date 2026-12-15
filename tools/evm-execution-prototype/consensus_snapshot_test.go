@@ -70,3 +70,27 @@ func TestConsensusSnapshotReaderRejectsManifestRootTampering(t *testing.T) {
 		t.Fatalf("tampered root accepted: %v", err)
 	}
 }
+
+
+func TestConsensusSnapshotRecoveryRejectsManifestRootTampering(t *testing.T) {
+	root := t.TempDir()
+	db := state.NewDatabaseForTesting()
+	parent, err := state.New(types.EmptyRootHash, db)
+	if err != nil { t.Fatal(err) }
+	tip := "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	fingerprint := "1111111111111111111111111111111111111111111111111111111111111111"
+	if err := PublishCommittedConsensusSnapshot(root, "", tip, []byte("btc"), parent.Copy(), db, 3, false, fingerprint); err != nil { t.Fatal(err) }
+	manifestPath := filepath.Join(root, "generation-"+tip, "manifest.json")
+	data, err := os.ReadFile(manifestPath); if err != nil { t.Fatal(err) }
+	var manifest SnapshotManifest
+	if err := json.Unmarshal(data, &manifest); err != nil { t.Fatal(err) }
+	manifest.EVMStateRoot = "0x" + "2222222222222222222222222222222222222222222222222222222222222222"
+	data, err = json.Marshal(manifest); if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(manifestPath, data, 0600); err != nil { t.Fatal(err) }
+	if err := RecoverSnapshotPublication(root, "", tip); !errors.Is(err, ErrSnapshotCorrupt) {
+		t.Fatalf("tampered recovery root accepted: %v", err)
+	}
+	if _, _, _, err := ReadPublishedSnapshot(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("tampered recovery generation became canonical: %v", err)
+	}
+}
