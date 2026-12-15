@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title>Bitcoin Mainnet</title>
+  <desc>Orange circular mark with a white Bitcoin symbol, based on the logo approved by the project owner.</desc>
+  <circle cx="256" cy="256" r="250" fill="#F7931A"/>
+  <text x="256" y="354" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="350" font-weight="700" fill="#FFFFFF" transform="rotate(-10 256 256)">₿</text>
+</svg>
