@@ -41,7 +41,7 @@ func TestAssembleBlockArtifactsBuildsCanonicalRootsAndCumulativeGas(t *testing.T
 		t.Fatal("cumulative gas is not monotonic")
 	}
 	if got.TransactionsRoot != types.DeriveSha(txs, trie.NewStackTrie(nil)) ||
-		got.ReceiptsRoot != types.DeriveSha(got.Receipts, trieForTest()) {
+		got.ReceiptsRoot != types.DeriveSha(got.Receipts, trie.NewStackTrie(nil)) {
 		t.Fatal("derived transaction or receipt root is inconsistent")
 	}
 	if got.LogsBloom == (types.Bloom{}) {
