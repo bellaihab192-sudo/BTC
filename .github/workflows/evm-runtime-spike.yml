@@ -22,9 +22,11 @@ jobs:
           docker run --rm \
             -e CGO_ENABLED=0 \
             -v "$PWD:/workspace" \
-            -w /tmp/evm-spike \
+            -w /tmp \
             golang:1.22-alpine sh -euxc '
               apk add --no-cache git
+              mkdir -p /tmp/evm-spike
+              cd /tmp/evm-spike
               go mod init btc-evm-runtime-spike
               go get github.com/ethereum/go-ethereum@v1.14.13
               cat > runtime_compile_test.go <<EOF
