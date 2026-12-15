@@ -1,0 +1,21 @@
+{
+  "network_id": "btc-mainnet-v10",
+  "network_status": "mainnet_genesis_v10_candidate_not_launched",
+  "native_asset_id": "btc:native",
+  "symbol": "BTC",
+  "decimals": 8,
+  "address_prefix": "btc",
+  "max_supply_base_units": 2100000000000000,
+  "initial_reward_base_units": 3809532887,
+  "halving_interval_blocks": 210000,
+  "proof_of_work": "double_sha256",
+  "genesis_height": 0,
+  "genesis_timestamp_unix": 0,
+  "genesis_hash": "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31",
+  "consensus_note": "V10 candidate includes a canonical 5,000,000 BTC Genesis treasury output; reserve counts toward the 21,000,000 BTC hard cap. Candidate is not deployed as a public mainnet; RPC/P2P hardening, persistent-state migration approval and independent security review remain launch gates.",
+  "genesis_treasury_public_key": "9a6a4ded5ac47485524e394213d7c5102adda4a26bccb343f4655e264a81b2fb",
+  "genesis_treasury_address": "btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d",
+  "genesis_reserve_base_units": 500000000000000,
+  "genesis_reserve_status": "committed_to_v10_candidate_consensus_not_deployed",
+  "treasury_address_verification": "passed_sha256_of_raw_ed25519_public_key"
+}

@@ -1,0 +1,26 @@
+services:
+  btc-node:
+    build: .
+    image: btc-network-devnet:local
+    restart: unless-stopped
+    command: ["-data", "/var/lib/btc", "-listen", "0.0.0.0:8338", "-rpc", "0.0.0.0:8081"]
+    ports:
+      - "127.0.0.1:8338:8338"
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - btc-data:/var/lib/btc
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  btc-data:
