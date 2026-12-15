@@ -17,7 +17,7 @@ def once(old, new, label):
 
 once(
     '\t"bitcoin-core-v3/internal/core"\n',
-    '\t"bitcoin-core-v3/internal/core"\n\t"bitcoin-core-v3/internal/evm"\n',
+    '\t"bitcoin-core-v3/internal/core"\n\tevm "bitcoin-core-v3/internal/evm"\n',
     "EVM package import",
 )
 once(
