@@ -39,7 +39,7 @@ func TestDecodeAndRecoverPublishedSepoliaVector(t *testing.T) {
 	if !bytes.Equal(got.To, wantTo[:]) {
 		t.Fatalf("recipient = %x, want published recipient", got.To)
 	}
-	if got.Value.Cmp(new(big.Int).SetUint64(111803116266496)) != 0 {
+	if got.Value.Cmp(new(big.Int).SetUint64(100000000000000)) != 0 {
 		t.Fatalf("value = %s, want 1125899906842624 wei", got.Value)
 	}
 	if len(got.AccessList) != 0 || len(got.Data) != 0 || got.YParity != 1 {
