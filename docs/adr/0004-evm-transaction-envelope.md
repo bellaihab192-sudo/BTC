@@ -1,6 +1,6 @@
 # ADR-0004: EIP-1559 transaction envelope validation foundation
 
-- Status: Implemented as isolated validation code; not consensus-active
+- Status: Implemented and CI-tested as isolated validation code; not consensus-active
 - Parent source: `fix/v31-source-build-guard`
 - Network Chain ID: intentionally not selected
 - Production changes: none
@@ -20,6 +20,14 @@ Cryptographic dependencies are pinned exactly:
 - `github.com/decred/dcrd/dcrec/secp256k1/v4 v4.3.0`
 - `golang.org/x/crypto v0.31.0`
 
+## Verification
+
+- Full `go test ./...` passed, including `internal/evm/tx`, in GitHub Actions run `49461330838`.
+- Node binary compilation passed in the same run.
+- The source guard passed against the pinned tree in run `49461405799`.
+- Tests cover sender recovery, wrong Chain ID, access-list decoding, high-S rejection, unsupported legacy transactions, malformed/oversized envelopes, canonical RLP rejection, and the known Keccak-256 empty-input vector. A Go fuzz target seeds malformed typed envelopes and asserts the decoder never panics.
+- The signature fixture is generated in tests using the pinned secp256k1 implementation; independent external Ethereum transaction vectors remain a required next gate.
+
 ## Consensus boundary
 
 This package is intentionally isolated. It does not:
@@ -34,7 +42,7 @@ The expected Chain ID is an explicit argument. Unit tests use `1337` only as a l
 
 ## Required next implementation gates
 
-1. Run the full Go test suite and pinned Docker build with these dependencies.
+1. Complete the pinned Docker build with these dependencies and keep the result review-only.
 2. Add independent Ethereum execution test vectors for sender recovery, invalid RLP, wrong Chain ID, low-S, and access lists.
 3. Implement bounded transaction-pool admission with sender nonce queues and fee validation against explicit block context.
 4. Select and pin the exact EVM interpreter/fork only after Go compatibility, license, dependency and deterministic execution review.
