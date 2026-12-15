@@ -53,8 +53,6 @@ func TestAddBlockRejectedCandidateLeavesCanonicalStateUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
-		t.Fatalf("rejected candidate mutated canonical chain state
-before: %s
-after:  %s", before, after)
+		t.Fatalf("rejected candidate mutated canonical chain state\nbefore: %s\nafter:  %s", before, after)
 	}
 }
