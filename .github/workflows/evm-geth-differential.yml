@@ -29,5 +29,5 @@ jobs:
       - name: Differentially validate published EIP-1559 vector with go-ethereum
         working-directory: tools/evm-geth-differential
         run: |
-          go mod download
+          go mod tidy
           go test -v ./...
