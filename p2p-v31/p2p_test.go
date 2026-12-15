@@ -1,6 +1,7 @@
 package p2p
 
-import (\n\t"errors"
+import (
+	"errors"
 	"encoding/json"
 	"net"
 	"testing"
