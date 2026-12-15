@@ -42,16 +42,16 @@ else:
 
 tests = tests_path.read_text()
 if "TestOptionalEVMCommitmentPreservesLegacyBlockHash" not in tests:
-    imports = [
-        ('\t"crypto/rand"\n', '\t"bytes"\n\t"crypto/rand"\n'),
-        ('\t"crypto/rand"\n', '\t"crypto/rand"\n\t"encoding/json"\n'),
-        ('\t"testing"\n', '\t"strings"\n\t"testing"\n'),
-    ]
-    for old, new in imports:
-        if new.splitlines()[0] not in tests:
-            if old not in tests:
+    required_imports = {
+        '"bytes"': '\t"bytes"\\n',
+        '"encoding/json"': '\t"encoding/json"\\n',
+        '"strings"': '\t"strings"\\n',
+    }
+    for token, line in required_imports.items():
+        if token not in tests:
+            if '\\t"testing"\\n' not in tests:
                 raise SystemExit("test import insertion anchor not found")
-            tests = tests.replace(old, new, 1)
+            tests = tests.replace('\\t"testing"\\n', line + '\\t"testing"\\n', 1)
 
     anchor = "func TestWalletHistoryShowsConfirmedAndPending(t *testing.T) {"
     if tests.count(anchor) != 1:
