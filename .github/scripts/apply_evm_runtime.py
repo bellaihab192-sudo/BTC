@@ -10,6 +10,7 @@ source = repo / "tools/evm-execution-prototype"
 target = root / "internal/evm"
 files = [
     "runtime.go", "runtime_test.go",
+    "consensus_profile.go", "consensus_profile_test.go",
     "signed_transaction.go", "signed_transaction_test.go",
     "block_payload.go", "block_payload_test.go",
     "apply_transaction.go", "apply_transaction_test.go",
