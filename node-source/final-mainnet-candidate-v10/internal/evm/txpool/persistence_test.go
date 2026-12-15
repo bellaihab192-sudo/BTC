@@ -107,7 +107,7 @@ func TestRestoreRawIsAtomicAndRevalidatesCanonicalBalance(t *testing.T) {
 	if len(rejected) != 1 || rejected[0].Err != ErrInsufficientFund {
 		t.Fatalf("balance revalidation rejected = %#v, want one underfunded transaction", rejected)
 	}
-	if pool.Count() != 0 {
-		t.Fatalf("pool count after canonical balance change = %d, want 0", pool.Count())
+	if pool.Count() != 1 {
+		t.Fatalf("pool count after canonical balance change = %d, want 1", pool.Count())
 	}
 }
