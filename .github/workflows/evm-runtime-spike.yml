@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Checkout pinned integration branch
         uses: actions/checkout@v4
-      - name: Compile pinned upstream EVM execution and state packages
+      - name: Compile and execute pinned EVM runtime under Go 1.22
         run: |
           docker run --rm \
             -e CGO_ENABLED=0 \
@@ -33,10 +33,13 @@ jobs:
               package spike
 
               import (
+                "bytes"
                 "testing"
+                "github.com/ethereum/go-ethereum/common"
                 "github.com/ethereum/go-ethereum/core/state"
                 "github.com/ethereum/go-ethereum/core/types"
                 "github.com/ethereum/go-ethereum/core/vm"
+                "github.com/ethereum/go-ethereum/core/vm/runtime"
                 "github.com/ethereum/go-ethereum/params"
               )
 
@@ -46,6 +49,21 @@ jobs:
                 var _ *vm.EVM
                 var _ *params.ChainConfig
               }
+
+              // PUSH1 0x2a; PUSH1 0; MSTORE; RETURN 32 bytes.
+              // This executes real EVM bytecode, rather than only compiling imports.
+              func TestPinnedRuntimeExecutesBytecode(t *testing.T) {
+                code := common.FromHex("602a60005260206000f3")
+                output, _, err := runtime.Execute(code, nil, nil)
+                if err != nil {
+                  t.Fatalf("EVM execution failed: %v", err)
+                }
+                expected := make([]byte, 32)
+                expected[31] = 0x2a
+                if !bytes.Equal(output, expected) {
+                  t.Fatalf("unexpected EVM output: got %x want %x", output, expected)
+                }
+              }
               EOF
-              go test -mod=mod ./...
+              go test -mod=mod -v ./...
             '
