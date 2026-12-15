@@ -3,7 +3,7 @@
 Status: ENGINEERING SPECIFICATION — NOT IMPLEMENTED, NOT ACTIVATED.
 
 This document defines the minimum safe integration contract for the V10 Bitcoin node.
-It does not select production consensus parameters, change genesis, or authorize deployment.
+It does not change genesis or authorize deployment.
 
 ## 1. Consensus transition
 
@@ -80,18 +80,22 @@ missing or corrupt EVM generation; it must not silently reset EVM state to an em
 
 ## 5. Production profile gate
 
-No production EVM profile may be fabricated by code defaults. Before activation, the project
-must approve and freeze: numeric Chain ID, activation height, genesis EVM state root, supported
-fork schedule, gas limit, base-fee policy, blob policy, coinbase/beneficiary, difficulty mapping,
-and Bitcoin BLOCKHASH window semantics.
+The owner-approved production EVM Chain ID is the exact decimal value
+`5166209612270028405`. It is pinned by the strict profile validator in PR #42.
+Approval of this identifier does not by itself activate EVM, publish an RPC endpoint,
+or prove that a profile is loaded by the running node.
 
-The previously calculated Chain ID is a proposal only; it is not registered, reserved, or active.
-The node must verify eth_chainId equals the approved numeric Chain ID before publishing RPC
-configuration or wallet metadata.
+The remaining profile parameters must be explicitly frozen and fingerprinted before
+activation: activation height, genesis EVM state root, supported fork schedule, gas limit,
+base-fee policy, blob policy, coinbase/beneficiary, difficulty mapping, and Bitcoin
+BLOCKHASH window semantics. No defaults may be invented for consensus-critical values.
+The node must report the exact approved `eth_chainId` only when the profile is admitted,
+and must continue to report execution/consensus as disabled until the canonical transition
+is implemented and verified.
 
 ## 6. Release gates
 
 Do not remove the fail-closed guard, merge activation code, publish a production RPC endpoint,
 or enable token deployment, trading, deposits, or withdrawals until all tests above pass on
 the exact materialized production source and two independently operated nodes, and the
-production profile has been approved and fingerprinted.
+production profile has been approved, fingerprinted, and loaded.
