@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -28,7 +29,31 @@ type SnapshotManifest struct {
 	EVMSHA256 string `json:"evm_sha256"`
 }
 
+const (
+	maxSnapshotTipFileBytes = 128
+	maxSnapshotManifestBytes = 64 * 1024
+)
+
 var snapshotMu sync.Mutex
+
+func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	closeErr := f.Close()
+	if readErr != nil {
+		return nil, readErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, ErrSnapshotCorrupt
+	}
+	return data, nil
+}
 
 func validTipHash(s string) bool {
 	if len(s) != 64 { return false }
@@ -57,7 +82,7 @@ func syncDir(path string) error {
 }
 
 func readCurrentTip(root string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(root, "CURRENT"))
+	b, err := readBoundedFile(filepath.Join(root, "CURRENT"), maxSnapshotTipFileBytes)
 	if os.IsNotExist(err) { return "", nil }
 	if err != nil { return "", err }
 	tip := strings.TrimSpace(string(b))
@@ -113,7 +138,7 @@ func ReadPublishedSnapshot(root string) (SnapshotManifest, []byte, []byte, error
 	if err != nil { return SnapshotManifest{},nil,nil,err }
 	if tip == "" { return SnapshotManifest{},nil,nil,os.ErrNotExist }
 	dir := filepath.Join(root,"generation-"+tip)
-	mb, err := os.ReadFile(filepath.Join(dir,"manifest.json")); if err != nil { return SnapshotManifest{},nil,nil,err }
+	mb, err := readBoundedFile(filepath.Join(dir,"manifest.json"), maxSnapshotManifestBytes); if err != nil { return SnapshotManifest{},nil,nil,err }
 	var m SnapshotManifest
 	if err := json.Unmarshal(mb,&m); err != nil { return SnapshotManifest{},nil,nil,fmt.Errorf("%w: manifest: %v",ErrSnapshotCorrupt,err) }
 	btc, err := os.ReadFile(filepath.Join(dir,"bitcoin.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
@@ -138,7 +163,7 @@ func RecoverSnapshotPublication(root, expectedParent, newTip string) error {
 	if err != nil { return err }
 	if current != expectedParent { return ErrSnapshotParentMismatch }
 	dir := filepath.Join(root, "generation-"+newTip)
-	mb, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	mb, err := readBoundedFile(filepath.Join(dir, "manifest.json"), maxSnapshotManifestBytes)
 	if err != nil { return err }
 	var m SnapshotManifest
 	if err := json.Unmarshal(mb, &m); err != nil { return fmt.Errorf("%w: manifest: %v", ErrSnapshotCorrupt, err) }
