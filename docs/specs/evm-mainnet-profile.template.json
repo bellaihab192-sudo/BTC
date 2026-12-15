@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "profile_name": "btc-mainnet-embedded-evm",
+  "profile_version": 1,
+  "status": "DRAFT_NOT_ACTIVE",
+  "network_id": "btc-mainnet-v10",
+  "bitcoin_genesis_hash": null,
+  "evm": {
+    "chain_id": null,
+    "activation_height": null,
+    "genesis_state_root": null,
+    "execution_client": {
+      "name": "go-ethereum",
+      "version": null,
+      "execution_spec_revision": null,
+      "state_trie_scheme": null
+    },
+    "fork_schedule": [],
+    "transaction_types": ["0x02"],
+    "max_transactions_per_block": 256,
+    "max_encoded_payload_bytes": 2097152,
+    "gas": {
+      "initial_block_gas_limit": null,
+      "elasticity_multiplier": null,
+      "base_fee_change_denominator": null,
+      "initial_base_fee_per_gas": null,
+      "max_transaction_gas": null
+    },
+    "fees": {
+      "base_fee_policy": null,
+      "priority_fee_policy": null,
+      "fee_recipient_policy": null
+    },
+    "block_context": {
+      "blockhash_ancestor_window": null,
+      "difficulty_conversion": null,
+      "prev_randao_rule": null
+    },
+    "precompiles": []
+  },
+  "commitment": {
+    "encoding_version": null,
+    "encoding_spec": null,
+    "transaction_root_algorithm": null,
+    "state_root_algorithm": null,
+    "receipts_root_algorithm": null,
+    "logs_bloom_encoding": null,
+    "domain_separation": null
+  },
+  "activation": {
+    "operator_approval_reference": null,
+    "reviewed_profile_sha256": null,
+    "two_node_conformance_report": null,
+    "historical_regression_report": null
+  }
+}
