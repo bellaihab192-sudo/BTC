@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"errors"
 	"math/big"
+	"os"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -98,4 +100,32 @@ func (p ConsensusProfile) Fingerprint() (string, error) {
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+
+// LoadConsensusProfile reads an explicitly provisioned profile. Unknown fields,
+// missing fields, trailing JSON values, and invalid profiles are all rejected.
+func LoadConsensusProfile(path string) (ConsensusProfile, string, error) {
+	var profile ConsensusProfile
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return profile, "", err
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&profile); err != nil {
+		return ConsensusProfile{}, "", errors.Join(ErrInvalidConsensusProfile, err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("multiple JSON values in consensus profile")
+		}
+		return ConsensusProfile{}, "", errors.Join(ErrInvalidConsensusProfile, err)
+	}
+	fingerprint, err := profile.Fingerprint()
+	if err != nil {
+		return ConsensusProfile{}, "", err
+	}
+	return profile, fingerprint, nil
 }
