@@ -1,0 +1,32 @@
+name: Brand and token metadata validation
+
+on:
+  pull_request:
+    paths:
+      - "assets/brand/**"
+      - "docs/brand-and-token-metadata.md"
+      - "schemas/evm-token-metadata.schema.json"
+      - ".github/workflows/brand-metadata.yml"
+  push:
+    branches:
+      - "feature/official-network-logo-metadata"
+    paths:
+      - "assets/brand/**"
+      - "docs/brand-and-token-metadata.md"
+      - "schemas/evm-token-metadata.schema.json"
+      - ".github/workflows/brand-metadata.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON metadata schema syntax
+        run: python -m json.tool schemas/evm-token-metadata.schema.json > /dev/null
+      - name: Validate SVG XML
+        run: python -c "import xml.etree.ElementTree as ET; ET.parse('assets/brand/bitcoin-mainnet.svg')"
+      - name: Verify documented SHA-256 for SVG
+        run: |
+          expected="cc195e060d1df2b6eccbdcc0cb388eea6c4898b9f5c0c66d20b6b58335bb4fcd"
+          actual="$(sha256sum assets/brand/bitcoin-mainnet.svg | cut -d ' ' -f 1)"
+          test "$actual" = "$expected"

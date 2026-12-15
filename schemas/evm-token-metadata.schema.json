@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bitcoin Mainnet EVM Token Metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "symbol", "chainId", "contractAddress", "decimals", "logoURI", "logoSha256", "assetType"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "symbol": { "type": "string", "minLength": 1 },
+    "chainId": { "type": "integer", "minimum": 1 },
+    "contractAddress": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+    "decimals": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "logoURI": { "type": "string", "format": "uri" },
+    "logoSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "assetType": { "const": "evm-token" },
+    "networkName": { "const": "Bitcoin Mainnet" },
+    "nativeAssetSymbol": { "const": "BTC" }
+  }
+}
