@@ -22,7 +22,7 @@ jobs:
           fetch-depth: 0
       - name: Download and verify complete patched build source
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/final-source-artifact
