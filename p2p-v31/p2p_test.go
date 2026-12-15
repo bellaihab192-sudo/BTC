@@ -49,6 +49,33 @@ func TestLongerValidBranchTriggersReorgCallback(t *testing.T) {
 	if len(local.Blocks) != 3 { t.Fatalf("expected adopted height 2, got %d blocks", len(local.Blocks)) }
 	if !called { t.Fatal("expected reorg callback") }
 }
+
+func TestReorgReplacesEntireConsensusDerivedState(t *testing.T) {
+	local := core.NewGenesis(1)
+	if _, err := local.Mine("btclocal", nil); err != nil { t.Fatal(err) }
+	// These deliberately stale indexes must disappear when the new branch is replayed.
+	local.AMMPools["stale-pool"] = core.AMMPoolRegistration{ID: "stale-pool"}
+	local.AMMFeeAccrued = map[string]int64{"stale-pool|btc:native": 17}
+	local.AMMFeeClaims = map[string]int64{"stale-pool|btc:native|btcowner": 11}
+	local.AMMFeeRemainder = map[string]int64{"stale-pool|btc:native": 3}
+
+	remote := core.NewGenesis(1)
+	if _, err := remote.Mine("btcremote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btcremote", nil); err != nil { t.Fatal(err) }
+
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err != nil { t.Fatalf("valid heavier chain rejected: %v", err) }
+	if len(local.Blocks) != 3 { t.Fatalf("expected remote height 2, got %d blocks", len(local.Blocks)) }
+	if len(local.AMMPools) != 0 || len(local.AMMFeeAccrued) != 0 ||
+		len(local.AMMFeeClaims) != 0 || len(local.AMMFeeRemainder) != 0 {
+		t.Fatalf("stale consensus indexes survived reorg: pools=%v accrued=%v claims=%v remainder=%v",
+			local.AMMPools, local.AMMFeeAccrued, local.AMMFeeClaims, local.AMMFeeRemainder)
+	}
+	if local.Issued != remote.Issued || len(local.UTXOs) != len(remote.UTXOs) {
+		t.Fatal("adopted chain state differs from the fully replayed peer state")
+	}
+}
+
 func TestRejectsRemoteChainWithDifferentDifficulty(t *testing.T) {
 	local, remote := core.NewGenesis(1), core.NewGenesis(2)
 	if _, err := remote.Mine("btcremote", nil); err != nil { t.Fatal(err) }
