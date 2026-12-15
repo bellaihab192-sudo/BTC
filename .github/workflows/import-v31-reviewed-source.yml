@@ -47,7 +47,7 @@ jobs:
           rows = []
           for path in sorted(p for p in root.rglob("*") if p.is_file()):
               rel = path.as_posix()
-              rows.append(rel.encode() + b"\\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"\\n")
+              rows.append(rel.encode() + b"\0" + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"\n")
           print(hashlib.sha256(b"".join(rows)).hexdigest())
           PY
           )"
