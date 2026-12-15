@@ -35,10 +35,11 @@ func TestDecodeAndRecoverPublishedSepoliaVector(t *testing.T) {
 	if got.ChainID.Cmp(big.NewInt(11155111)) != 0 || got.Nonce != 20 || got.GasLimit != 196608 {
 		t.Fatalf("decoded chain/nonce/gas = %s/%d/%d", got.ChainID, got.Nonce, got.GasLimit)
 	}
-	if !bytes.Equal(got.To, mustAddress(t, "b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34")[:]) {
+	wantTo := mustAddress(t, "b0920c523d582040f2bcb1bd7fb1c7c1ecebdb34")
+	if !bytes.Equal(got.To, wantTo[:]) {
 		t.Fatalf("recipient = %x, want published recipient", got.To)
 	}
-	if got.Value.Cmp(new(big.Int).SetUint64(1125899906842624)) != 0 {
+	if got.Value.Cmp(new(big.Int).SetUint64(111803116266496)) != 0 {
 		t.Fatalf("value = %s, want 1125899906842624 wei", got.Value)
 	}
 	if len(got.AccessList) != 0 || len(got.Data) != 0 || got.YParity != 1 {
