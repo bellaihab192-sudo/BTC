@@ -22,17 +22,22 @@ jobs:
           ref: fix/v31-source-build-guard
           fetch-depth: 0
 
-      - name: Download the previously reviewed artifact
+      - name: Download and verify the previously reviewed artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          mkdir -p /tmp/review-artifact
           gh run download 49427923243 \
             --repo "${GITHUB_REPOSITORY}" \
             --name btc-node-source-review \
             --dir /tmp/review-artifact
-          test -f /tmp/review-artifact/Dockerfile
-          cd /tmp/review-artifact
+          echo "Downloaded artifact layout:"
+          find /tmp/review-artifact -maxdepth 3 -type f | head -80
+          dockerfile="$(find /tmp/review-artifact -type f -name Dockerfile -print -quit)"
+          test -n "$dockerfile"
+          root="$(dirname "$dockerfile")"
+          cd "$root"
           count="$(find . -type f | wc -l | tr -d ' ')"
           test "$count" = "65"
           digest="$(python3 - <<'PY'
@@ -46,14 +51,16 @@ jobs:
           print(hashlib.sha256(b"".join(rows)).hexdigest())
           PY
           )"
+          echo "Calculated reviewed source tree digest: $digest"
           test "$digest" = "bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6"
-          echo "Verified reviewed source tree: $digest"
 
       - name: Import without modifying source files
         run: |
           set -euo pipefail
+          dockerfile="$(find /tmp/review-artifact -type f -name Dockerfile -print -quit)"
+          root="$(dirname "$dockerfile")"
           mkdir -p node-source/reviewed-mainnet-candidate-v10
-          cp -a /tmp/review-artifact/. node-source/reviewed-mainnet-candidate-v10/
+          cp -a "$root"/. node-source/reviewed-mainnet-candidate-v10/
           test "$(find node-source/reviewed-mainnet-candidate-v10 -type f | wc -l | tr -d ' ')" = "65"
           git status --short
 
