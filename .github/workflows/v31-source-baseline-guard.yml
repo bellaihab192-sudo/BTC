@@ -1,0 +1,38 @@
+name: V31 source baseline guard
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - v31-two-node-integration-gate
+      - fix/v31-source-build-guard
+
+permissions:
+  contents: read
+
+jobs:
+  reject-legacy-archive-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a pinned V31 source build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -RIn --exclude-dir=.git --exclude='*.md' \
+            -E 'bitcoin_btc_v29_final_launch_gate\\.zip|v29_final_launch_gate' \
+            Dockerfile .github 2>/dev/null; then
+            echo "::error::Build still depends on the legacy V29 archive. Replace it with a complete, pinned V31 source tree before any release build."
+            exit 1
+          fi
+          echo "No legacy V29 archive reference found in build inputs."
+      - name: Require explicit V31 source lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f SOURCE_BASELINE.lock
+          grep -Eq '^source_ref=v31-[A-Za-z0-9._/-]+$' SOURCE_BASELINE.lock
+          grep -Eq '^source_commit=[0-9a-f]{40}$' SOURCE_BASELINE.lock
+          grep -Eq '^source_tree_sha256=[0-9a-f]{64}$' SOURCE_BASELINE.lock
+          echo "Pinned V31 source lock format is present."
