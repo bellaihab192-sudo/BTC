@@ -8,6 +8,7 @@ on:
       - '.github/scripts/apply_evm_runtime.py'
       - '.github/scripts/apply_evm_consensus_guard.py'
       - '.github/scripts/apply_evm_store_recovery_test.py'
+      - '.github/scripts/apply_evm_profile_admission.py'
       - 'tools/node-store-tests/store_load_evm_guard_test.go'
       - 'tools/evm-execution-prototype/**'
       - 'node-source/reviewed-mainnet-candidate-v10/**'
@@ -74,6 +75,8 @@ jobs:
           python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT"
           # Verify store.Load never silently resets an EVM-bearing canonical chain.
           python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT"
+          # Admit only an explicitly provisioned, fully validated EVM profile; do not activate execution.
+          python3 .github/scripts/apply_evm_profile_admission.py "$ROOT"
 
           test -f "$ROOT/internal/p2p/p2p_integration_test.go"
           test -f "$ROOT/internal/bridgejournal/observer_sync.go"
