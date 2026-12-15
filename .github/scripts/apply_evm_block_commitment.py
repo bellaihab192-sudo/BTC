@@ -29,11 +29,37 @@ type Block struct {
 
 tests = tests_path.read_text()
 if "TestOptionalEVMCommitmentPreservesLegacyBlockHash" not in tests:
+    if '"bytes"' not in tests:
+        tests = tests.replace('\t"crypto/rand"\n', '\t"bytes"\n\t"crypto/rand"\n', 1)
     if '"encoding/json"' not in tests:
         tests = tests.replace('\t"crypto/rand"\n', '\t"crypto/rand"\n\t"encoding/json"\n', 1)
     if '"strings"' not in tests:
         tests = tests.replace('\t"testing"\n', '\t"strings"\n\t"testing"\n', 1)
-    anchor = "func TestWalletHistoryShowsConfirmedAndPending(t *testing.T) {"
+    anchor = "
+func TestEVMCommitmentCarriesOrderedSignedTransactionPayloads(t *testing.T) {
+	chain := NewGenesis(12)
+	block := chain.Blocks[0]
+	block.EVM = &EVMBlockCommitment{
+		Version: 1,
+		Transactions: [][]byte{{0x02, 0xc0}, {0x02, 0xc1}},
+		StateRoot: "state-root",
+	}
+	encoded, err := json.Marshal(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Block
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.EVM == nil || len(decoded.EVM.Transactions) != 2 ||
+		!bytes.Equal(decoded.EVM.Transactions[0], []byte{0x02, 0xc0}) ||
+		!bytes.Equal(decoded.EVM.Transactions[1], []byte{0x02, 0xc1}) {
+		t.Fatal("ordered EVM transaction payloads did not round-trip")
+	}
+}
+
+func TestWalletHistoryShowsConfirmedAndPending(t *testing.T) {"
     if tests.count(anchor) != 1:
         raise SystemExit("expected exactly one wallet-history test insertion anchor")
     addition = """func TestOptionalEVMCommitmentPreservesLegacyBlockHash(t *testing.T) {
