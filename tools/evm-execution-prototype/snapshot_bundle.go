@@ -171,7 +171,7 @@ func ReadPublishedSnapshot(root string) (SnapshotManifest, []byte, []byte, error
 	if err := json.Unmarshal(mb,&m); err != nil { return SnapshotManifest{},nil,nil,fmt.Errorf("%w: manifest: %v",ErrSnapshotCorrupt,err) }
 	btc, err := os.ReadFile(filepath.Join(dir,"bitcoin.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
 	evm, err := os.ReadFile(filepath.Join(dir,"evm.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
-	if (m.Version != 1 && m.Version != 2) || m.NewTip != tip || digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint))) {
+	if (m.Version != 1 && m.Version != 2) || m.NewTip != tip || digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint) || !validConsensusSnapshotPayload(m, evm))) {
 		return SnapshotManifest{},nil,nil,ErrSnapshotCorrupt
 	}
 	return m,btc,evm,nil
