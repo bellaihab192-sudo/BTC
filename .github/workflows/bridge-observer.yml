@@ -4,7 +4,7 @@ on:
     paths:
       - "bridge-observer/**"
       - "bridgejournal/**"
-      - "node-source/reviewed-mainnet-candidate-v10/**"
+      - "node-source/final-mainnet-candidate-v10/**"
       - ".github/scripts/patch_gross_chain_observer.py"
       - "Dockerfile"
       - ".github/workflows/bridge-observer.yml"
@@ -22,12 +22,12 @@ jobs:
       - name: Export production Go source for integration review
         run: |
           set -euo pipefail
-          ROOT="node-source/reviewed-mainnet-candidate-v10"
+          ROOT="node-source/final-mainnet-candidate-v10"
           test -f "$ROOT/go.mod"
           test -f "$ROOT/cmd/node/main.go"
           echo "Production root: $ROOT"
           echo "Go modules:"
-          find node-source/reviewed-mainnet-candidate-v10 -name go.mod -print
+          find node-source/final-mainnet-candidate-v10 -name go.mod -print
           echo "Production Go packages:"
           find "$ROOT" -type f -name '*.go' | sed "s#^$ROOT/##" | sort | head -250
           find "$ROOT" -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -print0 | tar --null -T - -czf /tmp/btc-production-go-source.tar.gz
