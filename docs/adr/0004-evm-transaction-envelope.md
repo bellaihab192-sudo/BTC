@@ -25,6 +25,7 @@ Cryptographic dependencies are pinned exactly:
 - Full `go test ./...` passed, including `internal/evm/tx`, in GitHub Actions run `49461330838`.
 - Node binary compilation passed in the same run.
 - The source guard passed against the pinned tree in run `49461405799`.
+- The production-shaped Docker image built successfully without deployment in run `49461405790`.
 - Tests cover sender recovery, wrong Chain ID, access-list decoding, high-S rejection, unsupported legacy transactions, malformed/oversized envelopes, canonical RLP rejection, and the known Keccak-256 empty-input vector. A Go fuzz target seeds malformed typed envelopes and asserts the decoder never panics.
 - The signature fixture is generated in tests using the pinned secp256k1 implementation; independent external Ethereum transaction vectors remain a required next gate.
 
@@ -42,7 +43,7 @@ The expected Chain ID is an explicit argument. Unit tests use `1337` only as a l
 
 ## Required next implementation gates
 
-1. Complete the pinned Docker build with these dependencies and keep the result review-only.
+1. Add independent Ethereum transaction vectors and cross-implementation differential tests.
 2. Add independent Ethereum execution test vectors for sender recovery, invalid RLP, wrong Chain ID, low-S, and access lists.
 3. Implement bounded transaction-pool admission with sender nonce queues and fee validation against explicit block context.
 4. Select and pin the exact EVM interpreter/fork only after Go compatibility, license, dependency and deterministic execution review.
