@@ -198,7 +198,7 @@ func RecoverSnapshotPublication(root, expectedParent, newTip string) error {
 	btc, err := os.ReadFile(filepath.Join(dir, "bitcoin.snapshot")); if err != nil { return err }
 	evm, err := os.ReadFile(filepath.Join(dir, "evm.snapshot")); if err != nil { return err }
 	if (m.Version != 1 && m.Version != 2) || m.ParentTip != expectedParent || m.NewTip != newTip ||
-		digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint))) {
+		digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint) || !validConsensusSnapshotPayload(m, evm))) {
 		return ErrSnapshotCorrupt
 	}
 	tmp := filepath.Join(root, ".CURRENT.recovery.tmp")
