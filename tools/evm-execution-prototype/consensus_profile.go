@@ -49,6 +49,14 @@ func canonicalUnsignedDecimal(value string, allowZero bool) bool {
 	return ok && n.Sign() >= 0 && (allowZero || n.Sign() > 0) && n.String() == value
 }
 
+func canonicalUnsignedDecimalWithinBits(value string, allowZero bool, maxBits int) bool {
+	if !canonicalUnsignedDecimal(value, allowZero) {
+		return false
+	}
+	n, _ := new(big.Int).SetString(value, 10)
+	return maxBits > 0 && n.BitLen() <= maxBits
+}
+
 func validHexBytes(value string, size int) bool {
 	value = strings.TrimPrefix(value, "0x")
 	if len(value) != size*2 {
@@ -62,7 +70,7 @@ func validHexBytes(value string, size int) bool {
 // production Chain IDs, activation heights, fee rules, or fork activations.
 func (p ConsensusProfile) Validate() error {
 	if p.Version != 1 || p.NetworkID != "btc-mainnet-v10" ||
-		!canonicalUnsignedDecimal(p.ChainID, false) || p.ActivationHeight == nil ||
+		!canonicalUnsignedDecimalWithinBits(p.ChainID, false, 256) || p.ActivationHeight == nil ||
 		!validHexBytes(p.GenesisStateRoot, 32) || p.GasLimit == 0 ||
 		!common.IsHexAddress(p.Coinbase) || !canonicalUnsignedDecimal(p.Difficulty, true) ||
 		!canonicalUnsignedDecimal(p.BaseFee, true) || !canonicalUnsignedDecimal(p.BlobBaseFee, true) ||
