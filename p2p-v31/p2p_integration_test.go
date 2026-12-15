@@ -17,7 +17,9 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	}
 	defer ln.Close()
 
+	receivedTx := make(chan core.Transaction, 1)
 	nodeA := New("node-a", core.NewGenesis(1), nil)
+	nodeA.OnTransaction = func(tx core.Transaction) error { receivedTx <- tx; return nil }
 	serverDone := make(chan struct{})
 	go func() {
 		defer close(serverDone)
@@ -63,4 +65,16 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	nodeA.Mu.Unlock()
 	t.Fatalf("node A did not adopt node B block: got height=%d hash=%s; want height=%d hash=%s",
 		gotHeight, gotHash, wantHeight, wantHash)
+	}
+
+	tx := core.Transaction{ID: "v31-two-node-integration-tx"}
+	nodeB.BroadcastTransaction(tx)
+	select {
+	case got := <-receivedTx:
+		if got.ID != tx.ID {
+			t.Fatalf("node A received transaction %q, want %q", got.ID, tx.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("node A did not receive transaction broadcast from node B")
+	}
 }
