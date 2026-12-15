@@ -24,6 +24,7 @@ var (
 	ErrSenderPoolFull   = errors.New("EVM sender queue is full")
 	ErrReplacementFee   = errors.New("replacement transaction does not satisfy fee bump")
 	ErrGasLimit         = errors.New("EVM transaction gas limit exceeds block limit")
+	ErrIntrinsicGas     = errors.New("EVM transaction gas limit is below intrinsic gas")
 )
 
 // AccountReader must return a consistent canonical EVM account snapshot.
@@ -40,6 +41,7 @@ type Config struct {
 	MaxNonceGap         uint64
 	PriceBumpPercent    uint64
 	MinimumPriorityFee  *big.Int
+	IntrinsicGas        func(*evmtx.Decoded) (uint64, error)
 }
 
 type Pool struct {
@@ -54,7 +56,7 @@ type Pool struct {
 func New(cfg Config, state AccountReader) (*Pool, error) {
 	if cfg.ChainID == nil || cfg.ChainID.Sign() <= 0 || cfg.BaseFee == nil || cfg.BaseFee.Sign() < 0 ||
 		cfg.BlockGasLimit == 0 || cfg.MaxTransactions <= 0 || cfg.MaxPerSender <= 0 ||
-		cfg.MaxNonceGap == 0 || state == nil {
+		cfg.MaxNonceGap == 0 || state == nil || cfg.IntrinsicGas == nil {
 		return nil, ErrConfig
 	}
 	if cfg.PriceBumpPercent == 0 {
@@ -81,6 +83,8 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, err
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if decoded.GasLimit > p.cfg.BlockGasLimit {
 		return [32]byte{}, ErrGasLimit
 	}
@@ -90,9 +94,10 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	if decoded.MaxPriorityFeePerGas.Cmp(p.cfg.MinimumPriorityFee) < 0 {
 		return [32]byte{}, ErrUnderpriced
 	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	intrinsic, intrinsicErr := p.cfg.IntrinsicGas(decoded)
+	if intrinsicErr != nil || decoded.GasLimit < intrinsic {
+		return [32]byte{}, ErrIntrinsicGas
+	}
 	if _, exists := p.byHash[decoded.Hash]; exists {
 		return decoded.Hash, ErrAlreadyKnown
 	}
@@ -238,6 +243,20 @@ func (p *Pool) SelectForBlock(gasLimit uint64, maxCount int) [][]byte {
 		cursors[chosen.Sender] = chosen.Nonce + 1
 	}
 	return selected
+}
+
+
+ // SetBlockContext updates the base fee and gas ceiling for the next candidate
+ // block. Chain ID and intrinsic-gas rules remain immutable for this pool.
+func (p *Pool) SetBlockContext(baseFee *big.Int, blockGasLimit uint64) error {
+	if baseFee == nil || baseFee.Sign() < 0 || blockGasLimit == 0 {
+		return ErrConfig
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cfg.BaseFee = new(big.Int).Set(baseFee)
+	p.cfg.BlockGasLimit = blockGasLimit
+	return nil
 }
 
 func (p *Pool) RemoveIncluded(hashes [][32]byte) {
