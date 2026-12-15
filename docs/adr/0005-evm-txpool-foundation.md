@@ -25,6 +25,7 @@ The intrinsic-gas function is injected as an explicit deterministic policy. This
 - Full `go test ./...` passed, including `internal/evm/txpool`, in run `49461711737`.
 - Node binary compilation passed in the same run.
 - Source baseline guard passed against the pinned source tree in run `49461819146`.
+- Production-shaped Docker image built successfully without deployment in run `49461819176`.
 - Source tree SHA-256: `152eacb07ca4c0f8890f4faf7e8db915b07a721d907cbc36a9e1181e86af29db`.
 - Tests cover contiguous nonce selection, effective-tip ordering, replacement bump, stale/gapped nonce rejection, underpriced fee, insufficient maximum-cost balance, block/intrinsic gas limits, pool capacity, and block-context updates.
 
@@ -36,7 +37,7 @@ No production Chain ID is selected. Tests use Chain ID 1337 only as a fixture. E
 
 ## Required next gates
 
-1. Complete the pinned production-shaped Docker build without deployment.
+1. Add differential tests against independent Ethereum clients and official transaction vectors.
 2. Add differential tests against independent Ethereum clients and official transaction vectors.
 3. Add reorg-aware txpool revalidation and durable pending-transaction storage.
 4. Define deterministic base-fee evolution and block transaction ordering as consensus rules.
