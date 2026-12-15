@@ -1,0 +1,8 @@
+# Immutable reviewed source snapshot; not a public-mainnet release approval.
+source_ref=reviewed-mainnet-candidate-v10
+source_commit=f4d574df615d26efda2c61b292cbaabd1a83b21d
+source_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
+source_artifact_run=49427923243
+source_artifact_id=16826933875
+source_provenance=archive-derived-reviewed-snapshot
+network_status=mainnet_genesis_v10_candidate_not_launched
