@@ -3,6 +3,8 @@ package core
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +69,44 @@ func TestNetworkIdentityAndGenesisAreStable(t *testing.T) {
 	}
 	if Symbol != "BTC" || AssetID != "btc:native" || AddressPrefix != "btc" {
 		t.Fatal("native BTC identity mismatch")
+	}
+}
+
+func TestOptionalEVMCommitmentPreservesLegacyBlockHash(t *testing.T) {
+	chain := NewGenesis(12)
+	genesis := chain.Blocks[0]
+	if genesis.Hash != "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31" {
+		t.Fatalf("legacy genesis hash changed: %s", genesis.Hash)
+	}
+	encoded, err := json.Marshal(genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "\"evm\"") {
+		t.Fatal("nil EVM commitment must be omitted from legacy block encoding")
+	}
+	if got := blockHash(genesis); got != genesis.Hash {
+		t.Fatalf("legacy block hash changed with nil EVM commitment: %s", got)
+	}
+}
+
+func TestEVMCommitmentIsIncludedInBlockHash(t *testing.T) {
+	chain := NewGenesis(12)
+	block := chain.Blocks[0]
+	legacyHash := blockHash(block)
+	block.EVM = &EVMBlockCommitment{
+		Version: 1, StateRoot: "state-root", TransactionsRoot: "tx-root",
+		ReceiptsRoot: "receipt-root", LogsBloom: "bloom", GasUsed: 21000,
+	}
+	encoded, err := json.Marshal(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), "\"evm\"") {
+		t.Fatal("non-nil EVM commitment missing from block encoding")
+	}
+	if got := blockHash(block); got == legacyHash {
+		t.Fatal("EVM commitment must affect the block hash")
 	}
 }
 
