@@ -19,16 +19,21 @@ func TestAuthenticatedRPCHandler(t *testing.T) {
 		token  string
 		want   int
 	}{
-		{"health is public read only", http.MethodGet, "/health", "", http.StatusNoContent},
-		{"bitcoin status is public read only", http.MethodGet, "/api/v1/bitcoin/mainnet/status", "", http.StatusNoContent},
-		{"bitcoin status mutation is protected", http.MethodPost, "/api/v1/bitcoin/mainnet/status", "", http.StatusUnauthorized},
-		{"bitcoin raw broadcast is protected", http.MethodPost, "/api/v1/bitcoin/mainnet/broadcast", "", http.StatusUnauthorized},
-		{"bitcoin raw broadcast accepts valid token", http.MethodPost, "/api/v1/bitcoin/mainnet/broadcast", "test-secret", http.StatusNoContent},
-		{"native transaction submission is protected", http.MethodPost, "/tx", "", http.StatusUnauthorized},
+		{"public website", http.MethodGet, "/", "", http.StatusNoContent},
+		{"public wallet page", http.MethodGet, "/wallet", "", http.StatusNoContent},
+		{"public wallet balance", http.MethodGet, "/api/v1/wallet/balance", "", http.StatusNoContent},
+		{"public read-only Bitcoin status", http.MethodGet, "/api/v1/bitcoin/mainnet/status", "", http.StatusNoContent},
+		{"public native signed transaction submission", http.MethodPost, "/tx", "", http.StatusNoContent},
+		{"public health is read only", http.MethodGet, "/health", "", http.StatusNoContent},
+		{"Bitcoin status mutation is protected", http.MethodPost, "/api/v1/bitcoin/mainnet/status", "", http.StatusUnauthorized},
+		{"Bitcoin raw broadcast is protected", http.MethodPost, "/api/v1/bitcoin/mainnet/broadcast", "", http.StatusUnauthorized},
+		{"Bitcoin raw broadcast accepts operator token", http.MethodPost, "/api/v1/bitcoin/mainnet/broadcast", "test-secret", http.StatusNoContent},
 		{"mining start is protected", http.MethodPost, "/api/v1/mining/start", "", http.StatusUnauthorized},
+		{"mining stop is protected", http.MethodPost, "/api/v1/mining/stop", "", http.StatusUnauthorized},
 		{"peer synchronization is protected", http.MethodGet, "/peer", "", http.StatusUnauthorized},
-		{"wrong token is rejected", http.MethodGet, "/chain", "wrong-secret", http.StatusUnauthorized},
-		{"valid token permits private route", http.MethodGet, "/chain", "test-secret", http.StatusNoContent},
+		{"unknown route is protected", http.MethodGet, "/internal/debug", "", http.StatusUnauthorized},
+		{"wrong token is rejected", http.MethodGet, "/chain/private", "wrong-secret", http.StatusUnauthorized},
+		{"valid token permits private route", http.MethodGet, "/chain/private", "test-secret", http.StatusNoContent},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
