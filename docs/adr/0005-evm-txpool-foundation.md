@@ -28,6 +28,7 @@ The intrinsic-gas function is injected as an explicit deterministic policy. This
 - Source baseline guard passed against the pinned source tree in run `49461819146`.
 - Production-shaped Docker image built successfully without deployment in run `49461819176`.
 - Source tree SHA-256: `152eacb07ca4c0f8890f4faf7e8db915b07a721d907cbc36a9e1181e86af29db`.
+- Transaction decoding is checked against an independently published signed Sepolia EIP-1559 example (raw envelope, recovered sender, and transaction hash) from *Mastering Ethereum*, 2nd edition; the vector is pinned to test-only Chain ID 11155111 and does not set a production Chain ID. Reference: https://mastering-ethereum.doge.tg/chapters/transactions.html.
 - Reorg revalidation now rebuilds the in-memory pool against replacement canonical account state, dropping stale nonces and transactions that no longer meet balance/fee rules; this remains an explicit caller-controlled operation, not an automatic consensus hook.
 - Tests cover reorg stale-nonce and reduced-balance eviction, contiguous nonce selection, effective-tip ordering, replacement bump, stale/gapped nonce rejection, underpriced fee, insufficient maximum-cost balance, block/intrinsic gas limits, pool capacity, and block-context updates.
 
