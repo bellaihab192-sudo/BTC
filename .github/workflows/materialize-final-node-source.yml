@@ -6,6 +6,7 @@ on:
       - '.github/workflows/materialize-final-node-source.yml'
       - '.github/scripts/apply_evm_block_commitment.py'
       - '.github/scripts/apply_evm_runtime.py'
+      - '.github/scripts/apply_evm_consensus_guard.py'
       - 'tools/evm-execution-prototype/**'
       - 'node-source/reviewed-mainnet-candidate-v10/**'
   push:
@@ -66,6 +67,8 @@ jobs:
           python3 .github/scripts/apply_evm_block_commitment.py "$ROOT"
           # Add the reviewed EVM execution engine to the node source tree.
           python3 .github/scripts/apply_evm_runtime.py "$ROOT"
+          # Reject EVM commitments until AddBlock can validate execution and state roots.
+          python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT"
 
           test -f "$ROOT/internal/p2p/p2p_integration_test.go"
           test -f "$ROOT/internal/bridgejournal/observer_sync.go"
@@ -76,7 +79,7 @@ jobs:
           base_snapshot=reviewed-mainnet-candidate-v10
           base_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
           recipe_commit=$GITHUB_SHA
-          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,evm-block-commitment-v1,evm-runtime-geth-v1
+          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,evm-block-commitment-v1,evm-runtime-geth-v1,evm-consensus-fail-closed-v1
           status=mainnet_genesis_v10_candidate_not_launched
           EOF
 
