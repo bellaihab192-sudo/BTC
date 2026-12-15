@@ -11,6 +11,7 @@ target = root / "internal/evm"
 files = [
     "runtime.go", "runtime_test.go",
     "signed_transaction.go", "signed_transaction_test.go",
+    "block_payload.go", "block_payload_test.go",
     "apply_transaction.go", "apply_transaction_test.go",
     "receipts.go", "receipts_test.go",
     "block_transition.go", "block_transition_test.go",
