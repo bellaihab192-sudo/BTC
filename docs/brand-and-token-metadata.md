@@ -2,28 +2,33 @@
 
 ## Approved brand asset
 
-The project owner approved the supplied orange circular mark with a white Bitcoin symbol as the logo for:
+The project owner explicitly approved the supplied orange circular mark with a white Bitcoin symbol for:
 - the Bitcoin Mainnet network identity;
 - the native BTC asset identity; and
-- the default logo for EVM-issued assets created through the project's EVM layer, unless a token-specific logo is explicitly approved.
+- the default logo for EVM-issued assets, unless a token-specific logo is separately approved.
 
-The SVG in `assets/brand/bitcoin-mainnet.svg` is a scalable web rendition of the approved mark. The uploaded source was detected as WebP data despite its `.png` filename.
+The scalable SVG at `assets/brand/bitcoin-mainnet.svg` is a traced vector rendition of the supplied image. The original uploaded PNG is the visual source of truth.
 
-Source upload SHA-256: `c16d3b84acfce05678568fe412bb82a02767cd91bf9fc151ce3478c3e005cce0`
+Original uploaded PNG SHA-256: `7d7bf051620df6b47df7d931ace90c2c28782d5a123d7faa9480770e359f26da`
 
-Normalized PNG rendition SHA-256 (for audit/reference): `7d7bf051620df6b47df7d931ace90c2c28782d5a123d7faa9480770e359f26da`
+Traced SVG SHA-256: `cc195e060d1df2b6eccbdcc0cb388eea6c4898b9f5c0c66d20b6b58335bb4fcd`
 
-SVG rendition SHA-256: `25d7ea3e78d79c037c9938be79e69a1e1d1ebe95f05f31404d2c4b0c1d0852f1`
+## Identity and logo rules
 
-## Identity rules
+1. Network identity and native BTC asset identity may share this approved logo, but they remain separate metadata records.
+2. Native BTC is the chain-native asset. It does not acquire an EVM contract address merely because an EVM execution layer is added.
+3. Every EVM token is a separate asset identified by `(chainId, contractAddress)`. Its metadata must include its own name, symbol, decimals, logo URI, and SHA-256 fingerprint of the logo file.
+4. The approved mark is the default EVM-token logo when no token-specific logo is supplied and approved. Sharing the logo does not make an EVM token native BTC.
+5. A token-specific logo, when approved, replaces the default logo only for that token's metadata record; it must not overwrite the network or native BTC logo.
+6. External wallets and exchanges display logos only after they accept and verify the relevant network/token metadata. A repository change cannot guarantee third-party listing or display.
+7. Do not publish an EVM token listing until its Chain ID and deployed contract address are known and verified. Never invent either value.
 
-1. Network branding and native BTC branding may use the approved logo, but they remain separate metadata records.
-2. Native BTC is the chain's native asset. It does not acquire an EVM contract address merely because an EVM execution layer is added.
-3. Every EVM token is a distinct asset identified by the tuple `(chainId, contractAddress)`. Its metadata must carry its own name, symbol, decimals, logo URI, and SHA-256 logo fingerprint.
-4. The approved Bitcoin Mainnet logo is the default EVM-token logo at creation time when no separately approved token logo is supplied. This does not make that token native BTC.
-5. Wallets and external listings may display the logo only where their metadata/listing systems accept and verify the asset record. Repository inclusion alone does not guarantee that an external platform has listed the network or displays its logo.
-6. Do not publish an EVM token record until its chain ID is formally selected and the deployed contract address is known. Do not invent either value.
+## Publication metadata
 
-## Current implementation boundary
+Recommended network metadata fields: `name`, `nativeCurrency`, `rpcUrls`, `chainId`, `explorers`, and `icon`/logo reference.
 
-This change adds brand assets and a metadata schema/policy only. It does not choose an EVM Chain ID, deploy contracts, alter consensus, issue tokens, modify balances, enable swaps/withdrawals, or deploy to Railway.
+Recommended EVM token metadata fields are enforced by `schemas/evm-token-metadata.schema.json`: `name`, `symbol`, `chainId`, `contractAddress`, `decimals`, `logoURI`, `logoSha256`, and `assetType`.
+
+## Implementation boundary
+
+This PR adds a static brand asset and metadata policy/schema only. It does not select an EVM Chain ID, deploy contracts, alter consensus, issue tokens, modify balances/reserves, enable swaps or withdrawals, or deploy to Railway.
