@@ -13,17 +13,17 @@ if "type EVMBlockCommitment struct {" not in types:
     if types.count(needle) != 1:
         raise SystemExit("expected exactly one Block struct declaration")
     replacement = """type EVMBlockCommitment struct {
-\tVersion          uint32   \`json:"version"\`
-\tTransactions     [][]byte \`json:"transactions,omitempty"\`
-\tStateRoot        string   \`json:"state_root"\`
-\tTransactionsRoot string   \`json:"transactions_root"\`
-\tReceiptsRoot     string   \`json:"receipts_root"\`
-\tLogsBloom        string   \`json:"logs_bloom"\`
-\tGasUsed          uint64   \`json:"gas_used"\`
+\tVersion          uint32   `json:"version"`
+\tTransactions     [][]byte `json:"transactions,omitempty"`
+\tStateRoot        string   `json:"state_root"`
+\tTransactionsRoot string   `json:"transactions_root"`
+\tReceiptsRoot     string   `json:"receipts_root"`
+\tLogsBloom        string   `json:"logs_bloom"`
+\tGasUsed          uint64   `json:"gas_used"`
 }
 
 type Block struct {
-\tEVM          *EVMBlockCommitment \`json:"evm,omitempty"\`
+\tEVM          *EVMBlockCommitment `json:"evm,omitempty"`
 """
     types = types.replace(needle, replacement, 1)
     types_path.write_text(types)
@@ -31,10 +31,10 @@ else:
     start = types.index("type EVMBlockCommitment struct {")
     end = types.index("\n}", start)
     block = types[start:end]
-    if 'Transactions     [][]byte \`json:"transactions,omitempty"\`' not in block:
+    if 'Transactions     [][]byte `json:"transactions,omitempty"`' not in block:
         block = block.replace(
-            '\tVersion          uint32 \`json:"version"\`',
-            '\tVersion          uint32   \`json:"version"\`\n\tTransactions     [][]byte \`json:"transactions,omitempty"\`',
+            '\tVersion          uint32 `json:"version"`',
+            '\tVersion          uint32   `json:"version"`\n\tTransactions     [][]byte `json:"transactions,omitempty"`',
             1,
         )
         types = types[:start] + block + types[end:]
