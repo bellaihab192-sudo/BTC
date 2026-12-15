@@ -1,0 +1,33 @@
+name: EVM independent-client differential
+
+on:
+  pull_request:
+    paths:
+      - 'node-source/final-mainnet-candidate-v10/internal/evm/tx/**'
+      - 'tools/evm-geth-differential/**'
+      - '.github/workflows/evm-geth-differential.yml'
+  push:
+    branches:
+      - 'test/v10-evm-geth-differential'
+
+permissions:
+  contents: read
+
+jobs:
+  geth-differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+      - name: Test node decoder and transaction pool
+        working-directory: node-source/final-mainnet-candidate-v10
+        run: |
+          go test ./internal/evm/tx ./internal/evm/txpool
+      - name: Differentially validate published EIP-1559 vector with go-ethereum
+        working-directory: tools/evm-geth-differential
+        run: |
+          go mod download
+          go test -v ./...
