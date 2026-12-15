@@ -98,6 +98,12 @@ func TestLoadConsensusProfileRejectsMissingUnknownAndTrailingData(t *testing.T) 
 	if _, _, err := LoadConsensusProfile(path); err == nil {
 		t.Fatal("missing profile file was accepted")
 	}
+	if err := os.WriteFile(path, make([]byte, MaxConsensusProfileBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadConsensusProfile(path); !errors.Is(err, ErrInvalidConsensusProfile) {
+		t.Fatalf("oversized profile error = %v, want ErrInvalidConsensusProfile", err)
+	}
 	unknown := strings.TrimSuffix(string(encoded), "}") + `,"unexpected":true}`
 	trailing := string(encoded) + ` {}`
 	cases := []struct{name, data string}{
