@@ -71,7 +71,6 @@ func TestConsensusSnapshotReaderRejectsManifestRootTampering(t *testing.T) {
 	}
 }
 
-
 func TestConsensusSnapshotRecoveryRejectsManifestRootTampering(t *testing.T) {
 	root := t.TempDir()
 	db := state.NewDatabaseForTesting()
@@ -87,6 +86,12 @@ func TestConsensusSnapshotRecoveryRejectsManifestRootTampering(t *testing.T) {
 	manifest.EVMStateRoot = "0x" + "2222222222222222222222222222222222222222222222222222222222222222"
 	data, err = json.Marshal(manifest); if err != nil { t.Fatal(err) }
 	if err := os.WriteFile(manifestPath, data, 0600); err != nil { t.Fatal(err) }
+
+	// Simulate a crash after the immutable generation directory was renamed
+	// but before CURRENT was published. Recovery must validate the orphan
+	// against the still-current parent (the empty tip), not the new generation.
+	if err := os.Remove(filepath.Join(root, "CURRENT")); err != nil { t.Fatal(err) }
+
 	if err := RecoverSnapshotPublication(root, "", tip); !errors.Is(err, ErrSnapshotCorrupt) {
 		t.Fatalf("tampered recovery root accepted: %v", err)
 	}
