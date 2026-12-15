@@ -2,7 +2,6 @@ package execution
 
 import (
 	"errors"
-	"math"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -39,7 +38,7 @@ func AssembleBlockArtifacts(
 		result := applied[i]
 		if tx == nil || result.TxHash != tx.Hash() ||
 			result.EffectiveGasPrice == nil || result.EffectiveGasPrice.Sign() < 0 ||
-			math.MaxUint64-cumulativeGas < result.GasUsed {
+			^uint64(0)-cumulativeGas < result.GasUsed {
 			return BlockArtifacts{}, ErrInvalidBlockArtifacts
 		}
 		cumulativeGas += result.GasUsed
