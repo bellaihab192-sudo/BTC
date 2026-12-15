@@ -15,6 +15,8 @@ import (
 
 var ErrInvalidConsensusProfile = errors.New("incomplete or invalid EVM consensus profile")
 
+const MaxConsensusProfileBytes = 1 << 20
+
 // ForkActivation is one explicitly selected EVM hard-fork activation height.
 // Entries are ordered by height, then by name for deterministic serialization.
 type ForkActivation struct {
@@ -118,6 +120,9 @@ func LoadConsensusProfile(path string) (ConsensusProfile, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return profile, "", err
+	}
+	if len(data) == 0 || len(data) > MaxConsensusProfileBytes {
+		return ConsensusProfile{}, "", errors.Join(ErrInvalidConsensusProfile, errors.New("consensus profile size is empty or exceeds 1 MiB"))
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
