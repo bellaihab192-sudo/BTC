@@ -32,13 +32,13 @@ jobs:
         run: |
           set -euo pipefail
           test -f SOURCE_BASELINE.lock
-          grep -Fxq 'source_ref=reviewed-mainnet-candidate-v10' SOURCE_BASELINE.lock
+          grep -Fxq 'source_ref=final-mainnet-candidate-v10' SOURCE_BASELINE.lock
           grep -Eq '^source_recipe_commit=[0-9a-f]{40}$' SOURCE_BASELINE.lock
           grep -Eq '^source_tree_sha256=[0-9a-f]{64}$' SOURCE_BASELINE.lock
           actual="$(python3 - <<'PY'
           import hashlib
           from pathlib import Path
-          root = Path("node-source/reviewed-mainnet-candidate-v10")
+          root = Path("node-source/final-mainnet-candidate-v10")
           rows = []
           for path in sorted(p for p in root.rglob("*") if p.is_file()):
               rel = path.relative_to(root).as_posix()
