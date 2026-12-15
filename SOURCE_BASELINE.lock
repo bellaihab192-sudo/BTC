@@ -2,7 +2,7 @@
 source_ref=final-mainnet-candidate-v10
 source_recipe_commit=7540dec2a05acf53fb954b1dc6ef610cf5386442
 source_validation_commit=04b2c47d30d09471c55b0e0f01b62af8a707edac
-source_tree_sha256=a7c925a5229a0b41c784db5ccdef17adb8c1ffe630a0b43fcd1a6e4e4e5df8ef
+source_tree_sha256=67009a207c6663f2f7e76165a4457d29b7a09039bb3880a839b8f396cf8d557f
 source_artifact_run=49457720079
 source_artifact_id=16840746597
 source_provenance=archive-derived-with-official-site-amm-bitcoin-rpc-gross-chain-p2p-v31-and-process-restart-reorg-test
