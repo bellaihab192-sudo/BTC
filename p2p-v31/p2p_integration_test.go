@@ -49,22 +49,25 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	nodeB.Broadcast()
 
 	deadline := time.Now().Add(5 * time.Second)
+	adopted := false
 	for time.Now().Before(deadline) {
 		nodeA.Mu.Lock()
 		gotHeight := len(nodeA.Chain.Blocks) - 1
 		gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
 		nodeA.Mu.Unlock()
 		if gotHeight == wantHeight && gotHash == wantHash {
-			return
+			adopted = true
+			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	nodeA.Mu.Lock()
-	gotHeight := len(nodeA.Chain.Blocks) - 1
-	gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
-	nodeA.Mu.Unlock()
-	t.Fatalf("node A did not adopt node B block: got height=%d hash=%s; want height=%d hash=%s",
-		gotHeight, gotHash, wantHeight, wantHash)
+	if !adopted {
+		nodeA.Mu.Lock()
+		gotHeight := len(nodeA.Chain.Blocks) - 1
+		gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
+		nodeA.Mu.Unlock()
+		t.Fatalf("node A did not adopt node B block: got height=%d hash=%s; want height=%d hash=%s",
+			gotHeight, gotHash, wantHeight, wantHash)
 	}
 
 	tx := core.Transaction{ID: "v31-two-node-integration-tx"}
