@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,4 +153,36 @@ func RecoverSnapshotPublication(root, expectedParent, newTip string) error {
 	if err := writeDurable(tmp, []byte(newTip+"\n"), 0600); err != nil { return err }
 	if err := os.Rename(tmp, filepath.Join(root, "CURRENT")); err != nil { return err }
 	return syncDir(root)
+}
+
+
+// RebuildAndPublishCanonicalSnapshot coordinates a full candidate replay before
+// publishing any state. replay must independently validate the complete BTC
+// history and rebuild the corresponding EVM state from its canonical blocks.
+// The function rejects non-heavier branches and leaves CURRENT unchanged when
+// replay fails. It is an orchestration primitive; node chain selection must
+// still call it only after the native consensus layer has selected the branch.
+func RebuildAndPublishCanonicalSnapshot(
+	root, currentTip, candidateTip string,
+	currentWork, candidateWork *big.Int,
+	replay func() (bitcoinSnapshot []byte, evmSnapshot []byte, err error),
+) error {
+	if currentWork == nil || candidateWork == nil || replay == nil ||
+		!validTipHash(candidateTip) ||
+		(currentTip != "" && !validTipHash(currentTip)) {
+		return errors.New("invalid canonical snapshot replay request")
+	}
+	if candidateWork.Cmp(currentWork) <= 0 {
+		return errors.New("candidate branch does not have strictly greater cumulative work")
+	}
+	current, err := readCurrentTip(root)
+	if err != nil { return err }
+	if current != currentTip { return ErrSnapshotParentMismatch }
+
+	btc, evm, err := replay()
+	if err != nil { return fmt.Errorf("candidate canonical replay failed: %w", err) }
+	if len(btc) == 0 || len(evm) == 0 {
+		return errors.New("candidate replay returned incomplete BTC or EVM snapshot")
+	}
+	return PublishSnapshot(root, currentTip, candidateTip, btc, evm)
 }
