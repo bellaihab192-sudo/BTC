@@ -57,8 +57,9 @@ func TestPublishedSepoliaType2VectorWithGeth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go-ethereum sender recovery failed: %v", err)
 	}
-	if got := sender.Hex(); got != "0x7e41354afe84800680ceb104c5fc99ecb98a25f0" {
-		t.Fatalf("go-ethereum recovered sender = %s, want published sender", got)
+	wantSender := common.HexToAddress("0x7e41354afe84800680ceb104c5fc99ecb98a25f0")
+	if sender != wantSender {
+		t.Fatalf("go-ethereum recovered sender = %s, want %s", sender.Hex(), wantSender.Hex())
 	}
 	parity, _, _ := tx.RawSignatureValues()
 	if parity.Cmp(big.NewInt(1)) != 0 {
