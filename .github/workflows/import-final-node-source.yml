@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/final-source-artifact
           gh run download 49457720079 \
-            --repo "\${GITHUB_REPOSITORY}" \
+            --repo "$GITHUB_REPOSITORY" \
             --name btc-node-final-build-source \
             --dir /tmp/final-source-artifact
           provenance="$(find /tmp/final-source-artifact -type f -name SOURCE_PROVENANCE.txt -print -quit)"
