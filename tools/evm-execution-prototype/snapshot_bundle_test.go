@@ -42,3 +42,40 @@ func TestSnapshotIgnoresOrphanGenerationAndDetectsCorruption(t *testing.T) {
 	if err:=os.WriteFile(filepath.Join(root,"generation-"+tip,"evm.snapshot"),[]byte("tampered"),0600); err!=nil { t.Fatal(err) }
 	if _,_,_,err:=ReadPublishedSnapshot(root); !errors.Is(err,ErrSnapshotCorrupt) { t.Fatalf("got %v",err) }
 }
+
+func TestRecoverSnapshotPublicationCompletesOnlyVerifiedOrphan(t *testing.T) {
+	root:=t.TempDir()
+	parent:=""
+	tip:="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	btc,evm:=[]byte("durable-btc"),[]byte("durable-evm")
+	dir:=filepath.Join(root,"generation-"+tip)
+	if err:=os.MkdirAll(dir,0700); err!=nil { t.Fatal(err) }
+	m:=SnapshotManifest{Version:1,ParentTip:parent,NewTip:tip,BitcoinSHA256:digest(btc),EVMSHA256:digest(evm)}
+	mb,err:=json.Marshal(m); if err!=nil { t.Fatal(err) }
+	for name,data:=range map[string][]byte{"bitcoin.snapshot":btc,"evm.snapshot":evm,"manifest.json":mb} {
+		if err:=writeDurable(filepath.Join(dir,name),data,0600); err!=nil { t.Fatal(err) }
+	}
+	if err:=syncDir(dir); err!=nil { t.Fatal(err) }
+	if err:=RecoverSnapshotPublication(root,parent,tip); err!=nil { t.Fatal(err) }
+	got,gotBTC,gotEVM,err:=ReadPublishedSnapshot(root)
+	if err!=nil { t.Fatal(err) }
+	if got.NewTip!=tip || string(gotBTC)!=string(btc) || string(gotEVM)!=string(evm) { t.Fatal("recovered snapshot mismatch") }
+}
+
+func TestRecoverSnapshotPublicationRejectsWrongParentAndCorruption(t *testing.T) {
+	root:=t.TempDir()
+	parent:=""
+	tip:="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	dir:=filepath.Join(root,"generation-"+tip)
+	if err:=os.MkdirAll(dir,0700); err!=nil { t.Fatal(err) }
+	btc,evm:=[]byte("btc"),[]byte("evm")
+	m:=SnapshotManifest{Version:1,ParentTip:parent,NewTip:tip,BitcoinSHA256:digest(btc),EVMSHA256:digest(evm)}
+	mb,_:=json.Marshal(m)
+	for name,data:=range map[string][]byte{"bitcoin.snapshot":btc,"evm.snapshot":evm,"manifest.json":mb} {
+		if err:=writeDurable(filepath.Join(dir,name),data,0600); err!=nil { t.Fatal(err) }
+	}
+	if err:=RecoverSnapshotPublication(root,"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",tip); !errors.Is(err,ErrSnapshotParentMismatch) { t.Fatalf("wrong parent: %v",err) }
+	if err:=os.WriteFile(filepath.Join(dir,"evm.snapshot"),[]byte("tampered"),0600); err!=nil { t.Fatal(err) }
+	if err:=RecoverSnapshotPublication(root,parent,tip); !errors.Is(err,ErrSnapshotCorrupt) { t.Fatalf("corrupt recovery: %v",err) }
+	if _,_,_,err:=ReadPublishedSnapshot(root); !errors.Is(err,os.ErrNotExist) { t.Fatalf("corrupt generation became canonical: %v",err) }
+}
