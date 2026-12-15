@@ -1,0 +1,85 @@
+package execution
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func validConsensusProfileFixture() ConsensusProfile {
+	activation := uint64(500)
+	return ConsensusProfile{
+		Version: 1,
+		NetworkID: "btc-mainnet-v10",
+		ChainID: "1337", // test fixture only; not a proposed production Chain ID
+		ActivationHeight: &activation,
+		GenesisStateRoot: "0x" + strings.Repeat("1", 64),
+		GasLimit: 8_000_000,
+		Coinbase: "0x1000000000000000000000000000000000000001",
+		Difficulty: "0",
+		BaseFee: "0",
+		BlobBaseFee: "0",
+		BlockHashWindow: 256,
+		RequireCanonicalBTCBlockHash: true,
+		Forks: []ForkActivation{
+			{Name: "berlin", Height: 500},
+			{Name: "london", Height: 700},
+		},
+	}
+}
+
+func TestConsensusProfileRequiresEveryProductionInputExplicitly(t *testing.T) {
+	p := validConsensusProfileFixture()
+	if err := p.Validate(); err != nil {
+		t.Fatalf("complete test fixture rejected: %v", err)
+	}
+	cases := []func(*ConsensusProfile){
+		func(p *ConsensusProfile) { p.ActivationHeight = nil },
+		func(p *ConsensusProfile) { p.ChainID = "" },
+		func(p *ConsensusProfile) { p.ChainID = "01337" },
+		func(p *ConsensusProfile) { p.GasLimit = 0 },
+		func(p *ConsensusProfile) { p.Coinbase = "" },
+		func(p *ConsensusProfile) { p.BaseFee = "-1" },
+		func(p *ConsensusProfile) { p.BlockHashWindow = 0 },
+		func(p *ConsensusProfile) { p.RequireCanonicalBTCBlockHash = false },
+		func(p *ConsensusProfile) { p.Forks = nil },
+	}
+	for i, mutate := range cases {
+		candidate := validConsensusProfileFixture()
+		mutate(&candidate)
+		if err := candidate.Validate(); !errors.Is(err, ErrInvalidConsensusProfile) {
+			t.Errorf("case %d: got %v, want ErrInvalidConsensusProfile", i, err)
+		}
+	}
+}
+
+func TestConsensusProfileRequiresUniqueOrderedForkSchedule(t *testing.T) {
+	cases := [][]ForkActivation{
+		{{Name: "london", Height: 700}, {Name: "berlin", Height: 500}},
+		{{Name: "berlin", Height: 500}, {Name: "berlin", Height: 700}},
+		{{Name: "before-activation", Height: 499}},
+		{{Name: "", Height: 500}},
+	}
+	for i, forks := range cases {
+		p := validConsensusProfileFixture()
+		p.Forks = forks
+		if err := p.Validate(); !errors.Is(err, ErrInvalidConsensusProfile) {
+			t.Errorf("case %d: got %v, want ErrInvalidConsensusProfile", i, err)
+		}
+	}
+}
+
+func TestConsensusProfileFingerprintIsStableAndRejectsInvalidProfile(t *testing.T) {
+	p := validConsensusProfileFixture()
+	first, err := p.Fingerprint()
+	if err != nil { t.Fatal(err) }
+	second, err := p.Fingerprint()
+	if err != nil { t.Fatal(err) }
+	if first != second || len(first) != 64 {
+		t.Fatal("profile fingerprint is not stable SHA-256")
+	}
+	p.ChainID = ""
+	if _, err := p.Fingerprint(); !errors.Is(err, ErrInvalidConsensusProfile) {
+		t.Fatalf("invalid profile fingerprint error = %v", err)
+	}
+}
