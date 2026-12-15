@@ -1,6 +1,6 @@
 package p2p
 
-import (
+import (\n\t"errors"
 	"encoding/json"
 	"net"
 	"testing"
@@ -160,4 +160,95 @@ func TestSyncRetriesAfterTransientConnectionReset(t *testing.T) {
 	if err := n.Sync(listener.Addr().String()); err != nil { t.Fatalf("sync did not recover after transient reset: %v", err) }
 	if !n.Peers[listener.Addr().String()] { t.Fatal("recovered peer was not registered") }
 	if len(accepted) != 2 { t.Fatalf("expected two connection attempts, got %d", len(accepted)) }
+}
+
+
+func TestInboundTransactionValidatorRejectionIsAcknowledged(t *testing.T) {
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	n.OnTransaction = func(tx core.Transaction) error {
+		if tx.ID != "rejected-tx" {
+			t.Fatalf("validator received unexpected transaction %q", tx.ID)
+		}
+		return errors.New("transaction rejected by test validator")
+	}
+	done := make(chan struct{})
+	go func() {
+		n.handle(left)
+		close(done)
+	}()
+
+	enc, dec := json.NewEncoder(right), json.NewDecoder(right)
+	genesis := core.NewGenesis(1).Blocks[0].Hash
+	if err := enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
+	var handshake Message
+	if err := dec.Decode(&handshake); err != nil {
+		t.Fatal(err)
+	}
+	if handshake.Type != "handshake_ack" || !handshake.Accepted {
+		t.Fatalf("handshake rejected unexpectedly: %+v", handshake)
+	}
+	tx := core.Transaction{ID: "rejected-tx"}
+	if err := enc.Encode(Message{Type: "transaction", Tx: &tx}); err != nil {
+		t.Fatal(err)
+	}
+	var ack Message
+	if err := dec.Decode(&ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack.Type != "transaction_ack" || ack.Accepted || ack.Reason != "transaction rejected by test validator" {
+		t.Fatalf("expected explicit transaction rejection, got %+v", ack)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("transaction handler did not finish after rejection")
+	}
+}
+
+func TestInboundTransactionWithoutValidatorIsRejected(t *testing.T) {
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	done := make(chan struct{})
+	go func() {
+		n.handle(left)
+		close(done)
+	}()
+
+	enc, dec := json.NewEncoder(right), json.NewDecoder(right)
+	genesis := core.NewGenesis(1).Blocks[0].Hash
+	if err := enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
+	var handshake Message
+	if err := dec.Decode(&handshake); err != nil {
+		t.Fatal(err)
+	}
+	if handshake.Type != "handshake_ack" || !handshake.Accepted {
+		t.Fatalf("handshake rejected unexpectedly: %+v", handshake)
+	}
+	tx := core.Transaction{ID: "no-validator-tx"}
+	if err := enc.Encode(Message{Type: "transaction", Tx: &tx}); err != nil {
+		t.Fatal(err)
+	}
+	var ack Message
+	if err := dec.Decode(&ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack.Type != "transaction_ack" || ack.Accepted || ack.Reason != "transaction validator is not configured" {
+		t.Fatalf("expected missing-validator rejection, got %+v", ack)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("transaction handler did not finish after missing-validator rejection")
+	}
 }
