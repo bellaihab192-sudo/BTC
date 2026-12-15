@@ -66,9 +66,16 @@ func TestExecuteBlockRejectsWrongChainBeforeExecution(t *testing.T) {
 	contract := common.HexToAddress("0x8000000000000000000000000000000000000008")
 	tx, sender := makeSignedCall(t, cfg, 0, contract, nil)
 	parent := newFundedState(t, sender, contract, []byte{0x00})
+	beforeRoot := parent.IntermediateRoot(true)
 	other := *cfg
 	other.ChainID = big.NewInt(1338)
 	if _, err := ExecuteBlock(parent, &other, TestBlockContext(9, 9, 10_000_000, common.Address{}), []*SignedTransaction{tx}); err == nil {
 		t.Fatal("expected wrong configured Chain ID to reject block")
+	}
+	if got := parent.GetNonce(sender); got != 0 {
+		t.Fatalf("wrong-Chain-ID rejection mutated parent nonce: %d", got)
+	}
+	if got := parent.IntermediateRoot(true); got != beforeRoot {
+		t.Fatalf("wrong-Chain-ID rejection mutated parent root: %s != %s", got, beforeRoot)
 	}
 }
