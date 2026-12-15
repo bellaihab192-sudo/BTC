@@ -21,6 +21,7 @@ files = [
     "snapshot_bundle.go", "snapshot_bundle_test.go",
     "reorg_replay_test.go",
     "state_commit.go", "state_commit_test.go", "state_commit_disk_test.go",
+    "state_snapshot.go", "state_snapshot_test.go",
 ]
 target.mkdir(parents=True, exist_ok=True)
 for name in files:
