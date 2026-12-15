@@ -98,8 +98,7 @@ func PublishSnapshot(root, expectedParent, newTip string, bitcoinState, evmState
 
 	tmp := filepath.Join(root,".CURRENT.tmp")
 	_ = os.Remove(tmp)
-	if err := writeDurable(tmp,[]byte(newTip+"
-"),0600); err != nil { return err }
+	if err := writeDurable(tmp,[]byte(newTip+"\n"),0600); err != nil { return err }
 	if err := os.Rename(tmp,filepath.Join(root,"CURRENT")); err != nil { return err }
 	return syncDir(root)
 }
@@ -122,4 +121,35 @@ func ReadPublishedSnapshot(root string) (SnapshotManifest, []byte, []byte, error
 		return SnapshotManifest{},nil,nil,ErrSnapshotCorrupt
 	}
 	return m,btc,evm,nil
+}
+
+// RecoverSnapshotPublication completes a generation that was durably renamed
+// but not yet made canonical before a process crash. It publishes only when
+// CURRENT still equals the generation's recorded parent and both payloads
+// pass digest verification. It never chooses a generation automatically.
+func RecoverSnapshotPublication(root, expectedParent, newTip string) error {
+	if !validTipHash(newTip) || (expectedParent != "" && !validTipHash(expectedParent)) {
+		return errors.New("invalid recovery tip")
+	}
+	snapshotMu.Lock()
+	defer snapshotMu.Unlock()
+	current, err := readCurrentTip(root)
+	if err != nil { return err }
+	if current != expectedParent { return ErrSnapshotParentMismatch }
+	dir := filepath.Join(root, "generation-"+newTip)
+	mb, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil { return err }
+	var m SnapshotManifest
+	if err := json.Unmarshal(mb, &m); err != nil { return fmt.Errorf("%w: manifest: %v", ErrSnapshotCorrupt, err) }
+	btc, err := os.ReadFile(filepath.Join(dir, "bitcoin.snapshot")); if err != nil { return err }
+	evm, err := os.ReadFile(filepath.Join(dir, "evm.snapshot")); if err != nil { return err }
+	if m.Version != 1 || m.ParentTip != expectedParent || m.NewTip != newTip ||
+		digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 {
+		return ErrSnapshotCorrupt
+	}
+	tmp := filepath.Join(root, ".CURRENT.recovery.tmp")
+	_ = os.Remove(tmp)
+	if err := writeDurable(tmp, []byte(newTip+"\n"), 0600); err != nil { return err }
+	if err := os.Rename(tmp, filepath.Join(root, "CURRENT")); err != nil { return err }
+	return syncDir(root)
 }
