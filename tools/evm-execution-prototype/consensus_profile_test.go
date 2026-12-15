@@ -40,6 +40,7 @@ func TestConsensusProfileRequiresEveryProductionInputExplicitly(t *testing.T) {
 		func(p *ConsensusProfile) { p.ActivationHeight = nil },
 		func(p *ConsensusProfile) { p.ChainID = "" },
 		func(p *ConsensusProfile) { p.ChainID = "01337" },
+		func(p *ConsensusProfile) { p.ChainID = "1" + strings.Repeat("0", 78) },
 		func(p *ConsensusProfile) { p.GasLimit = 0 },
 		func(p *ConsensusProfile) { p.Coinbase = "" },
 		func(p *ConsensusProfile) { p.BaseFee = "-1" },
