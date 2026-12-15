@@ -27,6 +27,8 @@ type SnapshotManifest struct {
 	NewTip string `json:"new_tip"`
 	BitcoinSHA256 string `json:"bitcoin_sha256"`
 	EVMSHA256 string `json:"evm_sha256"`
+	EVMStateRoot string `json:"evm_state_root,omitempty"`
+	ProfileFingerprint string `json:"profile_fingerprint,omitempty"`
 }
 
 const (
@@ -95,6 +97,30 @@ func readCurrentTip(root string) (string, error) {
 // unreachable generation; readers continue using the previous complete one.
 // This primitive is deliberately not wired into node consensus or AddBlock.
 func PublishSnapshot(root, expectedParent, newTip string, bitcoinState, evmState []byte) error {
+	return publishSnapshot(root, expectedParent, newTip, bitcoinState, evmState, "", "")
+}
+
+// PublishConsensusSnapshot publishes a version-2 generation bound to the
+// validated EVM state root and immutable consensus-profile fingerprint.
+// evmDescriptor must be the encoded StateSnapshotDescriptor, not arbitrary
+// EVM bytes. The profile fingerprint is SHA-256 hex from ConsensusProfile.
+func PublishConsensusSnapshot(root, expectedParent, newTip string, bitcoinState, evmDescriptor []byte, profileFingerprint string) error {
+	var descriptor StateSnapshotDescriptor
+	if len(evmDescriptor) == 0 || json.Unmarshal(evmDescriptor, &descriptor) != nil ||
+		descriptor.Version != 1 || descriptor.Root == ([32]byte{}) ||
+		!validSnapshotDigest(profileFingerprint) {
+		return errors.New("invalid consensus-bound EVM snapshot metadata")
+	}
+	return publishSnapshot(root, expectedParent, newTip, bitcoinState, evmDescriptor, descriptor.Root.Hex(), profileFingerprint)
+}
+
+func validSnapshotDigest(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value { return false }
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func publishSnapshot(root, expectedParent, newTip string, bitcoinState, evmState []byte, evmRoot, profileFingerprint string) error {
 	if !validTipHash(newTip) || (expectedParent != "" && !validTipHash(expectedParent)) ||
 		len(bitcoinState) == 0 || len(evmState) == 0 {
 		return errors.New("invalid or incomplete execution snapshot")
@@ -113,7 +139,9 @@ func PublishSnapshot(root, expectedParent, newTip string, bitcoinState, evmState
 	if err := os.Mkdir(stage, 0700); err != nil { return err }
 	defer os.RemoveAll(stage)
 
-	manifest := SnapshotManifest{Version:1, ParentTip:expectedParent, NewTip:newTip, BitcoinSHA256:digest(bitcoinState), EVMSHA256:digest(evmState)}
+	version := 1
+	if evmRoot != "" && validSnapshotDigest(profileFingerprint) { version = 2 }
+	manifest := SnapshotManifest{Version:version, ParentTip:expectedParent, NewTip:newTip, BitcoinSHA256:digest(bitcoinState), EVMSHA256:digest(evmState), EVMStateRoot:evmRoot, ProfileFingerprint:profileFingerprint}
 	mb, err := json.Marshal(manifest); if err != nil { return err }
 	for name, data := range map[string][]byte{"bitcoin.snapshot":bitcoinState, "evm.snapshot":evmState, "manifest.json":mb} {
 		if err := writeDurable(filepath.Join(stage,name),data,0600); err != nil { return err }
@@ -143,7 +171,7 @@ func ReadPublishedSnapshot(root string) (SnapshotManifest, []byte, []byte, error
 	if err := json.Unmarshal(mb,&m); err != nil { return SnapshotManifest{},nil,nil,fmt.Errorf("%w: manifest: %v",ErrSnapshotCorrupt,err) }
 	btc, err := os.ReadFile(filepath.Join(dir,"bitcoin.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
 	evm, err := os.ReadFile(filepath.Join(dir,"evm.snapshot")); if err != nil { return SnapshotManifest{},nil,nil,err }
-	if m.Version != 1 || m.NewTip != tip || digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 {
+	if (m.Version != 1 && m.Version != 2) || m.NewTip != tip || digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint))) {
 		return SnapshotManifest{},nil,nil,ErrSnapshotCorrupt
 	}
 	return m,btc,evm,nil
@@ -169,8 +197,8 @@ func RecoverSnapshotPublication(root, expectedParent, newTip string) error {
 	if err := json.Unmarshal(mb, &m); err != nil { return fmt.Errorf("%w: manifest: %v", ErrSnapshotCorrupt, err) }
 	btc, err := os.ReadFile(filepath.Join(dir, "bitcoin.snapshot")); if err != nil { return err }
 	evm, err := os.ReadFile(filepath.Join(dir, "evm.snapshot")); if err != nil { return err }
-	if m.Version != 1 || m.ParentTip != expectedParent || m.NewTip != newTip ||
-		digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 {
+	if (m.Version != 1 && m.Version != 2) || m.ParentTip != expectedParent || m.NewTip != newTip ||
+		digest(btc) != m.BitcoinSHA256 || digest(evm) != m.EVMSHA256 || (m.Version == 2 && (!validSnapshotDigest(strings.TrimPrefix(m.EVMStateRoot, "0x")) || !validSnapshotDigest(m.ProfileFingerprint))) {
 		return ErrSnapshotCorrupt
 	}
 	tmp := filepath.Join(root, ".CURRENT.recovery.tmp")
