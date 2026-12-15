@@ -47,5 +47,7 @@ jobs:
           PY
           )"
           expected="$(sed -n 's/^source_tree_sha256=//p' SOURCE_BASELINE.lock)"
+          echo "Computed source tree hash: $actual"
+          echo "Pinned source tree hash:    $expected"
           test "$actual" = "$expected"
           echo "Reviewed source tree hash matches SOURCE_BASELINE.lock: $actual"
