@@ -7,6 +7,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/state"
 	"github.com/ethereum/go-ethereum/core/tracing"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/core/rawdb"
 	"github.com/ethereum/go-ethereum/ethdb/leveldb"
 	"github.com/ethereum/go-ethereum/triedb"
 	"github.com/holiman/uint256"
@@ -20,7 +21,8 @@ func TestCommitCandidateSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open disk database: %v", err)
 	}
-	trieDB := triedb.NewDatabase(disk, nil)
+	db := rawdb.NewDatabase(disk)
+	trieDB := triedb.NewDatabase(db, nil)
 	stateDB := state.NewDatabase(trieDB, nil)
 
 	parent, err := state.New(types.EmptyRootHash, stateDB)
@@ -42,7 +44,7 @@ func TestCommitCandidateSurvivesDatabaseReopen(t *testing.T) {
 	if err := trieDB.Close(); err != nil {
 		t.Fatalf("close trie database: %v", err)
 	}
-	if err := disk.Close(); err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatalf("close disk database: %v", err)
 	}
 
@@ -50,8 +52,9 @@ func TestCommitCandidateSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen disk database: %v", err)
 	}
-	defer reopenedDisk.Close()
-	reopenedTrie := triedb.NewDatabase(reopenedDisk, nil)
+	defer reopenedDB.Close()
+	reopenedDB := rawdb.NewDatabase(reopenedDisk)
+	reopenedTrie := triedb.NewDatabase(reopenedDB, nil)
 	defer reopenedTrie.Close()
 	reopenedStateDB := state.NewDatabase(reopenedTrie, nil)
 
