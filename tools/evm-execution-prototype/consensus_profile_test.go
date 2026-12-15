@@ -97,8 +97,8 @@ func TestLoadConsensusProfileRejectsMissingUnknownAndTrailingData(t *testing.T) 
 	if _, _, err := LoadConsensusProfile(path); err == nil {
 		t.Fatal("missing profile file was accepted")
 	}
-	unknown := strings.TrimSuffix(string(encoded), "}") + \`,"unexpected":true}\`
-	trailing := string(encoded) + \` {}\`
+	unknown := strings.TrimSuffix(string(encoded), "}") + `,"unexpected":true}`
+	trailing := string(encoded) + ` {}`
 	cases := []struct{name, data string}{
 		{name: "unknown field", data: unknown},
 		{name: "trailing JSON", data: trailing},
