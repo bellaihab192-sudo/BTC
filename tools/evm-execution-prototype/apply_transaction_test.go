@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/state"
 	"github.com/ethereum/go-ethereum/core/tracing"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -63,7 +64,8 @@ func TestApplySignedTransactionExecutesAndSettles(t *testing.T) {
 	admitted, sender := makeSignedCall(t, cfg, 0, contract, nil)
 	db := newFundedState(t, sender, contract, []byte{0x60, 0x01, 0x60, 0x00, 0x55, 0x00})
 	block := TestBlockContext(1, 1, 10_000_000, common.Address{})
-	result, err := ApplySignedTransaction(admitted, db, cfg, block, 0)
+	pool := new(core.GasPool).AddGas(block.GasLimit)
+	result, err := ApplySignedTransaction(admitted, db, cfg, block, pool, 0)
 	if err != nil {
 		t.Fatalf("ApplySignedTransaction: %v", err)
 	}
@@ -88,7 +90,8 @@ func TestApplySignedTransactionRejectsNonceAndPreservesState(t *testing.T) {
 	db := newFundedState(t, sender, contract, []byte{0x00})
 	before := db.IntermediateRoot(true)
 	block := TestBlockContext(1, 1, 10_000_000, common.Address{})
-	if _, err := ApplySignedTransaction(admitted, db, cfg, block, 0); err == nil {
+	pool := new(core.GasPool).AddGas(block.GasLimit)
+	if _, err := ApplySignedTransaction(admitted, db, cfg, block, pool, 0); err == nil {
 		t.Fatal("expected nonce mismatch to reject transaction")
 	}
 	if got := db.GetNonce(sender); got != 0 {
@@ -107,7 +110,8 @@ func TestApplySignedTransactionRejectsWrongConfiguredChain(t *testing.T) {
 	other := *cfg
 	other.ChainID = big.NewInt(1338)
 	block := TestBlockContext(1, 1, 10_000_000, common.Address{})
-	if _, err := ApplySignedTransaction(admitted, db, &other, block, 0); err == nil {
+	pool := new(core.GasPool).AddGas(block.GasLimit)
+	if _, err := ApplySignedTransaction(admitted, db, &other, block, pool, 0); err == nil {
 		t.Fatal("expected configured Chain ID mismatch")
 	}
 }
