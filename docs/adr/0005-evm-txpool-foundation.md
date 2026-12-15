@@ -1,6 +1,6 @@
 # ADR-0005: Isolated EVM transaction-pool foundation
 
-- Status: Implemented as an isolated in-memory foundation; not consensus-active
+- Status: Implemented and CI-tested as an isolated in-memory foundation; not consensus-active
 - Parent: EIP-1559 envelope validation in ADR-0004
 - Production changes: none
 
@@ -20,6 +20,14 @@ The new `internal/evm/txpool` package accepts already-decoded EIP-1559 type-2 tr
 
 The intrinsic-gas function is injected as an explicit deterministic policy. This avoids silently selecting a fork-specific gas schedule before the EVM fork is approved.
 
+## Verification
+
+- Full `go test ./...` passed, including `internal/evm/txpool`, in run `49461711737`.
+- Node binary compilation passed in the same run.
+- Source baseline guard passed against the pinned source tree in run `49461819146`.
+- Source tree SHA-256: `152eacb07ca4c0f8890f4faf7e8db915b07a721d907cbc36a9e1181e86af29db`.
+- Tests cover contiguous nonce selection, effective-tip ordering, replacement bump, stale/gapped nonce rejection, underpriced fee, insufficient maximum-cost balance, block/intrinsic gas limits, pool capacity, and block-context updates.
+
 ## Non-goals and boundaries
 
 This package is not connected to native BTC mempool, P2P, block validation, or RPC. It is an in-memory queue only. It does not execute bytecode, update EVM account balances/nonces, charge gas, produce receipts, commit state roots, persist pending transactions, or handle reorg revalidation. The caller must supply a canonical EVM account snapshot and an approved gas policy.
@@ -28,7 +36,7 @@ No production Chain ID is selected. Tests use Chain ID 1337 only as a fixture. E
 
 ## Required next gates
 
-1. Verify full Go tests and the pinned Docker build.
+1. Complete the pinned production-shaped Docker build without deployment.
 2. Add differential tests against independent Ethereum clients and official transaction vectors.
 3. Add reorg-aware txpool revalidation and durable pending-transaction storage.
 4. Define deterministic base-fee evolution and block transaction ordering as consensus rules.
