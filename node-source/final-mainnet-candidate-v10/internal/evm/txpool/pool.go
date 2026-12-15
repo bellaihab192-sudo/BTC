@@ -85,31 +85,36 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return decoded.Hash, p.addDecodedLocked(decoded)
+}
+
+// addDecodedLocked applies admission rules while p.mu is held.
+func (p *Pool) addDecodedLocked(decoded *evmtx.Decoded) error {
 	if decoded.GasLimit > p.cfg.BlockGasLimit {
-		return [32]byte{}, ErrGasLimit
+		return ErrGasLimit
 	}
 	if decoded.MaxFeePerGas.Cmp(p.cfg.BaseFee) < 0 {
-		return [32]byte{}, ErrUnderpriced
+		return ErrUnderpriced
 	}
 	if decoded.MaxPriorityFeePerGas.Cmp(p.cfg.MinimumPriorityFee) < 0 {
-		return [32]byte{}, ErrUnderpriced
+		return ErrUnderpriced
 	}
 	intrinsic, intrinsicErr := p.cfg.IntrinsicGas(decoded)
 	if intrinsicErr != nil || decoded.GasLimit < intrinsic {
-		return [32]byte{}, ErrIntrinsicGas
+		return ErrIntrinsicGas
 	}
 	if _, exists := p.byHash[decoded.Hash]; exists {
-		return decoded.Hash, ErrAlreadyKnown
+		return ErrAlreadyKnown
 	}
 	stateNonce, balance, err := p.state.Account(decoded.Sender)
 	if err != nil || balance == nil || balance.Sign() < 0 {
-		return [32]byte{}, ErrAccountState
+		return ErrAccountState
 	}
 	if decoded.Nonce < stateNonce {
-		return [32]byte{}, ErrNonceTooLow
+		return ErrNonceTooLow
 	}
 	if decoded.Nonce-stateNonce > p.cfg.MaxNonceGap {
-		return [32]byte{}, ErrNonceGap
+		return ErrNonceGap
 	}
 
 	queue := p.bySender[decoded.Sender]
@@ -119,13 +124,13 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	old := queue[decoded.Nonce]
 	if old == nil {
 		if p.count >= p.cfg.MaxTransactions {
-			return [32]byte{}, ErrPoolFull
+			return ErrPoolFull
 		}
 		if len(queue) >= p.cfg.MaxPerSender {
-			return [32]byte{}, ErrSenderPoolFull
+			return ErrSenderPoolFull
 		}
 	} else if !replacementAllowed(old, decoded, p.cfg.PriceBumpPercent) {
-		return [32]byte{}, ErrReplacementFee
+		return ErrReplacementFee
 	}
 
 	reserved := pendingMaximumCost(queue, decoded.Nonce)
@@ -134,7 +139,7 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	}
 	reserved.Add(reserved, maximumCost(decoded))
 	if reserved.Cmp(balance) > 0 {
-		return [32]byte{}, ErrInsufficientFund
+		return ErrInsufficientFund
 	}
 
 	if old != nil {
@@ -147,7 +152,79 @@ func (p *Pool) Add(raw []byte) ([32]byte, error) {
 	}
 	queue[decoded.Nonce] = decoded
 	p.byHash[decoded.Hash] = decoded.Sender
-	return decoded.Hash, nil
+	return nil
+}
+
+// Rejected describes a transaction removed while rebuilding the pool against
+// a new canonical state (for example after a chain reorganization).
+type Rejected struct {
+	Hash [32]byte
+	Err  error
+}
+
+// Revalidate atomically rebuilds the pending pool against the supplied
+// canonical account reader and next-block context. Callers should pause block
+// production/admission around the canonical-state switch. Transactions are
+// replayed in deterministic sender/nonce/fee/hash order; invalid, stale,
+// unaffordable, or now-underpriced transactions are dropped and reported.
+func (p *Pool) Revalidate(state AccountReader, baseFee *big.Int, blockGasLimit uint64) []Rejected {
+	if state == nil || baseFee == nil || baseFee.Sign() < 0 || blockGasLimit == 0 {
+		return []Rejected{{Err: ErrConfig}}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	raws := make([][]byte, 0, p.count)
+	for _, queue := range p.bySender {
+		for _, tx := range queue {
+			raws = append(raws, append([]byte(nil), tx.Raw...))
+		}
+	}
+
+	type replayItem struct {
+		tx *evmtx.Decoded
+		raw []byte
+	}
+	items := make([]replayItem, 0, len(raws))
+	rejected := make([]Rejected, 0)
+	for _, raw := range raws {
+		tx, err := evmtx.DecodeAndRecover(raw, p.cfg.ChainID)
+		if err != nil {
+			rejected = append(rejected, Rejected{Err: err})
+			continue
+		}
+		items = append(items, replayItem{tx: tx, raw: raw})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i].tx, items[j].tx
+		if cmp := bytes.Compare(a.Sender[:], b.Sender[:]); cmp != 0 {
+			return cmp < 0
+		}
+		if a.Nonce != b.Nonce {
+			return a.Nonce < b.Nonce
+		}
+		if cmp := a.MaxFeePerGas.Cmp(b.MaxFeePerGas); cmp != 0 {
+			return cmp > 0
+		}
+		if cmp := a.MaxPriorityFeePerGas.Cmp(b.MaxPriorityFeePerGas); cmp != 0 {
+			return cmp > 0
+		}
+		return bytes.Compare(a.Hash[:], b.Hash[:]) < 0
+	})
+
+	p.state = state
+	p.cfg.BaseFee = new(big.Int).Set(baseFee)
+	p.cfg.BlockGasLimit = blockGasLimit
+	p.bySender = make(map[[20]byte]map[uint64]*evmtx.Decoded)
+	p.byHash = make(map[[32]byte][20]byte)
+	p.count = 0
+
+	for _, item := range items {
+		if err := p.addDecodedLocked(item.tx); err != nil {
+			rejected = append(rejected, Rejected{Hash: item.tx.Hash, Err: err})
+		}
+	}
+	return rejected
 }
 
 func replacementAllowed(old, next *evmtx.Decoded, bump uint64) bool {
