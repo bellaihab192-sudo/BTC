@@ -1,6 +1,11 @@
 name: Materialize complete node build source
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/materialize-final-node-source.yml'
+      - '.github/scripts/apply_evm_block_commitment.py'
+      - 'node-source/reviewed-mainnet-candidate-v10/**'
   push:
     branches:
       - fix/v31-source-build-guard
@@ -55,6 +60,9 @@ jobs:
           cp p2p-v31/p2p_test.go "$ROOT/internal/p2p/p2p_test.go"
           cp p2p-v31/p2p_integration_test.go "$ROOT/internal/p2p/p2p_integration_test.go"
 
+          # Reproducibly overlay optional EVM block commitment schema; no activation or Chain ID.
+          python3 .github/scripts/apply_evm_block_commitment.py "$ROOT"
+
           test -f "$ROOT/internal/p2p/p2p_integration_test.go"
           test -f "$ROOT/internal/bridgejournal/observer_sync.go"
           test -f "$ROOT/cmd/node/web/index.html"
@@ -64,7 +72,7 @@ jobs:
           base_snapshot=reviewed-mainnet-candidate-v10
           base_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
           recipe_commit=$GITHUB_SHA
-          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31
+          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,evm-block-commitment-v1
           status=mainnet_genesis_v10_candidate_not_launched
           EOF
 
