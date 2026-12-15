@@ -63,6 +63,42 @@ func TestAddAndSelectPreservesSenderNonceOrder(t *testing.T) {
 	}
 }
 
+func TestRevalidateDropsStaleAndUnaffordableTransactionsAfterReorg(t *testing.T) {
+	key := testKey(9)
+	raw0, sender := signedTx(t, key, 1337, 0, 100, 20, 21000, 1)
+	raw1, _ := signedTx(t, key, 1337, 1, 100, 20, 21000, 1)
+	state := fakeState{sender: {nonce: 0, balance: big.NewInt(10_000_000)}}
+	pool := testPool(t, state)
+	hash0, err := pool.Add(raw0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash1, err := pool.Add(raw1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The new canonical branch has already consumed nonce 0.
+	state[sender] = account{nonce: 1, balance: big.NewInt(10_000_000)}
+	rejected := pool.Revalidate(state, big.NewInt(10), 100000)
+	if len(rejected) != 1 || rejected[0].Hash != hash0 || rejected[0].Err != ErrNonceTooLow {
+		t.Fatalf("reorg stale rejection = %#v, want nonce-0 stale transaction", rejected)
+	}
+	if pool.Count() != 1 {
+		t.Fatalf("pool count after nonce revalidation = %d, want 1", pool.Count())
+	}
+
+	// A canonical balance reduction makes the remaining pending transaction unaffordable.
+	state[sender] = account{nonce: 1, balance: new(big.Int)}
+	rejected = pool.Revalidate(state, big.NewInt(10), 100000)
+	if len(rejected) != 1 || rejected[0].Hash != hash1 || rejected[0].Err != ErrInsufficientFund {
+		t.Fatalf("balance revalidation rejection = %#v, want unaffordable nonce-1 transaction", rejected)
+	}
+	if pool.Count() != 0 {
+		t.Fatalf("pool count after balance revalidation = %d, want 0", pool.Count())
+	}
+}
+
 func TestSelectionUsesEffectiveTipDeterministically(t *testing.T) {
 	keyA, keyB := testKey(2), testKey(3)
 	rawA, senderA := signedTx(t, keyA, 1337, 0, 100, 20, 21000, 1)
