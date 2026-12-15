@@ -110,3 +110,32 @@ func TestRebuildAndPublishRequiresHeavierBranchAndSuccessfulReplay(t *testing.T)
 	m,btc,evm,err:=ReadPublishedSnapshot(root); if err!=nil { t.Fatal(err) }
 	if m.NewTip!=tipB || string(btc)!="btc-b" || string(evm)!="evm-b" { t.Fatal("successful heavier replay was not published as a pair") }
 }
+
+
+func TestSnapshotRejectsOversizedMetadataBeforeParsing(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "CURRENT"), make([]byte, maxSnapshotTipFileBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ReadPublishedSnapshot(root); !errors.Is(err, ErrSnapshotCorrupt) {
+		t.Fatalf("oversized CURRENT error = %v, want ErrSnapshotCorrupt", err)
+	}
+
+	if err := os.Remove(filepath.Join(root, "CURRENT")); err != nil {
+		t.Fatal(err)
+	}
+	tip := "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	dir := filepath.Join(root, "generation-"+tip)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "CURRENT"), []byte(tip+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), make([]byte, maxSnapshotManifestBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ReadPublishedSnapshot(root); !errors.Is(err, ErrSnapshotCorrupt) {
+		t.Fatalf("oversized manifest error = %v, want ErrSnapshotCorrupt", err)
+	}
+}
