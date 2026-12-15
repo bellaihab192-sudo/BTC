@@ -18,6 +18,7 @@ files = [
     "commitment_validation.go", "commitment_validation_test.go",
     "committed_block.go", "committed_block_test.go",
     "bitcoin_block_context.go", "bitcoin_block_context_test.go",
+    "snapshot_bundle.go", "snapshot_bundle_test.go",
     "reorg_replay_test.go",
     "state_commit.go", "state_commit_test.go", "state_commit_disk_test.go",
 ]
