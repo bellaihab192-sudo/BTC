@@ -7,6 +7,8 @@ on:
       - '.github/scripts/apply_evm_block_commitment.py'
       - '.github/scripts/apply_evm_runtime.py'
       - '.github/scripts/apply_evm_consensus_guard.py'
+      - '.github/scripts/apply_evm_store_recovery_test.py'
+      - 'tools/evm-execution-prototype/store_load_evm_guard_test.go'
       - 'tools/evm-execution-prototype/**'
       - 'node-source/reviewed-mainnet-candidate-v10/**'
   push:
@@ -69,6 +71,8 @@ jobs:
           python3 .github/scripts/apply_evm_runtime.py "$ROOT"
           # Reject EVM commitments until AddBlock can validate execution and state roots.
           python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT"
+          # Verify store.Load never silently resets an EVM-bearing canonical chain.
+          python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT"
 
           test -f "$ROOT/internal/p2p/p2p_integration_test.go"
           test -f "$ROOT/internal/bridgejournal/observer_sync.go"
@@ -79,7 +83,7 @@ jobs:
           base_snapshot=reviewed-mainnet-candidate-v10
           base_tree_sha256=bc0a90b5cb18d1a56f830c790d7a9c9f619958cc83731c2d122510c3a48496f6
           recipe_commit=$GITHUB_SHA
-          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,evm-block-commitment-v1,evm-runtime-geth-v1,evm-consensus-fail-closed-v1
+          overlays=bridge-observer-sync,official-site,canonical-amm-quote,bitcoin-mainnet-rpc,p2p-v31,evm-block-commitment-v1,evm-runtime-geth-v1,evm-consensus-fail-closed-v1,evm-store-recovery-guard-test-v1
           status=mainnet_genesis_v10_candidate_not_launched
           EOF
 
