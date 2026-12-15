@@ -3,7 +3,7 @@ on:
   push:
     paths:
       - "Dockerfile"
-      - "node-source/reviewed-mainnet-candidate-v10/**"
+      - "node-source/final-mainnet-candidate-v10/**"
       - ".github/workflows/inspect-btc-source.yml"
   workflow_dispatch:
 permissions:
@@ -18,7 +18,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ROOT="node-source/reviewed-mainnet-candidate-v10"
+          ROOT="node-source/final-mainnet-candidate-v10"
           test -f "$ROOT/go.mod"
           cd "$ROOT"
           echo "=== SOURCE TREE ==="
@@ -57,6 +57,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: btc-node-source-review
-          path: node-source/reviewed-mainnet-candidate-v10
+          path: node-source/final-mainnet-candidate-v10
           if-no-files-found: warn
           retention-days: 2
