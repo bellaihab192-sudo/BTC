@@ -95,7 +95,7 @@ func (p *Pool) RestorePending(path string, state AccountReader, baseFee *big.Int
 	if err = candidate.SetBlockContext(baseFee, blockGasLimit); err != nil {
 		return []Rejected{{Err: err}}
 	}
-	rejected := candidate.restoreRawLocked(raws)
+	rejected := candidate.restoreRaw(raws)
 
 	p.state = candidate.state
 	p.cfg = candidate.cfg
