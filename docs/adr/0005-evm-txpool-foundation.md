@@ -1,0 +1,36 @@
+# ADR-0005: Isolated EVM transaction-pool foundation
+
+- Status: Implemented as an isolated in-memory foundation; not consensus-active
+- Parent: EIP-1559 envelope validation in ADR-0004
+- Production changes: none
+
+## Implemented
+
+The new `internal/evm/txpool` package accepts already-decoded EIP-1559 type-2 transactions and provides:
+
+- explicit Chain ID, base-fee, block gas-limit, pool-capacity, per-sender queue, nonce-gap, replacement-bump, minimum-tip, and intrinsic-gas policy supplied by the caller;
+- canonical signature/Chain ID validation through `internal/evm/tx`;
+- stale nonce and excessive nonce-gap rejection;
+- maximum-cost affordability checks using value plus gas limit multiplied by max fee;
+- bounded total and per-sender pending queues;
+- same-sender/same-nonce replacement only when both max fee and priority fee satisfy the configured bump;
+- deterministic block candidate ordering by effective tip, sender bytes, nonce, and transaction hash;
+- contiguous nonce selection per sender and block gas-limit enforcement;
+- removal of included transactions and a block-context update for base fee and gas ceiling.
+
+The intrinsic-gas function is injected as an explicit deterministic policy. This avoids silently selecting a fork-specific gas schedule before the EVM fork is approved.
+
+## Non-goals and boundaries
+
+This package is not connected to native BTC mempool, P2P, block validation, or RPC. It is an in-memory queue only. It does not execute bytecode, update EVM account balances/nonces, charge gas, produce receipts, commit state roots, persist pending transactions, or handle reorg revalidation. The caller must supply a canonical EVM account snapshot and an approved gas policy.
+
+No production Chain ID is selected. Tests use Chain ID 1337 only as a fixture. EVM transactions cannot affect native BTC UTXOs, supply, Genesis, reserve, mining, DEX, bridge, or withdrawals.
+
+## Required next gates
+
+1. Verify full Go tests and the pinned Docker build.
+2. Add differential tests against independent Ethereum clients and official transaction vectors.
+3. Add reorg-aware txpool revalidation and durable pending-transaction storage.
+4. Define deterministic base-fee evolution and block transaction ordering as consensus rules.
+5. Implement the pinned interpreter, state snapshots, receipts, and canonical roots.
+6. Integrate EVM execution into a versioned block only after the network Chain ID, activation height, and execution fork are formally approved.
