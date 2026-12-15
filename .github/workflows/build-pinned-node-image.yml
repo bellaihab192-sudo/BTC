@@ -7,13 +7,13 @@ on:
     paths:
       - Dockerfile
       - SOURCE_BASELINE.lock
-      - node-source/reviewed-mainnet-candidate-v10/**
+      - node-source/final-mainnet-candidate-v10/**
       - .github/workflows/build-pinned-node-image.yml
   pull_request:
     paths:
       - Dockerfile
       - SOURCE_BASELINE.lock
-      - node-source/reviewed-mainnet-candidate-v10/**
+      - node-source/final-mainnet-candidate-v10/**
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
           actual="$(python3 - <<'PY'
           import hashlib
           from pathlib import Path
-          root = Path("node-source/reviewed-mainnet-candidate-v10")
+          root = Path("node-source/final-mainnet-candidate-v10")
           rows = []
           for path in sorted(p for p in root.rglob("*") if p.is_file()):
               rel = path.relative_to(root).as_posix()
