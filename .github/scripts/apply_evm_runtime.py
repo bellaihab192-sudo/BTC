@@ -25,6 +25,7 @@ files = [
     "state_snapshot.go", "state_snapshot_test.go",
     "state_snapshot_disk_test.go",
     "paired_state_snapshot.go", "paired_state_snapshot_test.go",
+    "consensus_snapshot.go", "consensus_snapshot_test.go",
 ]
 target.mkdir(parents=True, exist_ok=True)
 for name in files:
