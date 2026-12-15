@@ -1,6 +1,6 @@
 FROM golang:1.22-alpine AS build
 WORKDIR /src
-COPY node-source/reviewed-mainnet-candidate-v10/ ./
+COPY node-source/final-mainnet-candidate-v10/ ./
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
 
 FROM alpine:3.20
