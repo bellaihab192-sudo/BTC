@@ -9,6 +9,7 @@ on:
       - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
       - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
       - ".github/workflows/inspect-btc-source.yml"
+      - ".github/workflows/unified-consensus.yml"
   workflow_dispatch:
 permissions:
   contents: read
