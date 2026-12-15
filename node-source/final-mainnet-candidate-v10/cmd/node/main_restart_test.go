@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"bitcoin-core-v3/internal/core"
-	"bitcoin-core-v3/internal/p2p"
 	"bitcoin-core-v3/internal/store"
 )
 
@@ -45,9 +43,9 @@ func buildNodeBinary(t *testing.T) string {
 	return binary
 }
 
-func startNodeProcess(t *testing.T, binary, dataDir, rpcAddress, peerAddress string) (*exec.Cmd, *bytes.Buffer) {
+func startNodeProcess(t *testing.T, binary, dataDir, listenAddress, rpcAddress, peerAddress string) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()
-	args := []string{"-data", dataDir, "-listen", "127.0.0.1:0", "-rpc", rpcAddress}
+	args := []string{"-data", dataDir, "-listen", listenAddress, "-rpc", rpcAddress}
 	if peerAddress != "" {
 		args = append(args, "-peer", peerAddress)
 	}
@@ -100,56 +98,53 @@ func waitForTip(t *testing.T, cmd *exec.Cmd, output *bytes.Buffer, rpcAddress st
 	t.Fatalf("node did not reach expected canonical tip: %v\n%s", lastErr, output.String())
 }
 
-// TestProcessRestartReloadsPersistedReorgedChain starts a real node process,
-// syncs it to a heavier peer branch, verifies that the accepted branch is
-// persisted, kills the process, then starts a fresh process from the same data
-// directory and checks that the canonical tip survives restart.
-func TestProcessRestartReloadsPersistedReorgedChain(t *testing.T) {
-	dataDir := t.TempDir()
-	chainPath := filepath.Join(dataDir, "chain.json")
-
-	local := core.NewGenesis(12)
-	if _, err := local.MineAt("btclocalrestart", nil, 60); err != nil {
-		t.Fatalf("mine local branch: %v", err)
+// TestTwoProcessSyncReorgAndRestart launches two independent node OS
+// processes. The second process syncs from the first, adopts a heavier branch,
+// persists it, and then reloads the same canonical tip after a process restart.
+func TestTwoProcessSyncReorgAndRestart(t *testing.T) {
+	dataA, dataB := t.TempDir(), t.TempDir()
+	chainA := core.NewGenesis(12)
+	if _, err := chainA.MineAt("btcremoteprocess", nil, 60); err != nil {
+		t.Fatalf("mine peer block 1: %v", err)
 	}
-	if err := store.Save(chainPath, local); err != nil {
-		t.Fatalf("persist initial local branch: %v", err)
+	if _, err := chainA.MineAt("btcremoteprocess", nil, 120); err != nil {
+		t.Fatalf("mine peer block 2: %v", err)
 	}
-
-	remote := core.NewGenesis(12)
-	if _, err := remote.MineAt("btcremoterestart", nil, 60); err != nil {
-		t.Fatalf("mine remote block 1: %v", err)
-	}
-	if _, err := remote.MineAt("btcremoterestart", nil, 120); err != nil {
-		t.Fatalf("mine remote block 2: %v", err)
-	}
-	wantHeight := len(remote.Blocks) - 1
-	wantHash := remote.Blocks[len(remote.Blocks)-1].Hash
-
-	peer := p2p.New(freeTCPAddress(t), remote, nil)
-	if err := peer.Listen(); err != nil {
-		t.Fatalf("start test peer: %v", err)
+	if err := store.Save(filepath.Join(dataA, "chain.json"), chainA); err != nil {
+		t.Fatalf("persist peer chain: %v", err)
 	}
 
+	chainB := core.NewGenesis(12)
+	if _, err := chainB.MineAt("btclocalprocess", nil, 60); err != nil {
+		t.Fatalf("mine local block: %v", err)
+	}
+	if err := store.Save(filepath.Join(dataB, "chain.json"), chainB); err != nil {
+		t.Fatalf("persist local chain: %v", err)
+	}
+
+	wantHeight := len(chainA.Blocks) - 1
+	wantHash := chainA.Blocks[len(chainA.Blocks)-1].Hash
 	binary := buildNodeBinary(t)
-	rpcAddress := freeTCPAddress(t)
-	first, firstOutput := startNodeProcess(t, binary, dataDir, rpcAddress, peer.Addr)
-	waitForTip(t, first, firstOutput, rpcAddress, wantHeight, wantHash)
+	listenA, rpcA := freeTCPAddress(t), freeTCPAddress(t)
+	listenB, rpcB := freeTCPAddress(t), freeTCPAddress(t)
 
-	persisted, err := store.Load(chainPath, 12)
+	nodeA, outputA := startNodeProcess(t, binary, dataA, listenA, rpcA, "")
+	waitForTip(t, nodeA, outputA, rpcA, wantHeight, wantHash)
+
+	nodeB, outputB := startNodeProcess(t, binary, dataB, listenB, rpcB, listenA)
+	waitForTip(t, nodeB, outputB, rpcB, wantHeight, wantHash)
+
+	persisted, err := store.Load(filepath.Join(dataB, "chain.json"), 12)
 	if err != nil {
-		t.Fatalf("load chain after peer reorg: %v", err)
+		t.Fatalf("load chain after process-to-process reorg: %v", err)
 	}
 	if got := persisted.Blocks[len(persisted.Blocks)-1].Hash; got != wantHash {
-		t.Fatalf("persisted tip after reorg = %s, want %s", got, wantHash)
+		t.Fatalf("persisted tip after process-to-process reorg = %s, want %s", got, wantHash)
 	}
-	stopNodeProcess(t, first)
+	stopNodeProcess(t, nodeB)
 
-	second, secondOutput := startNodeProcess(t, binary, dataDir, rpcAddress, "")
-	waitForTip(t, second, secondOutput, rpcAddress, wantHeight, wantHash)
-	stopNodeProcess(t, second)
-
-	if _, err := os.Stat(chainPath); err != nil {
-		t.Fatalf("chain database missing after restart: %v", err)
-	}
+	restartedB, restartedOutput := startNodeProcess(t, binary, dataB, listenB, rpcB, "")
+	waitForTip(t, restartedB, restartedOutput, rpcB, wantHeight, wantHash)
+	stopNodeProcess(t, restartedB)
+	stopNodeProcess(t, nodeA)
 }
