@@ -52,7 +52,7 @@ func newFundedState(t *testing.T, sender, contract common.Address, code []byte) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetBalance(sender, uint256.MustFromBig(big.NewInt(10_000_000_000_000_000)), tracing.BalanceChangeUnspecified)
+	db.SetBalance(sender, uint256.MustFromBig(big.NewInt(100_000_000_000_000_000)), tracing.BalanceChangeUnspecified)
 	db.SetCode(contract, code)
 	return db
 }
