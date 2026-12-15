@@ -29,14 +29,14 @@ once(
 once(
     '\tif e := os.MkdirAll(*data, 0700); e != nil {\n',
     '\tevmProfileConfigured := false\n'
-    '\tevmProfileFingerprint := ""\n'
+    '\tevmProfileFingerprint := ""\n'\n    '\tevmProfileChainID := ""\n'
     '\tif strings.TrimSpace(*evmProfilePath) != "" {\n'
-    '\t\t_, fingerprint, profileErr := evm.LoadConsensusProfile(*evmProfilePath)\n'
+    '\t\tprofile, fingerprint, profileErr := evm.LoadConsensusProfile(*evmProfilePath)\n'
     '\t\tif profileErr != nil {\n'
     '\t\t\tlog.Fatalf("EVM consensus profile rejected; refusing startup: %v", profileErr)\n'
     '\t\t}\n'
     '\t\tevmProfileConfigured = true\n'
-    '\t\tevmProfileFingerprint = fingerprint\n'
+    '\t\tevmProfileFingerprint = fingerprint\n'\n    '\t\tevmProfileChainID = profile.ChainID\n'
     '\t\tlog.Printf("EVM consensus profile admitted (fingerprint=%s); execution remains disabled until canonical transition integration is complete", fingerprint)\n'
     '\t}\n'
     '\tif e := os.MkdirAll(*data, 0700); e != nil {\n',
@@ -50,7 +50,7 @@ once(
     '\t\tw.Header().Set("Cache-Control", "no-store")\n'
     '\t\tif r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }\n'
     '\t\t_ = json.NewEncoder(w).Encode(map[string]any{\n'
-    '\t\t\t"network_id": core.NetworkID, "profile_configured": evmProfileConfigured,\n'
+    '\t\t\t"network_id": core.NetworkID, "profile_configured": evmProfileConfigured,\n'\n    '\t\t\t"chain_id": evmProfileChainID,\n'
     '\t\t\t"profile_fingerprint": evmProfileFingerprint, "consensus_integrated": false,\n'
     '\t\t\t"execution_enabled": false, "block_acceptance_enabled": false,\n'
     '\t\t\t"status": "profile_admission_only_not_activated",\n'
