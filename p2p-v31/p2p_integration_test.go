@@ -1,0 +1,66 @@
+package p2p
+
+import (
+	"net"
+	"testing"
+	"time"
+
+	"bitcoin-core-v3/internal/core"
+)
+
+// TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
+// handshake, initial chain sync, and subsequent block announcement over TCP.
+func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	nodeA := New("node-a", core.NewGenesis(1), nil)
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go nodeA.handle(conn)
+		}
+	}()
+
+	nodeB := New("node-b", core.NewGenesis(1), nil)
+	if err := nodeB.Sync(ln.Addr().String()); err != nil {
+		t.Fatalf("node B initial sync failed: %v", err)
+	}
+
+	nodeB.Mu.Lock()
+	_, err = nodeB.Chain.Mine("integration-miner", nil)
+	wantHeight := len(nodeB.Chain.Blocks) - 1
+	wantHash := nodeB.Chain.Blocks[len(nodeB.Chain.Blocks)-1].Hash
+	nodeB.Mu.Unlock()
+	if err != nil {
+		t.Fatalf("node B failed to mine integration block: %v", err)
+	}
+
+	nodeB.Broadcast()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		nodeA.Mu.Lock()
+		gotHeight := len(nodeA.Chain.Blocks) - 1
+		gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
+		nodeA.Mu.Unlock()
+		if gotHeight == wantHeight && gotHash == wantHash {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	nodeA.Mu.Lock()
+	gotHeight := len(nodeA.Chain.Blocks) - 1
+	gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
+	nodeA.Mu.Unlock()
+	t.Fatalf("node A did not adopt node B block: got height=%d hash=%s; want height=%d hash=%s",
+		gotHeight, gotHash, wantHeight, wantHash)
+}
