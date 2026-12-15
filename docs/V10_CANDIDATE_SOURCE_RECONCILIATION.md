@@ -35,21 +35,22 @@ The complete source tree was recreated by applying the same overlays used by the
 
 The base archive-derived source snapshot remains separately preserved at `node-source/reviewed-mainnet-candidate-v10`. The final build source is at `node-source/final-mainnet-candidate-v10`.
 
-Final source tree SHA-256:
+Final source tree SHA-256 after adding the process-restart/reorg integration test:
 
-`1e50c27f3eb78c1e93c524653cc6ada167ba6112d7be9d66ee641eda0b687645`
+`4b7b592d39d9995c7f37649328bca54eafcbe308db9f06dc710774136fce331b`
 
-The corresponding artifact is GitHub Actions run `49457720079`, artifact ID `16840746597`. Its provenance file records the base snapshot, recipe commit, and applied overlays. The import workflow independently checked the 70-file count and exact tree digest before committing the tree.
+The corresponding artifact is GitHub Actions run `49457720079`, artifact ID `16840746597`. Its provenance file records the base snapshot, recipe commit, and applied overlays. The import workflow checked the original 70-file build snapshot and exact tree digest before committing it. A 71st file, `cmd/node/main_restart_test.go`, was then added as a separate test-only overlay and included in the updated source lock.
 
 ## Build and test evidence
 
 - `go test ./...` passed on the complete materialized source.
 - `go build -trimpath -ldflags='-s -w' ./cmd/node` passed.
 - The P2P TCP integration test `TestTwoIndependentNodesSynchronizeAndPropagateBlock` covers handshake, initial sync, block announcement/adoption, and transaction relay between two independent in-process nodes over TCP.
+- `TestProcessRestartReloadsPersistedReorgedChain` launches a real node OS process, syncs it to a heavier peer branch, verifies the reorged chain was saved, stops the process, and starts a fresh process using the same data directory; the canonical tip is preserved.
 - The root Dockerfile now builds directly from `node-source/final-mainnet-candidate-v10`; it runs the full Go test suite before compiling the node.
 - CI build and observer workflows are configured to verify/build this pinned source without deploying it.
 
-These checks do not prove live synchronization between the two Railway services, persistent restart/replay, adversarial reorganization safety, production RPC authorization configuration, or a public mainnet launch.
+These checks do not prove live synchronization between the two Railway services, crash-during-write recovery, adversarial reorganization safety, production RPC authorization configuration, or a public mainnet launch.
 
 ## Explicit launch blockers
 
