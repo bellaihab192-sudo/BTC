@@ -6,8 +6,8 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/state"
 	"github.com/ethereum/go-ethereum/core/tracing"
-	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/core/rawdb"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethdb/leveldb"
 	"github.com/ethereum/go-ethereum/triedb"
 	"github.com/holiman/uint256"
@@ -52,8 +52,8 @@ func TestCommitCandidateSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen disk database: %v", err)
 	}
-	defer reopenedDB.Close()
 	reopenedDB := rawdb.NewDatabase(reopenedDisk)
+	defer reopenedDB.Close()
 	reopenedTrie := triedb.NewDatabase(reopenedDB, nil)
 	defer reopenedTrie.Close()
 	reopenedStateDB := state.NewDatabase(reopenedTrie, nil)
