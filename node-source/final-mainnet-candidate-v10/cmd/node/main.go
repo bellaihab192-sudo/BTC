@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -155,7 +156,7 @@ func main() {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": info.Chain == "main" && !info.InitialBlockDownload})
+		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": false, "broadcast_requires_operator_auth": true, "reason": "Bitcoin Mainnet broadcast is restricted to the authenticated operator RPC until public relay abuse controls are independently reviewed"})
 	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -625,9 +626,17 @@ func main() {
 			http.Error(w, "POST required", 405)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
 		var tx core.Transaction
-		if json.NewDecoder(r.Body).Decode(&tx) != nil {
-			http.Error(w, "invalid JSON", 400)
+		if err := decoder.Decode(&tx); err != nil {
+			http.Error(w, "invalid JSON transaction", http.StatusBadRequest)
+			return
+		}
+		var trailing any
+		if err := decoder.Decode(&trailing); err != io.EOF {
+			http.Error(w, "request must contain exactly one JSON transaction", http.StatusBadRequest)
 			return
 		}
 		if len(tx.Inputs) == 0 || len(tx.Outputs) == 0 {
