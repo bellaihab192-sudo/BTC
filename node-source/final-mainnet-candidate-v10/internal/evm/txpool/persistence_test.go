@@ -102,7 +102,7 @@ func TestRestoreRawIsAtomicAndRevalidatesCanonicalBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	poorCanonical := fakeState{sender: {nonce: 0, balance: big.NewInt(1)}}
+	poorCanonical := fakeState{sender: {nonce: 0, balance: big.NewInt(3_000_000)}}
 	rejected := pool.RestoreRaw([][]byte{raw0, raw1}, poorCanonical, big.NewInt(10), 100000)
 	if len(rejected) != 1 || rejected[0].Err != ErrInsufficientFund {
 		t.Fatalf("balance revalidation rejected = %#v, want one underfunded transaction", rejected)
