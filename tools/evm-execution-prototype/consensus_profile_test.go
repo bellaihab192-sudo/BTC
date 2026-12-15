@@ -1,7 +1,10 @@
 package execution
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -81,5 +84,48 @@ func TestConsensusProfileFingerprintIsStableAndRejectsInvalidProfile(t *testing.
 	p.ChainID = ""
 	if _, err := p.Fingerprint(); !errors.Is(err, ErrInvalidConsensusProfile) {
 		t.Fatalf("invalid profile fingerprint error = %v", err)
+	}
+}
+
+
+func TestLoadConsensusProfileRejectsMissingUnknownAndTrailingData(t *testing.T) {
+	valid := validConsensusProfileFixture()
+	encoded, err := json.Marshal(valid)
+	if err != nil { t.Fatal(err) }
+	path := filepath.Join(t.TempDir(), "evm-consensus.json")
+
+	if _, _, err := LoadConsensusProfile(path); err == nil {
+		t.Fatal("missing profile file was accepted")
+	}
+	unknown := strings.TrimSuffix(string(encoded), "}") + \`,"unexpected":true}\`
+	trailing := string(encoded) + \` {}\`
+	cases := []struct{name, data string}{
+		{name: "unknown field", data: unknown},
+		{name: "trailing JSON", data: trailing},
+		{name: "empty document", data: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil { t.Fatal(err) }
+			if _, _, err := LoadConsensusProfile(path); err == nil {
+				t.Fatal("invalid profile document was accepted")
+			}
+		})
+	}
+}
+
+func TestLoadConsensusProfileReturnsValidatedFingerprint(t *testing.T) {
+	valid := validConsensusProfileFixture()
+	encoded, err := json.Marshal(valid)
+	if err != nil { t.Fatal(err) }
+	path := filepath.Join(t.TempDir(), "evm-consensus.json")
+	if err := os.WriteFile(path, encoded, 0600); err != nil { t.Fatal(err) }
+
+	loaded, fingerprint, err := LoadConsensusProfile(path)
+	if err != nil { t.Fatal(err) }
+	expected, err := valid.Fingerprint()
+	if err != nil { t.Fatal(err) }
+	if fingerprint != expected || loaded.ChainID != valid.ChainID {
+		t.Fatal("loaded profile or fingerprint differs from validated input")
 	}
 }
