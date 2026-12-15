@@ -6,7 +6,7 @@ import sys
 
 repo = Path.cwd()
 root = Path(sys.argv[1])
-source = repo / "tools/evm-execution-prototype/store_load_evm_guard_test.go"
+source = repo / "tools/node-store-tests/store_load_evm_guard_test.go"
 target = root / "internal/store/store_load_evm_guard_test.go"
 if not source.is_file():
     raise SystemExit(f"missing store recovery regression test: {source}")
