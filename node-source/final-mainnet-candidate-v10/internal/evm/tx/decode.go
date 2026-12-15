@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math/big"
 
-	secp256k1 "github.com/decred/dcrd/dcrec/secp256k1/v4"
 	secpECDSA "github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"golang.org/x/crypto/sha3"
 )
