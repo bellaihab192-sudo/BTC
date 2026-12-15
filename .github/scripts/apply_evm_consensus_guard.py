@@ -52,7 +52,7 @@ func TestAddBlockRejectsUnvalidatedEVMCommitmentWithoutMutation(t *testing.T) {
         block.Nonce++
     }
 
-    err := chain.AddBlock(block)
+    err = chain.AddBlock(block)
     if err == nil || !strings.Contains(err.Error(), "EVM commitment rejected") {
         t.Fatalf("expected fail-closed EVM rejection, got %v", err)
     }
