@@ -44,7 +44,7 @@ These are Git blob object IDs returned by GitHub, **not SHA-256 file digests**.
 
 ## Remaining blockers before EVM implementation can be safely merged
 
-1. Inspect and inventory the ZIP archive contents, then identify its exact source commit/version. Its Git blob ID is pinned above, but the archive bytes have not yet been unpacked and audited in this environment.
+1. The ZIP central directory and stored `go.mod` have now been inspected. Remaining: decompress and compare the archive's Go source against the expected V31 source, then identify its exact source commit/version. The archive Git blob ID is pinned above.
 2. Produce a reproducible source manifest containing the archive's SHA-256, all patch SHA-256 values, Go toolchain version, and final source tree identity.
 3. Build the exact composed source and run its complete test suite; preserve the build logs and binary digest.
 4. Run two separately launched node processes against independent persistent data directories and verify block/state agreement, transaction validation, restart recovery, and reorganization behavior.
@@ -53,3 +53,22 @@ These are Git blob object IDs returned by GitHub, **not SHA-256 file digests**.
 ## Safety boundary
 
 Do not accept `0x...` destinations in the native UTXO send path. Do not alter the native `btc...` address rules. Do not mint or credit EVM BTC balances, deploy an ERC-20 representation, change the network genesis/consensus identity, enable swaps, or enable deposits/withdrawals until the corresponding consensus and backing proofs are independently verified.
+
+
+## Additional archive inspection (2026-12-15)
+
+The ZIP central directory was parsed from the exact base64 content returned by GitHub. Observed facts:
+
+- Total archive size: 123,519 bytes.
+- ZIP entries: 81 (including directory entries).
+- The archive's stored `go.mod` was extracted without decompression and reads:
+  ```
+  module bitcoin-core-v3
+
+  go 1.22
+  ```
+- The archive includes `network/mainnet-candidate.json`, not a plainly named final-mainnet network configuration.
+- The archive includes `internal/core/types.go`, `cmd/node/main.go`, `internal/amm/engine.go`, `internal/core/amm_reserve_consensus_test.go`, and AMM documentation with version labels V12 through V28.
+- The repository branch does not expose these archive paths as individual tracked files; they exist inside the ZIP artifact. The archive therefore needs extraction in a build-capable environment before source-level comparison is complete.
+
+This narrows the issue: the base artifact is demonstrably a candidate-era packaged source tree with legacy AMM version artifacts. It is not sufficient evidence of the final V31 consensus source. No claim is made that the binary is necessarily V29; the exact source lineage remains unresolved until the ZIP is extracted and compared.
