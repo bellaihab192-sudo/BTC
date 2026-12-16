@@ -2,6 +2,7 @@
 """Overlay the reviewed geth EVM execution engine into the materialized V10 node source."""
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 repo = Path.cwd()
@@ -44,3 +45,7 @@ if require not in content:
     else:
         content = content.rstrip() + "\n\n" + require + "\n"
     go_mod.write_text(content)
+
+# Populate checksums in the materialized node module graph before go test.
+# The ZIP source does not contain the geth dependency introduced by this overlay.
+subprocess.run(["go", "mod", "download", "all"], cwd=root, check=True)
