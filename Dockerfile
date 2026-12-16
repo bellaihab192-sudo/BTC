@@ -10,6 +10,7 @@ COPY .github/scripts/patch_bitcoin_mainnet_rpc.py /tmp/btc-repo/.github/scripts/
 COPY .github/scripts/patch_native_reserve_wallet.py /tmp/btc-repo/.github/scripts/patch_native_reserve_wallet.py
 COPY internal/wallet/browser_backup.go /tmp/btc-repo/internal/wallet/browser_backup.go
 COPY internal/wallet/browser_backup_test.go /tmp/btc-repo/internal/wallet/browser_backup_test.go
+COPY cmd/node/reserve_wallet.go /tmp/btc-repo/cmd/node/reserve_wallet.go
 COPY internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
 COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
