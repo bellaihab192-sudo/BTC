@@ -2,8 +2,8 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
 	"errors"
+	"fmt"
 )
 
 // CandidateBlock validates and applies a block to an isolated copy of the
