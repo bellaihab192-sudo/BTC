@@ -46,6 +46,6 @@ if require not in content:
         content = content.rstrip() + "\n\n" + require + "\n"
     go_mod.write_text(content)
 
-# Populate checksums in the materialized node module graph before go test.
-# The ZIP source does not contain the geth dependency introduced by this overlay.
-subprocess.run(["go", "mod", "download", "all"], cwd=root, check=True)
+# The overlay adds imports and test dependencies. Reconcile the complete module
+# graph and checksums, rather than downloading only the old graph's modules.
+subprocess.run(["go", "mod", "tidy"], cwd=root, check=True)
