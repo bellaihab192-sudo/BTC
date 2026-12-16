@@ -253,3 +253,30 @@ func TestInboundTransactionWithoutValidatorIsRejected(t *testing.T) {
 		t.Fatal("transaction handler did not finish after missing-validator rejection")
 	}
 }
+
+
+func TestReorgReplacesEveryConsensusDerivedIndexInPlace(t *testing.T) {
+	local := core.NewGenesis(1)
+	// Seed deliberately stale derived indexes that must not survive adoption.
+	local.AMMPools = map[string]core.AMMPoolRegistration{
+		"stale-pool": {ID: "stale-pool", Asset0: "btc:native", Asset1: "token:stale"},
+	}
+	local.AMMFeeAccrued = map[string]int64{"stale-pool|btc:native": 123}
+	local.AMMFeeClaims = map[string]int64{"stale-pool|btc:native": 45}
+	local.AMMFeeRemainder = map[string]int64{"stale-pool|btc:native": 6}
+
+	originalPointer := local
+	remote := core.NewGenesis(1)
+	if _, err := remote.Mine("btcremote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btcremote", nil); err != nil { t.Fatal(err) }
+
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err != nil { t.Fatalf("valid heavier chain rejected: %v", err) }
+	if n.Chain != originalPointer { t.Fatal("reorg replaced the Chain pointer and detached existing node references") }
+	if len(local.Blocks) != 3 { t.Fatalf("expected adopted height 2, got %d blocks", len(local.Blocks)) }
+	if len(local.AMMPools) != 0 || len(local.AMMFeeAccrued) != 0 ||
+		len(local.AMMFeeClaims) != 0 || len(local.AMMFeeRemainder) != 0 {
+		t.Fatalf("stale consensus-derived AMM indexes survived reorg: pools=%v accrued=%v claims=%v remainder=%v",
+			local.AMMPools, local.AMMFeeAccrued, local.AMMFeeClaims, local.AMMFeeRemainder)
+	}
+}
