@@ -9,6 +9,15 @@ on:
       - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
       - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
       - ".github/workflows/inspect-btc-source.yml"
+  pull_request:
+    paths:
+      - "bitcoin_btc_v29_final_launch_gate.zip"
+      - "Dockerfile"
+      - ".github/scripts/patch_native_reserve_wallet.py"
+      - "cmd/node/reserve_wallet.go"
+      - "internal/wallet/browser_backup.go"
+      - "internal/wallet/browser_backup_test.go"
+      - ".github/workflows/inspect-btc-source.yml"
   workflow_dispatch:
 permissions:
   contents: read
