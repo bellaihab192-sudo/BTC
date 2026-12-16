@@ -35,3 +35,22 @@ The Chain ID alone does not define a consensus profile. Production values still 
 ## Release rule
 
 This document is an implementation audit, not an activation. No production EVM profile is fabricated here. Do not merge/deploy an EVM activation until the canonical transition, durable atomic generation protocol, restart/reorg/P2P tests, and security review pass.
+
+
+## Reusable EVM prototype found on the separate draft branch
+
+A second source review found substantial reusable EVM work on the separate draft branch `feature/v10-evm-block-transaction-payload` (PR #34). It includes bounded signed-transaction decoding, a geth-based ordered execution engine, commitment validation, receipts/artifacts, BTC-derived block context, trie snapshots, and paired BTC/EVM snapshot-bundle primitives. It also includes a patch script that adds an explicit fail-closed `AddBlock` guard and a regression test proving a rejected EVM commitment leaves BTC canonical state unchanged.
+
+This is valuable implementation material, but it is not part of PR #49's packaged build. The draft branch's own ADR states that the node's decoder/txpool work is not equivalent to EVM execution. Its paired snapshot helper explicitly says it is not a cross-database transaction: it persists trie nodes before publishing a bundle pointer. That helper alone does not make the live `AddBlock`, P2P, restart, and reorg paths atomic.
+
+### Porting sequence
+
+1. Bring the reviewed EVM package and its pinned geth dependency into the exact V10 source tree used by the production Docker build; do not merely add files at repository root.
+2. Apply the optional EVM block commitment schema while preserving all legacy block/genesis hashes when EVM is absent.
+3. Keep the fail-closed guard and its no-mutation regression test until the canonical transition is fully wired.
+4. Implement a single candidate transition that validates BTC first, executes EVM on a disposable parent-state copy, validates every commitment, and stages both state domains.
+5. Extend the generation manifest to bind the EVM root and production profile fingerprint, and prove crash-safe publication/recovery. The current paired-snapshot helper is a building block, not proof of atomicity.
+6. Wire that exact transition into `AddBlock`, `ReplayCanonical`, P2P branch selection, `store.Load`, restart readiness, and reorg handling; add failure-injection and independent two-node EVM tests.
+7. Only after all gates pass, define and pin the remaining production profile parameters and activate the RPC.
+
+PR #34 remains a separate draft and is not merged into the current V31 mainline. Its prototype must be ported and independently reviewed; it must not be described as an already-active EVM network.
