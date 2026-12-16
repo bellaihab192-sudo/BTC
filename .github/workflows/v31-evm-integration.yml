@@ -48,6 +48,8 @@ jobs:
           test -f source-export/internal/core/evm_consensus_guard_test.go
           test -f source-export/internal/core/candidate_block.go
           test -f source-export/internal/core/candidate_block_test.go
+          test -f source-export/internal/evm/atomic_journal.go
+          test -f source-export/internal/evm/atomic_journal_test.go
           docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go test -count=1 ./...
           docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go vet ./...
           tar -czf v31-materialized-node-source.tar.gz -C source-export .
