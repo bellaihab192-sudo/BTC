@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"bitcoin-core-v3/internal/core"
+	"bitcoin-core-v3/internal/store"
 )
 
 // TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
@@ -101,11 +102,13 @@ func TestTwoSeparateProcessesSynchronizeAndRelay(t *testing.T) {
 	dir := t.TempDir()
 	stateFile := filepath.Join(dir, "adopted-state")
 	txFile := filepath.Join(dir, "received-tx")
+	chainFile := filepath.Join(dir, "durable-chain.json")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestTwoSeparateProcessesSynchronizeAndRelay$")
 	cmd.Env = append(os.Environ(),
 		"BTC_V31_SUBPROCESS_HELPER=1",
 		"BTC_V31_STATE_FILE="+stateFile,
 		"BTC_V31_TX_FILE="+txFile,
+		"BTC_V31_CHAIN_FILE="+chainFile,
 	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil { t.Fatal(err) }
@@ -152,6 +155,13 @@ func TestTwoSeparateProcessesSynchronizeAndRelay(t *testing.T) {
 		t.Fatalf("subprocess adopted %q, want %q", got, want)
 	}
 
+	// Reload the child process canonical chain as a fresh node startup would.
+	restarted, err := store.Load(chainFile, 1)
+	if err != nil { t.Fatalf("durable chain restart/replay failed: %v", err) }
+	if gotHeight, gotHash := len(restarted.Blocks)-1, restarted.Blocks[len(restarted.Blocks)-1].Hash; gotHeight != wantHeight || gotHash != wantHash {
+		t.Fatalf("restarted chain tip mismatch: got height=%d hash=%s; want height=%d hash=%s", gotHeight, gotHash, wantHeight, wantHash)
+	}
+
 	tx := core.Transaction{ID:"v31-subprocess-relay-tx"}
 	node.BroadcastTransaction(tx)
 	deadline = time.Now().Add(5*time.Second)
@@ -164,7 +174,7 @@ func TestTwoSeparateProcessesSynchronizeAndRelay(t *testing.T) {
 
 func runV31SubprocessHelper(t *testing.T) {
 	dir := filepath.Dir(os.Getenv("BTC_V31_STATE_FILE"))
-	if dir == "." || os.Getenv("BTC_V31_TX_FILE") == "" {
+	if dir == "." || os.Getenv("BTC_V31_TX_FILE") == "" || os.Getenv("BTC_V31_CHAIN_FILE") == "" {
 		t.Fatal("subprocess test paths are missing")
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -175,7 +185,9 @@ func runV31SubprocessHelper(t *testing.T) {
 	node.OnUpdate = func() {
 		node.Mu.Lock()
 		state := fmt.Sprintf("%d %s", len(node.Chain.Blocks)-1, node.Chain.Blocks[len(node.Chain.Blocks)-1].Hash)
+		saveErr := store.Save(os.Getenv("BTC_V31_CHAIN_FILE"), node.Chain)
 		node.Mu.Unlock()
+		if saveErr != nil { _ = os.WriteFile(os.Getenv("BTC_V31_STATE_FILE"), []byte("SAVE_ERROR: "+saveErr.Error()), 0600); return }
 		_ = os.WriteFile(os.Getenv("BTC_V31_STATE_FILE"), []byte(state), 0600)
 	}
 	node.OnTransaction = func(tx core.Transaction) error {
