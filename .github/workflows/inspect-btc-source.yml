@@ -64,6 +64,8 @@ jobs:
           echo "=== NODE BUILD ==="
           go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
           test -x /tmp/btc-node
+      - name: Build production Docker image with native reserve wallet RPC
+        run: docker build --pull=false -t btc-node-native-reserve-wallet:test .
       - name: Upload extracted source for review
         if: always()
         uses: actions/upload-artifact@v4
