@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install native BTC reserve wallet RPC into the packaged node source."""
+"""Install the encrypted browser-wallet decoder and verify packaged native reserve routes."""
 from pathlib import Path
 import shutil
 import sys
@@ -18,19 +18,25 @@ for relative in (
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
 
-route_source = repo / "cmd/node/reserve_wallet.go"
-route_destination = root / "cmd/node/reserve_wallet.go"
-if not route_source.is_file():
-    raise SystemExit("missing native reserve wallet RPC source")
-shutil.copy2(route_source, route_destination)
-
 main = root / "cmd/node/main.go"
 content = main.read_text()
-anchor = '\tmux := http.NewServeMux()'
-call = anchor + '\n\tregisterNativeReserveWalletRoutes(mux, *data, node, c)'
-if "registerNativeReserveWalletRoutes(mux, *data, node, c)" not in content:
-    if anchor not in content:
-        raise SystemExit("HTTP mux initialization anchor missing")
-    content = content.replace(anchor, call, 1)
+required_routes = (
+    '"/api/v1/reserve-wallet/import"',
+    '"/api/v1/reserve-wallet/status"',
+    '"/api/v1/reserve-wallet/sign"',
+)
+missing = [route for route in required_routes if route not in content]
+if missing:
+    raise SystemExit(f"packaged node is missing native reserve wallet routes: {missing}")
+
+unlock = """\t\treserveWallet, err := wallet.LoadBrowserBackup(backup, password)
+\t\tif err != nil || reserveWallet.Address != core.GenesisReserveAddress {
+\t\t\thttp.Error(w, "reserve wallet could not be unlocked", http.StatusUnauthorized)
+\t\t\treturn
+\t\t}
+"""
+replacement = unlock + '\t\tdefer func() { reserveWallet.PrivateKey = "" }()\n'
+if unlock in content and replacement not in content:
+    content = content.replace(unlock, replacement, 1)
 main.write_text(content)
-print("native reserve wallet import/status/sign RPC installed")
+print("native reserve wallet routes verified; encrypted backup decoder installed")
