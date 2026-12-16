@@ -3,6 +3,7 @@ package execution
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +81,23 @@ func TestAtomicJournalIgnoresOrphanGenerationAndRejectsCorruptPayload(t *testing
 	if err := os.WriteFile(filepath.Join(journal.root, "generation-"+parent, "bitcoin.snapshot"), []byte("tampered"), 0600); err != nil { t.Fatal(err) }
 	if _, _, _, err := journal.ReadCanonical(); !errors.Is(err, ErrAtomicJournalCorrupt) {
 		t.Fatalf("tampered BTC payload error = %v", err)
+	}
+}
+
+func TestAtomicJournalReorgRequiresHeavierBranchAndRecordsForkPoint(t *testing.T) {
+	journal, parent, _, evm, root, profile := atomicJournalFixture(t)
+	if err := journal.CommitPair("", parent, []byte("old-btc"), evm, root, profile); err != nil { t.Fatal(err) }
+	next := strings.Repeat("6", 64)
+	fork := strings.Repeat("7", 64)
+	if err := journal.CommitReorgPair(parent, fork, next, big.NewInt(100), big.NewInt(99), []byte("bad"), evm, root, profile); err == nil {
+		t.Fatal("non-heavier branch was accepted")
+	}
+	if err := journal.CommitReorgPair(parent, fork, next, big.NewInt(100), big.NewInt(101), []byte("replayed-btc"), evm, root, profile); err != nil {
+		t.Fatal(err)
+	}
+	record, btc, _, err := journal.ReadCanonical()
+	if err != nil { t.Fatal(err) }
+	if record.NewTip != next || record.ParentTip != parent || record.ForkPoint != fork || string(btc) != "replayed-btc" {
+		t.Fatal("reorg journal record does not bind current tip, fork point, and replayed BTC state")
 	}
 }
