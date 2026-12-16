@@ -71,33 +71,32 @@ if '"/api/v1/bitcoin/mainnet/broadcast"' not in s:
     if anchor not in s:
         raise SystemExit("Bitcoin RPC handler insertion anchor missing")
     s = s.replace(anchor, handlers + anchor, 1)
-# Only the read-only status endpoint is public. Keep POST broadcast behind
-# the node's existing RPC authentication middleware; otherwise any caller
-# could submit a signed transaction without authorization.
-auth_anchor = '''\t\t\tif r.URL.Path == "/health" && r.Method == http.MethodGet {
+# Normalize the node auth middleware after patch_official_site.py. The
+# official-site patch may already have made /health + read-only status public.
+# Never exempt the POST broadcast route from RPC_AUTH_TOKEN.
+health_only = '''\t\t\tif r.URL.Path == "/health" && r.Method == http.MethodGet {
 \t\t\t\tmux.ServeHTTP(w, r)
 \t\t\t\treturn
 \t\t\t}
 '''
-auth_replacement = auth_anchor + '''\t\t\tif r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet {
+health_and_status = '''\t\t\tif (r.URL.Path == "/health" && r.Method == http.MethodGet) || (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 \t\t\t\tmux.ServeHTTP(w, r)
 \t\t\t\treturn
 \t\t\t}
 '''
-if auth_anchor not in s:
-    raise SystemExit("RPC auth middleware anchor missing; refusing to build an unauthenticated broadcast endpoint")
-# Replace the historical exception that allowed both status and broadcast.
-legacy_exemption = auth_anchor + '''\t\t\tif (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
+legacy_status_and_broadcast = '''\t\t\tif (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
 \t\t\t\t(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
 \t\t\t\tmux.ServeHTTP(w, r)
 \t\t\t\treturn
 \t\t\t}
 '''
-if legacy_exemption in s:
-    s = s.replace(legacy_exemption, auth_replacement, 1)
-elif '"/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet' not in s:
-    s = s.replace(auth_anchor, auth_replacement, 1)
-if '"/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost' in s:
+if legacy_status_and_broadcast in s:
+    s = s.replace(legacy_status_and_broadcast, health_and_status, 1)
+elif health_only in s:
+    s = s.replace(health_only, health_and_status, 1)
+elif health_and_status not in s:
+    raise SystemExit("RPC auth middleware shape is unknown; refusing to build")
+if 'r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast"' in s:
     raise SystemExit("broadcast authentication exemption remains; refusing to build")
 main.write_text(s)
 
