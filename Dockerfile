@@ -49,6 +49,11 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
 
+# Export target: this is the exact post-overlay source tree used by the
+# successful tests and binary compilation above, not the pre-overlay ZIP.
+FROM scratch AS materialized-source
+COPY --from=build /buildsrc/ /
+
 FROM alpine:3.20
 RUN apk add --no-cache su-exec socat
 RUN addgroup -S btc && adduser -S -G btc btc
