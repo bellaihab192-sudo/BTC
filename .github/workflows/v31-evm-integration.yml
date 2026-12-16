@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - v31-evm-engine-source-integration
+      - v31-evm-postbuild-source-artifact
   workflow_dispatch:
 
 permissions:
@@ -32,23 +33,25 @@ jobs:
         uses: actions/checkout@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Inspect and export the exact materialized node source
+      - name: Export the exact post-overlay source used by the build
         run: |
-          mkdir -p source-inspection
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d source-inspection
-          ROOT="$(dirname "$(find source-inspection -name go.mod -print -quit)")"
-          test -n "$ROOT"
-          test -f "$ROOT/cmd/node/main.go"
-          printf 'SOURCE_ROOT=%s\n' "$ROOT" > source-inspection/INSPECTION.txt
-          find "$ROOT" -maxdepth 4 -type f | sort >> source-inspection/INSPECTION.txt
-          tar -czf v31-materialized-node-source.tar.gz -C "$ROOT" .
-      - name: Build materialized production node
+          mkdir -p source-export
+          docker buildx build --progress=plain --target materialized-source --output type=local,dest=source-export .
+          test -f source-export/go.mod
+          test -f source-export/cmd/node/main.go
+          test -d source-export/internal/evm
+          test -f source-export/internal/core/evm_consensus_guard_test.go
+          tar -czf v31-materialized-node-source.tar.gz -C source-export .
+          sha256sum v31-materialized-node-source.tar.gz | tee v31-materialized-node-source.sha256
+          find source-export -type f | sort > v31-materialized-node-source-files.txt
+      - name: Build materialized production node image
         run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
-      - name: Upload exact node source for integration review
+      - name: Upload exact post-build source and checksum
         uses: actions/upload-artifact@v4
         with:
           name: v31-materialized-node-source
           path: |
             v31-materialized-node-source.tar.gz
-            source-inspection/INSPECTION.txt
+            v31-materialized-node-source.sha256
+            v31-materialized-node-source-files.txt
           retention-days: 3
