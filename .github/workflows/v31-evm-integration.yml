@@ -3,17 +3,22 @@ on:
   pull_request:
     branches:
       - v31-reorg-rebased-mainline
+      - v31-atomic-block-candidate
     paths:
       - 'Dockerfile'
       - '.github/scripts/apply_evm_*.py'
+      - '.github/scripts/apply_candidate_block.py'
       - 'tools/evm-execution-prototype/**'
       - 'tools/node-store-tests/**'
+      - 'internal/core/candidate_block.go'
+      - 'internal/core/candidate_block_test.go'
       - 'p2p-v31/p2p_integration_test.go'
       - '.github/workflows/v31-evm-integration.yml'
   push:
     branches:
       - v31-evm-engine-source-integration
       - v31-evm-postbuild-source-artifact
+      - v31-canonical-candidate-overlay
   workflow_dispatch:
 
 permissions:
@@ -27,13 +32,13 @@ concurrency:
 jobs:
   materialized-node-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout V31 integration source
         uses: actions/checkout@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Export the exact post-overlay source used by the build
+      - name: Export exact post-overlay source from the build stage
         run: |
           mkdir -p source-export
           docker buildx build --progress=plain --target materialized-source --output type=local,dest=source-export .
@@ -41,13 +46,16 @@ jobs:
           test -f source-export/cmd/node/main.go
           test -d source-export/internal/evm
           test -f source-export/internal/core/evm_consensus_guard_test.go
+          test -f source-export/internal/core/candidate_block.go
+          test -f source-export/internal/core/candidate_block_test.go
           docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go test -count=1 ./...
+          docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go vet ./...
           tar -czf v31-materialized-node-source.tar.gz -C source-export .
           sha256sum v31-materialized-node-source.tar.gz | tee v31-materialized-node-source.sha256
           find source-export -type f | sort > v31-materialized-node-source-files.txt
       - name: Build materialized production node image
         run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
-      - name: Upload exact post-build source and checksum
+      - name: Upload exact post-overlay source and checksum
         uses: actions/upload-artifact@v4
         with:
           name: v31-materialized-node-source
