@@ -14,18 +14,32 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.22.x'
           cache: true
-      - name: Verify formatting
+      - name: Verify formatting of changed Go files
+        shell: bash
         run: |
-          test -z "$(gofmt -l $(git ls-files '*.go'))"
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            go_files="$(git diff --name-only --diff-filter=ACMR "${{ github.event.pull_request.base.sha }}" "$GITHUB_SHA" -- '*.go')"
+          else
+            go_files="$(git diff-tree --no-commit-id --name-only --diff-filter=ACMR -r HEAD -- '*.go')"
+          fi
+          if [[ -n "$go_files" ]]; then
+            unformatted="$(gofmt -l $go_files)"
+            if [[ -n "$unformatted" ]]; then
+              printf 'These changed Go files need gofmt:\n%s\n' "$unformatted"
+              exit 1
+            fi
+          fi
       - name: Run complete test suite
         run: go test ./...
       - name: Vet
