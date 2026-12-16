@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - v31-two-node-integration-gate
+      - v31-reorg-rebased-mainline
   pull_request:
     branches:
       - main
