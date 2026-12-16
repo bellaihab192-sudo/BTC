@@ -84,9 +84,22 @@ auth_replacement = auth_anchor + '''\t\t\tif r.URL.Path == "/api/v1/bitcoin/main
 \t\t\t\treturn
 \t\t\t}
 '''
-if auth_anchor in s and '"/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet' not in s:
+if auth_anchor not in s:
+    raise SystemExit("RPC auth middleware anchor missing; refusing to build an unauthenticated broadcast endpoint")
+# Replace the historical exception that allowed both status and broadcast.
+legacy_exemption = auth_anchor + '''\t\t\tif (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
+\t\t\t\t(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
+\t\t\t\tmux.ServeHTTP(w, r)
+\t\t\t\treturn
+\t\t\t}
+'''
+if legacy_exemption in s:
+    s = s.replace(legacy_exemption, auth_replacement, 1)
+elif '"/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet' not in s:
     s = s.replace(auth_anchor, auth_replacement, 1)
-    main.write_text(s)
+if '"/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost' in s:
+    raise SystemExit("broadcast authentication exemption remains; refusing to build")
+main.write_text(s)
 
 main.write_text(s)
 
