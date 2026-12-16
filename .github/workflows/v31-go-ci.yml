@@ -35,11 +35,7 @@ jobs:
           test -f source-export/internal/core/evm_consensus_guard_test.go
       - name: Verify formatting in materialized source
         run: |
-          unformatted="$(gofmt -l source-export/internal/core/candidate_block.go source-export/internal/core/candidate_block_test.go)"
-          if [ -n "$unformatted" ]; then
-            printf 'Unformatted materialized Go files:\n%s\n' "$unformatted"
-            exit 1
-          fi
+          docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine sh -c 'unformatted="$(gofmt -l internal/core/candidate_block.go internal/core/candidate_block_test.go)"; if [ -n "$unformatted" ]; then printf "Unformatted materialized Go files:\\n%s\\n" "$unformatted"; exit 1; fi'
       - name: Run complete tests against materialized source
         run: docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go test -count=1 ./...
       - name: Run go vet against materialized source
