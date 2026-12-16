@@ -11,6 +11,7 @@ COPY internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
 COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
+COPY p2p-v31/p2p_integration_test.go /tmp/p2p-v31_integration_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
 COPY bridge-observer-sync/observer_sync_test.go /tmp/observer_sync_test.go
 COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
@@ -32,6 +33,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
  && cp /tmp/p2p-v31_test.go "$ROOT/internal/p2p/p2p_test.go" \
+ && cp /tmp/p2p-v31_integration_test.go "$ROOT/internal/p2p/p2p_integration_test.go" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
