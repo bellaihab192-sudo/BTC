@@ -1,0 +1,35 @@
+name: V31 EVM canonical source build
+on:
+  pull_request:
+    branches:
+      - v31-reorg-rebased-mainline
+    paths:
+      - 'Dockerfile'
+      - '.github/scripts/apply_evm_*.py'
+      - 'tools/evm-execution-prototype/**'
+      - 'tools/node-store-tests/**'
+      - 'p2p-v31/p2p_integration_test.go'
+      - '.github/workflows/v31-evm-integration.yml'
+  push:
+    branches:
+      - v31-evm-engine-source-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v31-evm-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  materialized-node-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout V31 integration source
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build materialized production node
+        run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
