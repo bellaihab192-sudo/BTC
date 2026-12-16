@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: v31-evm-source-${{ github.ref }}
@@ -31,5 +32,23 @@ jobs:
         uses: actions/checkout@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+      - name: Inspect and export the exact materialized node source
+        run: |
+          mkdir -p source-inspection
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d source-inspection
+          ROOT="$(dirname "$(find source-inspection -name go.mod -print -quit)")"
+          test -n "$ROOT"
+          test -f "$ROOT/cmd/node/main.go"
+          printf 'SOURCE_ROOT=%s\n' "$ROOT" > source-inspection/INSPECTION.txt
+          find "$ROOT" -maxdepth 4 -type f | sort >> source-inspection/INSPECTION.txt
+          tar -czf v31-materialized-node-source.tar.gz -C "$ROOT" .
       - name: Build materialized production node
         run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
+      - name: Upload exact node source for integration review
+        uses: actions/upload-artifact@v4
+        with:
+          name: v31-materialized-node-source
+          path: |
+            v31-materialized-node-source.tar.gz
+            source-inspection/INSPECTION.txt
+          retention-days: 3
