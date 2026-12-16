@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"math/big"
 	"io"
 	"os"
 	"path/filepath"
@@ -94,10 +94,9 @@ func (j *AtomicJournal) CommitPair(expectedParent, newTip string, bitcoin, evmDe
 // CommitReorgPair publishes a fully replayed heavier branch. bitcoin and
 // evmDescriptor must have been rebuilt from the declared common fork point;
 // HEAD compare-and-swap still protects against a concurrently changed tip.
-func (j *AtomicJournal) CommitReorgPair(expectedCurrentTip, commonAncestor, newTip string, currentWork, candidateWork interface{ Cmp(interface{ String() string }) int }, bitcoin, evmDescriptor []byte, evmRoot, profileFingerprint string) error {
-	// Keep work comparison in the caller's consensus layer. This method validates
-	// the journal ancestry and atomic publication; it does not select chainwork.
-	if !journalHash(commonAncestor) { return errors.New("invalid reorganization common ancestor") }
+func (j *AtomicJournal) CommitReorgPair(expectedCurrentTip, commonAncestor, newTip string, currentWork, candidateWork *big.Int, bitcoin, evmDescriptor []byte, evmRoot, profileFingerprint string) error {
+	// Require a strictly heavier fully replayed branch before publication.
+	if !journalHash(commonAncestor) || currentWork == nil || candidateWork == nil || candidateWork.Cmp(currentWork) <= 0 { return errors.New("invalid or non-heavier reorganization candidate") }
 	return j.commitPair(expectedCurrentTip, commonAncestor, newTip, bitcoin, evmDescriptor, evmRoot, profileFingerprint)
 }
 
@@ -203,4 +202,3 @@ func (j *AtomicJournal) Recover() (AtomicCommitRecord, []byte, []byte, error) {
 	return j.ReadCanonical()
 }
 
-var _ = fmt.Sprintf
