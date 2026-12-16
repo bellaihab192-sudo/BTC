@@ -74,3 +74,16 @@ BTC BLOCKHASH window semantics must be explicitly provisioned and fingerprinted.
 
 Do not merge activation, remove the guard, or deploy an EVM-enabled node until all missing
 integration work and release gates are completed on the exact materialized production source.
+
+## Verification performed on the exact materialized source tree
+
+The following commands were run from the extracted artifact source directory:
+
+- `go test ./...` — PASS across all packages (core, store, p2p, wallet, amm,
+  bridgejournal, bitcoinrpc, market; cmd/node has no test files).
+- `go test -race ./internal/core ./internal/store ./internal/p2p` — PASS.
+
+These results verify the existing native BTC implementation and its current tests only.
+They do not verify EVM integration, paired-state crash recovery, or two-node EVM sync:
+the materialized source tree contains no EVM package or EVM state handle in these paths.
+The EVM activation gate therefore remains closed.
