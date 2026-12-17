@@ -72,7 +72,10 @@ func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
 	}
 
 	tx := core.Transaction{ID: "v31-two-node-integration-tx"}
-	nodeB.BroadcastTransaction(tx)
+	relay := nodeB.BroadcastTransaction(tx)
+	if relay.TotalPeers != 1 || relay.AcceptedPeers != 1 || len(relay.FailedPeers) != 0 {
+		t.Fatalf("sender did not receive durable peer acceptance acknowledgement: %+v", relay)
+	}
 	select {
 	case got := <-receivedTx:
 		if got.ID != tx.ID {
