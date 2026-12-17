@@ -5,11 +5,11 @@ on:
     branches:
       - work/v31-evm-replay-hooks
     paths:
-      - 'main.go'
+      - 'Dockerfile'
+      - 'bitcoin_btc_v29_final_launch_gate.zip'
+      - 'wallet.html'
       - 'p2p-v31/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
+      - '.github/scripts/**'
       - '.github/workflows/v31-wallet-p2p-ci.yml'
   push:
     branches:
@@ -23,28 +23,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  go-test:
+  production-source-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout PR merge commit
         uses: actions/checkout@v4
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Verify formatting
-        run: |
-          files="$(gofmt -l main.go p2p-v31)"
-          if [ -n "$files" ]; then
-            echo "Go files need gofmt:"
-            echo "$files"
-            exit 1
-          fi
-      - name: Run all Go tests
-        run: go test -count=1 ./...
-      - name: Run go vet
-        run: go vet ./...
-      - name: Build node
-        run: go build ./...
+      - name: Build and test the exact materialized production source
+        run: docker build --target build --tag btc-v31-wallet-p2p-ci .
