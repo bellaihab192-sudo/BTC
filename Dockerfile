@@ -56,6 +56,8 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
  && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
  && python3 .github/scripts/apply_evm_replay_hooks.py "$ROOT" \
+ && mkdir -p "$ROOT/tools/node-http-e2e" \
+ && cp /tmp/node_http_e2e_test.go "$ROOT/tools/node-http-e2e/node_http_e2e_test.go" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
