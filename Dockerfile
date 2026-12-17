@@ -14,6 +14,7 @@ COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 COPY p2p-v31/p2p_integration_test.go /tmp/p2p-v31_integration_test.go
+COPY tools/node-http-e2e/node_http_e2e_test.go /tmp/node_http_e2e_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
 COPY bridge-observer-sync/observer_sync_test.go /tmp/observer_sync_test.go
 COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
