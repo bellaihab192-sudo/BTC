@@ -1,0 +1,59 @@
+name: V31 EVM canonical source build
+on:
+  pull_request:
+    branches:
+      - v31-reorg-rebased-mainline
+    paths:
+      - 'Dockerfile'
+      - '.github/scripts/apply_evm_*.py'
+      - 'tools/evm-execution-prototype/**'
+      - 'tools/node-store-tests/**'
+      - 'p2p-v31/p2p_integration_test.go'
+      - '.github/workflows/v31-evm-integration.yml'
+  push:
+    branches:
+      - v31-evm-engine-source-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: v31-evm-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  materialized-node-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout V31 integration source
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build exact materialized node source and run all Go tests
+        run: docker build --progress=plain --target build --tag btc-v31-evm-materialized:ci .
+      - name: Export the exact post-overlay source compiled by Docker
+        run: |
+          mkdir -p source-inspection
+          docker create --name btc-v31-source-export btc-v31-evm-materialized:ci
+          docker cp btc-v31-source-export:/buildsrc ./materialized-node-source
+          docker rm btc-v31-source-export
+          test -f materialized-node-source/cmd/node/main.go
+          test -d materialized-node-source/internal/evm
+          test -f materialized-node-source/internal/core/types.go
+          printf 'SOURCE_ROOT=materialized-node-source\n' > source-inspection/INSPECTION.txt
+          printf 'SOURCE_COMMIT=%s\n' "${{ github.sha }}" >> source-inspection/INSPECTION.txt
+          find materialized-node-source -maxdepth 4 -type f | sort >> source-inspection/INSPECTION.txt
+          tar -czf v31-materialized-node-source.tar.gz -C materialized-node-source .
+      - name: Build final production image
+        run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
+      - name: Upload exact post-overlay node source for integration review
+        uses: actions/upload-artifact@v4
+        with:
+          name: v31-materialized-node-source
+          path: |
+            v31-materialized-node-source.tar.gz
+            source-inspection/INSPECTION.txt
+          retention-days: 3
