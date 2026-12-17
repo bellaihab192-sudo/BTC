@@ -123,7 +123,7 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 	receiverP2P, senderP2P := freeAddress(t), freeAddress(t)
 	receiverRPC, senderRPC := freeAddress(t), freeAddress(t)
 	receiverProc := startNode(t, binary, receiverDir, receiverP2P, receiverRPC, "")
-	senderProc := startNode(t, binary, senderDir, senderP2P, senderRPC, receiverP2P)
+	_ = startNode(t, binary, senderDir, senderP2P, senderRPC, receiverP2P)
 
 	spendable := make([]core.UTXO, 0)
 	nextHeight := uint64(len(seed.Blocks))
