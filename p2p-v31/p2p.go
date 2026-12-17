@@ -91,17 +91,35 @@ func (n *Node) handle(conn net.Conn) {
 				_ = json.NewEncoder(conn).Encode(Message{Type:"error", Reason:"handshake required"})
 				return
 			}
-			_ = n.acceptChain(m.Chain)
+			err := n.acceptChain(m.Chain)
+			ack := Message{Type: "chain_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			_ = json.NewEncoder(conn).Encode(ack)
 			return
 		}
 		if m.Type == "announce" && m.Chain != nil {
 			if !authenticated { return }
-			_ = n.acceptChain(m.Chain)
+			err := n.acceptChain(m.Chain)
+			ack := Message{Type: "announce_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			if json.NewEncoder(conn).Encode(ack) == nil && err == nil {
+				log.Printf("P2P V31 block announcement accepted remote=%s height=%d", conn.RemoteAddr(), len(m.Chain.Blocks)-1)
+			} else if err != nil {
+				log.Printf("P2P V31 block announcement rejected remote=%s reason=%s", conn.RemoteAddr(), err)
+			}
 			return
 		}
 		if m.Type == "transaction" && m.Tx != nil {
 			if !authenticated { return }
-			if n.OnTransaction != nil { _ = n.OnTransaction(*m.Tx) }
+			var err error
+			if n.OnTransaction == nil {
+				err = errors.New("transaction validator is not configured")
+			} else {
+				err = n.OnTransaction(*m.Tx)
+			}
+			ack := Message{Type: "transaction_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			_ = json.NewEncoder(conn).Encode(ack)
 			return
 		}
 	}
@@ -218,7 +236,12 @@ func (n *Node) Broadcast() {
 			if enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}) != nil { return }
 			var ack Message
 			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion { return }
-			_ = enc.Encode(Message{Type:"announce", Chain:chain})
+			if enc.Encode(Message{Type:"announce", Chain:chain}) != nil { return }
+			var result Message
+			if dec.Decode(&result) != nil || result.Type != "announce_ack" || !result.Accepted {
+				log.Printf("P2P V31 block announcement failed peer=%s reason=%s", addr, result.Reason)
+				return
+			}
 		}(p)
 	}
 }
@@ -240,7 +263,12 @@ func (n *Node) BroadcastTransaction(tx core.Transaction) {
 			if enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}) != nil { return }
 			var ack Message
 			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion { return }
-			_ = enc.Encode(Message{Type:"transaction", Tx:&tx})
+			if enc.Encode(Message{Type:"transaction", Tx:&tx}) != nil { return }
+			var result Message
+			if dec.Decode(&result) != nil || result.Type != "transaction_ack" || !result.Accepted {
+				log.Printf("P2P V31 transaction relay failed peer=%s txid=%s reason=%s", addr, tx.ID, result.Reason)
+				return
+			}
 		}(p)
 	}
 }
