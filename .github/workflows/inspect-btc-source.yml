@@ -1,74 +1,37 @@
-name: Inspect BTC node source
+name: Inspect canonical BTC node source
 on:
   push:
     paths:
-      - "bitcoin_btc_v29_final_launch_gate.zip"
+      - "node/**"
       - "Dockerfile"
-      - "p2p-v31/**"
-      - "internal/bitcoinrpc/**"
-      - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
-      - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
       - ".github/workflows/inspect-btc-source.yml"
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: node
     steps:
       - uses: actions/checkout@v4
-      - name: Extract source and verify node build
-        shell: bash
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: node/go.mod
+      - name: Verify canonical node, RPC and bridge routes
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-source
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
-          ROOT="$(dirname "$(find /tmp/btc-source -name go.mod -print -quit)")"
-          test -n "$ROOT"
-          cd "$ROOT"
-          echo "=== SOURCE TREE ==="
-          find . -maxdepth 3 -type f | sort
-          echo "=== WALLET SOURCE FILES ==="
-          find . -type f | grep -Ei "(wallet|sign|transaction)" | sort | head -n 200 || true
-          echo "=== WALLET LOAD AND SIGN CALLS ==="
-          grep -RInE "wallet\.Load|CreateTransaction|SignInput|Private\(\)|new-wallet|wallet\.json|reserve.*wallet" --include="*.go" . | head -n 300 || true
-          echo "=== NODE RPC AUTH AND TX ROUTES ==="
-          grep -n -B 12 -A 55 -E 'HandleFunc\("/(tx|api/v1/wallet|api/v1/reserve)' cmd/node/main.go || true
-          echo "=== MODULE ==="
-          cat go.mod
-          echo "=== CORE SYMBOLS ==="
-          grep -nE 'NetworkID|InitialReward|func NewGenesis|func \(c \*Chain\) (MineAt|AddBlock)|func Reward|Issued|func blockHash' internal/core/types.go
-          echo "=== NODE SYMBOLS ==="
-          grep -nE 'func main|/mine|ListenAndServe|network_status|mine|miner|Mining|sync' cmd/node/main.go | head -n 250
-          echo "=== NODE STARTUP ==="
-          sed -n '1,180p' cmd/node/main.go
-          echo "=== NODE MINING HANDLERS ==="
-          grep -n -B 12 -A 45 'HandleFunc("/mine"' cmd/node/main.go || true
-          echo "=== CORE GENESIS AND MINING IMPLEMENTATION ==="
-          grep -n -A 90 -E '^func NewGenesis|^func \(c \*Chain\) MineAt|^func \(c \*Chain\) AddBlock|^func Reward|^func blockHash' internal/core/types.go
-          echo "=== WALLET MINING UI / API ==="
-          grep -RInE 'بدء التعدين|إيقاف التعدين|/mine|mining' web cmd --exclude='*.sum' | head -n 250 || true
-          echo "=== GROSS CHAIN JOURNAL ==="
-          test -f internal/bridgejournal/journal.go
-          grep -nE "gross-chain|AppendObservation|Transition|Status|Events" internal/bridgejournal/journal.go
-          grep -nE "/api/v1/gross-chain/(status|events)|bridgejournal.Open" cmd/node/main.go
-          grep -nE "/api/v1/bitcoin/mainnet/(status|broadcast)|BITCOIN_RPC_URL|BITCOIN_RPC_TOKEN|QUICKNODE_BITCOIN_RPC_URL|bitcoinrpc.NewWithToken" cmd/node/main.go
-          grep -nE "BroadcastMainnet|getblockchaininfo|sendrawtransaction|InitialBlockDownload" internal/bitcoinrpc/client.go
-          echo "=== QUICKNODE MAINNET RPC GATE ==="
-          grep -nE "BITCOIN_RPC_URL|BITCOIN_RPC_TOKEN|NewWithToken" cmd/node/main.go
-          grep -nE "x-token|NewWithToken" internal/bitcoinrpc/client.go
-          grep -nE "bitcoinRawTx|bitcoinBroadcast|Bitcoin Mainnet" cmd/node/web/wallet.html
-          echo "=== TESTS ==="
-          go test ./...
-          echo "=== NODE BUILD ==="
-          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
-          test -x /tmp/btc-node
-      - name: Upload extracted source for review
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: btc-node-source-review
-          path: /tmp/btc-source
-          if-no-files-found: warn
-          retention-days: 2
+          test -f cmd/node/main.go
+          test -f cmd/node/web/wallet.html
+          test -f cmd/node/web/swap.html
+          grep -q '/api/v1/bitcoin/mainnet/status' cmd/node/main.go
+          grep -q '/api/v1/bitcoin/mainnet/broadcast' cmd/node/main.go
+          grep -q '/api/v1/gross-chain/status' cmd/node/main.go
+          grep -q '/api/v1/gross-chain/events' cmd/node/main.go
+          grep -q 'BITCOIN_RPC_URL' cmd/node/main.go
+          grep -q 'BITCOIN_RPC_TOKEN' cmd/node/main.go
+          go test ./cmd/node ./internal/...
+          go vet ./cmd/node ./internal/...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
