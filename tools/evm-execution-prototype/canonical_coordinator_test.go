@@ -9,9 +9,11 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/rawdb"
 	"github.com/ethereum/go-ethereum/core/state"
+	"github.com/ethereum/go-ethereum/core/tracing"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethdb/leveldb"
 	"github.com/ethereum/go-ethereum/triedb"
+	"github.com/holiman/uint256"
 )
 
 func openCoordinatorTestDB(t *testing.T) state.Database {
@@ -37,7 +39,10 @@ func TestCanonicalCoordinatorExecutesAndPublishesOnePairedGeneration(t *testing.
 	rawTx, err := tx.Tx.MarshalBinary()
 	if err != nil { t.Fatal(err) }
 
-	parentState := newFundedState(t, sender, contract, []byte{0x00})
+	parentState, err := state.New(types.EmptyRootHash, db)
+	if err != nil { t.Fatal(err) }
+	parentState.SetBalance(sender, uint256.NewInt(100_000_000_000_000_000), tracing.BalanceChangeUnspecified)
+	parentState.SetCode(contract, []byte{0x00})
 	parentDescriptor, parentRoot, err := PersistStateSnapshot(parentState, db, 0, false)
 	if err != nil { t.Fatalf("persist genesis EVM state: %v", err) }
 	profile := validConsensusProfileFixture()
