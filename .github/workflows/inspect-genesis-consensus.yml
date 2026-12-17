@@ -1,29 +1,29 @@
-name: Inspect Genesis consensus source
+name: Inspect canonical Genesis consensus
 on:
   push:
     paths:
+      - "node/internal/core/**"
+      - "node/network/mainnet-candidate.json"
       - ".github/workflows/inspect-genesis-consensus.yml"
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: node
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect Genesis and issuance logic
-        shell: bash
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: node/go.mod
+      - name: Verify Genesis identity and consensus tests
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-src
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-src
-          ROOT="$(dirname "$(find /tmp/btc-src -name go.mod -print -quit)")"
-          test -n "$ROOT"
-          echo "=== Genesis / AddBlock / Mine ==="
-          sed -n '960,1185p' "$ROOT/internal/core/types.go"
-          echo "=== persistence / replay references ==="
-          grep -R -n -E 'NewGenesis|\.Issued|Issued:|json.Unmarshal|Load.*Chain|ReplayCanonical' "$ROOT/cmd/node" "$ROOT/internal/core" --include='*.go' | head -160
-          echo "=== monetary test assertions ==="
-          grep -n -E -A8 -B4 'TestMineAndSupply|TestRewardHalving|Issued|MaxSupply|NewGenesis' "$ROOT/internal/core/core_test.go" | head -220
-          echo "=== run full core tests ==="
-          cd "$ROOT"
-          go test ./internal/core
+          grep -q 'btc-mainnet-v10' internal/core/types.go
+          grep -q 'mainnet_genesis_v10_candidate_not_launched' network/mainnet-candidate.json
+          go test ./internal/core ./internal/store
+          go vet ./internal/core ./internal/store
