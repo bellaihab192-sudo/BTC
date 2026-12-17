@@ -191,7 +191,16 @@ func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testi
     if err := senderNode.Sync(listener.Addr().String()); err != nil {
         t.Fatalf("sender failed to sync receiver chain: %v", err)
     }
-    utxos := senderNode.Chain.FindUTXOs(sender.Address)
+    // Wallet.CreateTransaction accepts a UTXO slice and does not itself
+    // filter coinbase maturity. Select only consensus-spendable inputs here.
+    nextHeight := uint64(len(senderNode.Chain.Blocks))
+    allUTXOs := senderNode.Chain.FindUTXOs(sender.Address)
+    utxos := make([]core.UTXO, 0, len(allUTXOs))
+    for _, u := range allUTXOs {
+        if !u.Coinbase || (nextHeight >= u.Height && nextHeight-u.Height >= core.CoinbaseMaturity) {
+            utxos = append(utxos, u)
+        }
+    }
     tx, err := sender.CreateTransaction(utxos, receiver.Address, core.Unit, 0)
     if err != nil { t.Fatalf("create signed transfer: %v", err) }
 
