@@ -425,7 +425,7 @@ func main() {
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
 			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_candidate_not_deployed",
+			"genesis_hash": c.Blocks[0].Hash,
 		})
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
