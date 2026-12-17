@@ -28,6 +28,7 @@ jobs:
           grep -q '/api/v1/mining/start' cmd/node/main.go
           grep -q '/api/v1/mining/stop' cmd/node/main.go
           grep -q 'id="startMining"' cmd/node/web/wallet.html
+          go mod tidy
           go test ./cmd/node ./internal/...
           go vet ./cmd/node ./internal/...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
