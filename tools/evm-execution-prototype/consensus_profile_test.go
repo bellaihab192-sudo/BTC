@@ -13,7 +13,7 @@ func validConsensusProfileFixture() ConsensusProfile {
 	activation := uint64(500)
 	return ConsensusProfile{
 		Version: 1,
-		NetworkID: "btc-mainnet-v10",
+		NetworkID: ProductionNetworkID,
 		ChainID: ProductionChainID,
 		ActivationHeight: &activation,
 		GenesisStateRoot: "0x" + strings.Repeat("1", 64),
