@@ -32,6 +32,7 @@ type Event struct {
  Decimals uint8 `json:"decimals"`
  ObservedAt time.Time `json:"observed_at"`
  Finality uint64 `json:"confirmations_or_finality"`
+ RequiredFinality uint64 `json:"required_confirmations_or_finality"`
  VerificationSource string `json:"verification_source"`
  State string `json:"state"`
  Version int `json:"journal_version"`
@@ -53,14 +54,14 @@ func Open(path, networkID, genesis string) (*Journal,error) {
   var st diskState
   if err=json.Unmarshal(b,&st); err!=nil { return nil,fmt.Errorf("decode journal: %w",err) }
   if st.Version!=Version || st.NetworkID!=networkID || st.NetworkGenesis!=genesis || st.Events==nil { return nil,errors.New("journal identity or version mismatch") }
-  for id,e:=range st.Events { if id!=e.EventID || e.ContentHash!=contentHash(e) { return nil,fmt.Errorf("journal integrity failure for event %s",id) } }
+  for id,e:=range st.Events { if id!=e.EventID || id!=eventID(e) || e.NetworkID!=networkID || e.NetworkGenesis!=genesis || e.RequiredFinality==0 || e.ContentHash!=contentHash(e) { return nil,fmt.Errorf("journal integrity failure for event %s",id) } }
   j.state=st
  } else if !os.IsNotExist(err) { return nil,err }
  return j,nil
 }
 func eventID(e Event) string {
- raw:=strings.Join([]string{e.NetworkGenesis,e.TxID,fmt.Sprint(e.EventIndex)},"|")
- h:=sha256.Sum256([]byte("gross-chain/event/v1\x00"+raw)); return hex.EncodeToString(h[:])
+ raw,_:=json.Marshal([]string{e.NetworkID,e.NetworkGenesis,e.TxID,fmt.Sprint(e.EventIndex)})
+ h:=sha256.Sum256(append([]byte("gross-chain/event/v1\x00"),raw...)); return hex.EncodeToString(h[:])
 }
 func contentHash(e Event) string { e.ContentHash=""; b,_:=json.Marshal(e); h:=sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
@@ -71,6 +72,7 @@ func (j *Journal) AppendObservation(e Event) (Event,bool,error) {
  if strings.TrimSpace(e.AssetKey)=="" || strings.TrimSpace(e.TxID)=="" || strings.TrimSpace(e.BlockID)=="" || strings.TrimSpace(e.VerificationSource)=="" { return Event{},false,errors.New("asset, transaction, block, and verification source are required") }
  n,ok:=new(big.Int).SetString(e.AmountBaseUnits,10); if !ok || n.Sign()<=0 || strings.HasPrefix(e.AmountBaseUnits,"+") { return Event{},false,errors.New("amount_base_units must be a positive integer string") }
  if e.Decimals>30 { return Event{},false,errors.New("asset decimals out of range") }
+ if e.RequiredFinality==0 { return Event{},false,errors.New("required finality must be explicitly configured") }
  if e.ObservedAt.IsZero() { e.ObservedAt=time.Now().UTC() }; e.ObservedAt=e.ObservedAt.UTC(); e.State="observed"; e.Version=Version
  id:=eventID(e); if old,exists:=j.state.Events[id]; exists {
   if !sameObservation(old,e) { return Event{},false,errors.New("conflicting payload for an existing source event; manual review required") }
@@ -85,13 +87,13 @@ func sameObservation(a,b Event) bool {
   a.AssetKey==b.AssetKey && a.TxID==b.TxID && a.EventIndex==b.EventIndex &&
   a.BlockID==b.BlockID && a.Height==b.Height && a.From==b.From &&
   a.To==b.To && a.AmountBaseUnits==b.AmountBaseUnits &&
-  a.Decimals==b.Decimals && a.VerificationSource==b.VerificationSource
+  a.Decimals==b.Decimals && a.RequiredFinality==b.RequiredFinality && a.VerificationSource==b.VerificationSource
 }
 func allowed(from,to string) bool {
  switch from {
- case "observed": return to=="confirming"||to=="finalized"||to=="rejected"||to=="reorged"||to=="manual_review"
+ case "observed": return to=="confirming"||to=="rejected"||to=="reorged"||to=="manual_review"
  case "confirming": return to=="finalized"||to=="rejected"||to=="reorged"||to=="manual_review"
- case "manual_review": return to=="confirming"||to=="finalized"||to=="rejected"||to=="reorged"
+ case "manual_review": return to=="confirming"||to=="rejected"||to=="reorged"
  default: return false
  }
 }
@@ -99,6 +101,10 @@ func allowed(from,to string) bool {
 func (j *Journal) Transition(id,nextState string,finality uint64) (Event,error) {
  j.mu.Lock(); defer j.mu.Unlock(); e,ok:=j.state.Events[id]; if !ok { return Event{},errors.New("unknown event") }
  if !allowed(e.State,nextState) { return Event{},fmt.Errorf("invalid event state transition %s -> %s",e.State,nextState) }
+ if (nextState=="confirming" || nextState=="finalized") && finality==0 { return Event{},errors.New("confirmation finality must be positive") }
+ if (nextState=="confirming" || nextState=="finalized") && finality<e.Finality { return Event{},fmt.Errorf("finality cannot decrease from %d to %d",e.Finality,finality) }
+ if nextState=="finalized" && finality<e.RequiredFinality { return Event{},fmt.Errorf("finality %d is below required threshold %d",finality,e.RequiredFinality) }
+ if nextState=="finalized" && e.State!="confirming" { return Event{},errors.New("event must pass through confirming before finalization") }
  e.State=nextState; e.Finality=finality; e.ContentHash=contentHash(e)
  next:=j.state; next.Events=make(map[string]Event,len(j.state.Events)); for k,v:=range j.state.Events { next.Events[k]=v }; next.Events[id]=e
  if err:=j.persist(next); err!=nil { return Event{},err }; j.state=next; return e,nil

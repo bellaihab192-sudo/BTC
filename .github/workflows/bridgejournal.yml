@@ -1,0 +1,68 @@
+name: GROSS CHAIN journal tests
+
+on:
+  push:
+    branches:
+      - work/evm-observer-hardening
+      - feature/**
+  pull_request:
+    paths:
+      - "bridgejournal/**"
+      - "addressbinding/**"
+      - "depositledger/**"
+      - ".github/workflows/bridgejournal.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridgejournal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: bridgejournal/go.mod
+      - name: Normalize Go formatting
+        run: gofmt -w .
+      - name: Race-enabled tests
+        run: go test -race -count=1 ./...
+      - name: Vet
+        run: go vet ./...
+
+  address-binding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Normalize Go formatting
+        run: gofmt -w addressbinding
+      - name: Race-enabled address ownership tests
+        run: go test -race -count=1 ./addressbinding
+      - name: Vet address ownership package
+        run: go vet ./addressbinding
+
+  deposit-ledger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Normalize Go formatting
+        run: gofmt -w depositledger
+      - name: Race-enabled deposit ledger tests
+        run: go test -race -count=1 ./depositledger
+      - name: Vet deposit ledger package
+        run: go vet ./depositledger

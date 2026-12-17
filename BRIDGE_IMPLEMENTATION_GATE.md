@@ -120,3 +120,19 @@ This contract is an indexing and audit boundary only. It does not itself impleme
 - [ ] Enable deposits first with strict caps; enable withdrawals only after reconciliation and recovery drills.
 
 **Hard rule:** until every gate for a specific network is complete, its API and UI must report `not_implemented` / `disabled`. Do not return a successful quote, deposit address, withdrawal broadcast result, or claim of live liquidity for that network.
+
+
+## 9. EVM observer and account-credit safety boundary (追加)
+
+The isolated Ethereum/BNB observer branch is an observation prototype only. Its single configured `EVM_DEPOSIT_ADDRESS` is a shared destination, not a per-user deposit identity. A transfer to that address cannot identify which local BTC account owns the funds. **No account balance may be credited from this shared address**, even if the transaction, token log, and confirmation count are valid.
+
+Before EVM deposits can be credited:
+- Provision a unique deposit address per account and per EVM network, or use a rigorously verified contract-wallet/memo scheme with an unambiguous account mapping.
+- Prove control of each external EVM deposit address using an EVM-compatible signature verification flow (for example, chain-aware EIP-712/EIP-191 verification with replay protection). The local BTC-chain Ed25519 address-binding proof does not prove control of an Ethereum/BNB address.
+- Bind each observation to the actual source chain identity and canonical asset contract. Do not treat a chain name, token symbol, or caller-provided `VerificationSource` string as cryptographic evidence.
+- Verify source finality using an independently trusted verifier policy; a configured confirmation count is a policy threshold, not consensus finality.
+- Only then may a separate authenticated settlement service submit a verified credit intent to the local BTC chain, with idempotency and reconciliation.
+
+The current `depositledger.FinalizedEvent` API is a testable accounting primitive, not a production trust boundary: its exported Go struct can be constructed by any in-process caller, and its `VerificationSource` field is only text. It must not be wired to an HTTP handler or public observer endpoint as-is. In addition, the current ledger identity fields describe the local BTC ledger, while EVM observations describe Ethereum or BNB; those source identities must be represented separately rather than compared as if they were the same chain.
+
+**Current operational result:** EVM observer = read-only; shared deposit address = attribution impossible; local deposit ledger = isolated primitive; EVM-to-BTC credits = disabled; withdrawals = disabled; swaps/AMM execution = disabled.
