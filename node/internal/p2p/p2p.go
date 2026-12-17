@@ -15,6 +15,9 @@ import (
 
 const ProtocolVersion = 1
 
+const maxInboundConnections = 64
+const maxPeerMessageBytes = 8 << 20
+
 type Message struct {
 	Type        string            `json:"type"`
 	NetworkID   string            `json:"network_id,omitempty"`
@@ -33,6 +36,7 @@ type Node struct {
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
 	OnReorg       func(orphaned, attached []core.Transaction)
+	inboundSlots  chan struct{}
 }
 
 func New(addr string, c *core.Chain, onUpdate func()) *Node {
@@ -44,13 +48,24 @@ func (n *Node) Listen() error {
 	if e != nil {
 		return e
 	}
+	if n.inboundSlots == nil {
+		n.inboundSlots = make(chan struct{}, maxInboundConnections)
+	}
 	go func() {
 		for {
 			conn, e := ln.Accept()
 			if e != nil {
 				continue
 			}
-			go n.handle(conn)
+			select {
+			case n.inboundSlots <- struct{}{}:
+				go func(conn net.Conn) {
+					defer func() { <-n.inboundSlots }()
+					n.handle(conn)
+				}(conn)
+			default:
+				_ = conn.Close()
+			}
 		}
 	}()
 	return nil
@@ -60,7 +75,7 @@ func (n *Node) handle(conn net.Conn) {
 	authenticated := false
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 4096), 32*1024*1024)
+	sc.Buffer(make([]byte, 4096), maxPeerMessageBytes)
 	for sc.Scan() {
 		var m Message
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
