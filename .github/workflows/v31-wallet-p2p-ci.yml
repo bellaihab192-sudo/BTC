@@ -1,0 +1,50 @@
+name: V31 wallet and P2P relay CI
+
+on:
+  pull_request:
+    branches:
+      - work/v31-evm-replay-hooks
+    paths:
+      - 'main.go'
+      - 'p2p-v31/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/v31-wallet-p2p-ci.yml'
+  push:
+    branches:
+      - fix/v31-wallet-pending-mempool-display
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v31-wallet-p2p-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout PR merge commit
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify formatting
+        run: |
+          files="$(gofmt -l main.go p2p-v31)"
+          if [ -n "$files" ]; then
+            echo "Go files need gofmt:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Run all Go tests
+        run: go test -count=1 ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build node
+        run: go build ./...
