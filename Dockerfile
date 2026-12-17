@@ -19,6 +19,7 @@ COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observ
 COPY .github/scripts/apply_evm_block_commitment.py .github/scripts/apply_evm_block_commitment.py
 COPY .github/scripts/apply_evm_runtime.py .github/scripts/apply_evm_runtime.py
 COPY .github/scripts/apply_evm_consensus_guard.py .github/scripts/apply_evm_consensus_guard.py
+COPY .github/scripts/apply_evm_consensus_transition.py .github/scripts/apply_evm_consensus_transition.py
 COPY .github/scripts/apply_evm_store_recovery_test.py .github/scripts/apply_evm_store_recovery_test.py
 COPY .github/scripts/apply_candidate_block.py .github/scripts/apply_candidate_block.py
 COPY internal/core/candidate_block.go internal/core/candidate_block.go
@@ -47,6 +48,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && python3 .github/scripts/apply_evm_block_commitment.py "$ROOT" \
  && python3 .github/scripts/apply_evm_runtime.py "$ROOT" \
  && python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
  && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
  && python3 .github/scripts/apply_candidate_block.py "$ROOT" \
  && mv "$ROOT" /buildsrc
