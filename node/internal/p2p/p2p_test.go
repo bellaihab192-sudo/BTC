@@ -292,3 +292,33 @@ func TestSyncRetriesAfterTransientConnectionReset(t *testing.T) {
 		t.Fatalf("expected two connection attempts, got %d", len(accepted))
 	}
 }
+
+func TestAdoptCanonicalStateCopiesEveryConsensusDerivedField(t *testing.T) {
+	dst := core.NewGenesis(1)
+	candidate := core.NewGenesis(2)
+	candidate.AMMPools = map[string]core.AMMPoolRegistration{
+		"pool-1": {ID: "pool-1", Asset0: "btc:native", Asset1: "token:usd", FeeBPS: 30, TxID: "tx-1", Height: 7},
+	}
+	candidate.AMMFeeAccrued = map[string]int64{"pool-1|btc:native": 123}
+	candidate.AMMFeeClaims = map[string]int64{"pool-1|btc:native|btc-owner": 100}
+	candidate.AMMFeeRemainder = map[string]int64{"pool-1|btc:native": 23}
+	candidate.Issued = 987654
+	candidate.Difficulty = 2
+
+	adoptCanonicalState(dst, candidate)
+
+	if dst.Difficulty != candidate.Difficulty || dst.Issued != candidate.Issued {
+		t.Fatalf("scalar consensus state not adopted: difficulty=%d issued=%d", dst.Difficulty, dst.Issued)
+	}
+	if got := dst.AMMPools["pool-1"]; got != candidate.AMMPools["pool-1"] {
+		t.Fatalf("AMM registry not adopted: got %+v", got)
+	}
+	if dst.AMMFeeAccrued["pool-1|btc:native"] != 123 ||
+		dst.AMMFeeClaims["pool-1|btc:native|btc-owner"] != 100 ||
+		dst.AMMFeeRemainder["pool-1|btc:native"] != 23 {
+		t.Fatal("AMM fee ledgers were not adopted")
+	}
+	if len(dst.Blocks) != len(candidate.Blocks) || len(dst.UTXOs) != len(candidate.UTXOs) {
+		t.Fatal("canonical blocks or UTXOs were not adopted")
+	}
+}
