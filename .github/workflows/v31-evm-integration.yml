@@ -32,19 +32,24 @@ jobs:
         uses: actions/checkout@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Inspect and export the exact materialized node source
+      - name: Build exact materialized node source and run all Go tests
+        run: docker build --progress=plain --target build --tag btc-v31-evm-materialized:ci .
+      - name: Export the exact post-overlay source compiled by Docker
         run: |
           mkdir -p source-inspection
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d source-inspection
-          ROOT="$(dirname "$(find source-inspection -name go.mod -print -quit)")"
-          test -n "$ROOT"
-          test -f "$ROOT/cmd/node/main.go"
-          printf 'SOURCE_ROOT=%s\n' "$ROOT" > source-inspection/INSPECTION.txt
-          find "$ROOT" -maxdepth 4 -type f | sort >> source-inspection/INSPECTION.txt
-          tar -czf v31-materialized-node-source.tar.gz -C "$ROOT" .
-      - name: Build materialized production node
+          docker create --name btc-v31-source-export btc-v31-evm-materialized:ci
+          docker cp btc-v31-source-export:/buildsrc ./materialized-node-source
+          docker rm btc-v31-source-export
+          test -f materialized-node-source/cmd/node/main.go
+          test -d materialized-node-source/internal/evm
+          test -f materialized-node-source/internal/core/types.go
+          printf 'SOURCE_ROOT=materialized-node-source\n' > source-inspection/INSPECTION.txt
+          printf 'SOURCE_COMMIT=%s\n' "${{ github.sha }}" >> source-inspection/INSPECTION.txt
+          find materialized-node-source -maxdepth 4 -type f | sort >> source-inspection/INSPECTION.txt
+          tar -czf v31-materialized-node-source.tar.gz -C materialized-node-source .
+      - name: Build final production image
         run: docker build --progress=plain --tag btc-v31-evm-integration:ci .
-      - name: Upload exact node source for integration review
+      - name: Upload exact post-overlay node source for integration review
         uses: actions/upload-artifact@v4
         with:
           name: v31-materialized-node-source
