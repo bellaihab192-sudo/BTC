@@ -2,10 +2,12 @@
 
 **Status: local development bundle only — NOT a public mainnet deployment.**
 
-**Release reviewed:** V28 AMM custody audit. The candidate manifest and consensus
-unit test agree on genesis hash `d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1`.
-The older README hash has been corrected to this value. This consistency check does
-not constitute a genesis ceremony or a production network launch.
+**Canonical source:** V31 integration on the V10 Genesis candidate. Network ID is
+`btc-mainnet-v10`; the manifest Genesis hash is
+`bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31`.
+The 5,000,000 BTC reserve is committed to candidate Genesis consensus and counts
+toward the 21,000,000 BTC hard cap. These parameters remain a not-launched candidate;
+this source migration and CI validation do not constitute a genesis ceremony or launch.
 
 This package contains a Go node prototype, a read-only swap preview, native-BTC
 reserve accounting, and a localhost-only Docker Compose profile. It does not
