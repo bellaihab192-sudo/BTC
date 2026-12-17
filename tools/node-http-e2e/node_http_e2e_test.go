@@ -3,7 +3,6 @@ package nodehttpe2e
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -190,5 +189,4 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 	if len(confirmed.Transactions) != 1 || confirmed.Transactions[0].Status != "confirmed" {
 		t.Fatalf("wallet history did not transition to confirmed: %+v", confirmed)
 	}
-	_ = fmt.Sprintf("%s", tx.ID)
 }
