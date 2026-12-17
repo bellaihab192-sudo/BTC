@@ -48,10 +48,29 @@ apply_anchor = """	if c.AMMPools == nil {
 		c.AMMPools = make(map[string]AMMPoolRegistration)
 	}
 """
-apply_new = """	// Execute and validate the EVM candidate after native BTC validation but
-	// before mutating the receiver. A callback error leaves the BTC state intact.
+apply_new = """	// Build the complete native BTC candidate from the already validated
+	// working UTXO/fee state. The callback receives this isolated post-block
+	// view, not the canonical parent, so it can persist the exact BTC snapshot
+	// paired with the EVM trie before canonical publication.
+	candidate := *c
+	candidate.UTXOs = working
+	candidate.Issued = c.Issued + expected
+	candidate.AMMFeeAccrued = feeAccrued
+	candidate.AMMFeeClaims = feeClaims
+	candidate.AMMFeeRemainder = feeRemainder
+	candidate.AMMPools = make(map[string]AMMPoolRegistration, len(c.AMMPools)+len(seenAMMPoolIDs))
+	for id, pool := range c.AMMPools { candidate.AMMPools[id] = pool }
+	for _, tx := range b.Transactions[1:] {
+		if tx.AMMAction == "pool_create" {
+			candidate.AMMPools[tx.AMMPoolID] = AMMPoolRegistration{ID: tx.AMMPoolID, Asset0: tx.AMMAsset0, Asset1: tx.AMMAsset1, FeeBPS: tx.AMMFeeBPS, TxID: tx.ID, Height: b.Height}
+		}
+	}
+	candidateBlock := b
+	candidateBlock.Transactions = append([]Transaction(nil), b.Transactions...)
+	candidateBlock.Transactions[0] = cb
+	candidate.Blocks = append(append([]Block(nil), c.Blocks...), candidateBlock)
 	if validateEVM != nil {
-		if err := validateEVM(b, c); err != nil {
+		if err := validateEVM(candidateBlock, &candidate); err != nil {
 			return fmt.Errorf("EVM consensus validation: %w", err)
 		}
 	}
@@ -59,10 +78,10 @@ apply_new = """	// Execute and validate the EVM candidate after native BTC valid
 		c.AMMPools = make(map[string]AMMPoolRegistration)
 	}
 """
-if "if validateEVM != nil {" not in types:
-    if types.count(apply_anchor) != 1:
-        raise SystemExit("native-state publication anchor not found")
-    types = types.replace(apply_anchor, apply_new, 1)
+if "validateEVM(candidateBlock, &candidate)" not in types:
+	if types.count(apply_anchor) != 1:
+		raise SystemExit("native-state publication anchor not found")
+	types = types.replace(apply_anchor, apply_new, 1)
 types_path.write_text(types)
 
 replay = replay_path.read_text()
