@@ -124,6 +124,38 @@ func (n *Node) handle(conn net.Conn) {
 		}
 	}
 }
+// cloneInt64Map returns an independent copy of a consensus-derived accounting map.
+func cloneInt64Map(src map[string]int64) map[string]int64 {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]int64, len(src))
+	for key, value := range src {
+		dst[key] = value
+	}
+	return dst
+}
+
+// publishCanonicalChain copies every consensus-derived field rebuilt from the
+// candidate history. Omitting AMM registries or fee ledgers here would leave
+// the adopted tip with state different from a fresh replay of the same blocks.
+func publishCanonicalChain(dst, src *core.Chain) {
+	dst.Blocks = append([]core.Block(nil), src.Blocks...)
+	dst.UTXOs = make(map[string]core.UTXO, len(src.UTXOs))
+	for key, value := range src.UTXOs {
+		dst.UTXOs[key] = value
+	}
+	dst.AMMPools = make(map[string]core.AMMPoolRegistration, len(src.AMMPools))
+	for key, value := range src.AMMPools {
+		dst.AMMPools[key] = value
+	}
+	dst.AMMFeeAccrued = cloneInt64Map(src.AMMFeeAccrued)
+	dst.AMMFeeClaims = cloneInt64Map(src.AMMFeeClaims)
+	dst.AMMFeeRemainder = cloneInt64Map(src.AMMFeeRemainder)
+	dst.Issued = src.Issued
+	dst.Difficulty = src.Difficulty
+}
+
 func (n *Node) acceptChain(remote *core.Chain) error {
 	if remote == nil || len(remote.Blocks) == 0 { return errors.New("peer supplied an empty chain") }
 	n.Mu.Lock()
@@ -159,9 +191,7 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	for _, block := range candidate.Blocks[common:] {
 		if len(block.Transactions) > 1 { attached = append(attached, block.Transactions[1:]...) }
 	}
-	n.Chain.Blocks = candidate.Blocks
-	n.Chain.UTXOs = candidate.UTXOs
-	n.Chain.Issued = candidate.Issued
+	publishCanonicalChain(n.Chain, candidate)
 	onUpdate, onReorg := n.OnUpdate, n.OnReorg
 	n.Mu.Unlock()
 	if onReorg != nil { onReorg(orphaned, attached) }

@@ -65,6 +65,7 @@ jobs:
           cp p2p-v31/p2p.go "$ROOT/internal/p2p/p2p.go"
           cp p2p-v31/p2p_test.go "$ROOT/internal/p2p/p2p_test.go"
           cp p2p-v31/p2p_integration_test.go "$ROOT/internal/p2p/p2p_integration_test.go"
+          cp p2p-v31/p2p_state_copy_test.go "$ROOT/internal/p2p/p2p_state_copy_test.go"
 
           # Reproducibly overlay optional EVM block commitment schema; no activation or Chain ID.
           python3 .github/scripts/apply_evm_block_commitment.py "$ROOT"
