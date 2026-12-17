@@ -29,6 +29,7 @@ files = [
     "consensus_snapshot.go", "consensus_snapshot_test.go",
     "consensus_snapshot_open.go", "consensus_snapshot_open_test.go",
     "atomic_journal.go", "atomic_journal_test.go",
+    "atomic_journal_prepare.go", "atomic_journal_prepare_test.go",
 ]
 target.mkdir(parents=True, exist_ok=True)
 for name in files:
@@ -37,7 +38,7 @@ for name in files:
         raise SystemExit(f"missing reviewed EVM source file: {src}")
     shutil.copyfile(src, target / name)
 
-# A reorg fork point must be proven to belong to the current committed lineage.
+# A reorg fork point must be proven to belong to the committed journal lineage.
 journal = target / "atomic_journal.go"
 code = journal.read_text()
 head_fn = '''func (j *AtomicJournal) readHeadLocked() (string, error) {

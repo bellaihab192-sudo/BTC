@@ -84,6 +84,28 @@ func (j *AtomicJournal) readHeadLocked() (string, error) {
 	return tip, nil
 }
 
+ // isAncestorLocked proves that ancestor is on the committed ParentTip chain
+ // ending at tip. A valid-looking hash alone is not proof of a common fork point.
+ func (j *AtomicJournal) isAncestorLocked(ancestor, tip string) (bool, error) {
+ 	if !journalHash(ancestor) || !journalHash(tip) { return false, ErrAtomicJournalCorrupt }
+ 	seen := make(map[string]struct{})
+ 	for steps := 0; steps < 10_000_000; steps++ {
+ 		if tip == ancestor { return true, nil }
+ 		if _, exists := seen[tip]; exists { return false, ErrAtomicJournalCorrupt }
+ 		seen[tip] = struct{}{}
+ 		data, err := readJournalBounded(filepath.Join(j.root, "generation-"+tip, "record.json"), 64*1024)
+ 		if err != nil { return false, errors.Join(ErrAtomicJournalCorrupt, err) }
+ 		var record AtomicCommitRecord
+ 		if err := json.Unmarshal(data, &record); err != nil || record.Version != 1 || record.NewTip != tip {
+ 			return false, ErrAtomicJournalCorrupt
+ 		}
+ 		if record.ParentTip == "" { return false, nil }
+ 		if !journalHash(record.ParentTip) { return false, ErrAtomicJournalCorrupt }
+ 		tip = record.ParentTip
+ 	}
+ 	return false, ErrAtomicJournalCorrupt
+ }
+
 // CommitPair atomically publishes the BTC snapshot and EVM descriptor under
 // one durable HEAD record. EVM trie nodes may be precommitted as unreachable
 // data; neither domain is canonical until HEAD points at this generation.
@@ -118,6 +140,11 @@ func (j *AtomicJournal) commitPair(expectedParent, forkPoint, newTip string, bit
 	if err != nil { return err }
 	if current != expectedParent { return ErrAtomicParentMismatch }
 	if current == newTip { return errors.New("new canonical tip already published") }
+	if forkPoint != "" {
+		ancestor, ancestryErr := j.isAncestorLocked(forkPoint, current)
+		if ancestryErr != nil { return ancestryErr }
+		if !ancestor { return errors.New("reorganization fork point is not an ancestor of the current canonical tip") }
+	}
 
 	final := filepath.Join(j.root, "generation-"+newTip)
 	if _, err := os.Stat(final); err == nil { return errors.New("atomic generation already exists") } else if !os.IsNotExist(err) { return err }
