@@ -1,9 +1,5 @@
 name: Integrate V31 overlays into canonical node
 on:
-  push:
-    paths:
-      - "node/**"
-      - ".github/workflows/integrate-v31-node.yml"
   workflow_dispatch:
 permissions:
   contents: write
