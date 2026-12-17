@@ -91,17 +91,35 @@ func (n *Node) handle(conn net.Conn) {
 				_ = json.NewEncoder(conn).Encode(Message{Type:"error", Reason:"handshake required"})
 				return
 			}
-			_ = n.acceptChain(m.Chain)
+			err := n.acceptChain(m.Chain)
+			ack := Message{Type: "chain_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			_ = json.NewEncoder(conn).Encode(ack)
 			return
 		}
 		if m.Type == "announce" && m.Chain != nil {
 			if !authenticated { return }
-			_ = n.acceptChain(m.Chain)
+			err := n.acceptChain(m.Chain)
+			ack := Message{Type: "announce_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			if json.NewEncoder(conn).Encode(ack) == nil && err == nil {
+				log.Printf("P2P V31 block announcement accepted remote=%s height=%d", conn.RemoteAddr(), len(m.Chain.Blocks)-1)
+			} else if err != nil {
+				log.Printf("P2P V31 block announcement rejected remote=%s reason=%s", conn.RemoteAddr(), err)
+			}
 			return
 		}
 		if m.Type == "transaction" && m.Tx != nil {
 			if !authenticated { return }
-			if n.OnTransaction != nil { _ = n.OnTransaction(*m.Tx) }
+			var err error
+			if n.OnTransaction == nil {
+				err = errors.New("transaction validator is not configured")
+			} else {
+				err = n.OnTransaction(*m.Tx)
+			}
+			ack := Message{Type: "transaction_ack", Accepted: err == nil}
+			if err != nil { ack.Reason = err.Error() }
+			_ = json.NewEncoder(conn).Encode(ack)
 			return
 		}
 	}
@@ -113,18 +131,14 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 		n.Mu.Unlock()
 		return errors.New("peer chain has incompatible difficulty")
 	}
-	candidate := core.NewGenesis(n.Chain.Difficulty)
-	if remote.Blocks[0].Hash != candidate.Blocks[0].Hash {
-		n.Mu.Unlock()
-		return errors.New("peer chain has incompatible genesis")
-	}
-	for _, b := range remote.Blocks[1:] {
-		if err := candidate.AddBlock(b); err != nil {
-			n.Mu.Unlock()
-			return errors.New("peer chain failed consensus validation: " + err.Error())
-		}
-	}
+	// Replay the complete candidate history from the locally configured Genesis.
+	// This rebuilds every consensus-derived index and ignores peer state caches.
 	old := n.Chain
+	candidate, err := core.ReplayCanonical(remote.Blocks, old.Difficulty)
+	if err != nil {
+		n.Mu.Unlock()
+		return errors.New("peer chain failed consensus validation: " + err.Error())
+	}
 	oldWork, newWork := old.ChainWork(), candidate.ChainWork()
 	cmp := newWork.Cmp(oldWork)
 	if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
@@ -141,9 +155,9 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	for _, block := range candidate.Blocks[common:] {
 		if len(block.Transactions) > 1 { attached = append(attached, block.Transactions[1:]...) }
 	}
-	n.Chain.Blocks = candidate.Blocks
-	n.Chain.UTXOs = candidate.UTXOs
-	n.Chain.Issued = candidate.Issued
+	// Replace the complete canonical state in one critical section. Updating
+	// only Blocks/UTXOs/Issued leaves AMM registries and fee ledgers stale after reorg.
+	*n.Chain = *candidate
 	onUpdate, onReorg := n.OnUpdate, n.OnReorg
 	n.Mu.Unlock()
 	if onReorg != nil { onReorg(orphaned, attached) }
@@ -218,7 +232,12 @@ func (n *Node) Broadcast() {
 			if enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}) != nil { return }
 			var ack Message
 			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion { return }
-			_ = enc.Encode(Message{Type:"announce", Chain:chain})
+			if enc.Encode(Message{Type:"announce", Chain:chain}) != nil { return }
+			var result Message
+			if dec.Decode(&result) != nil || result.Type != "announce_ack" || !result.Accepted {
+				log.Printf("P2P V31 block announcement failed peer=%s reason=%s", addr, result.Reason)
+				return
+			}
 		}(p)
 	}
 }
@@ -240,7 +259,12 @@ func (n *Node) BroadcastTransaction(tx core.Transaction) {
 			if enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}) != nil { return }
 			var ack Message
 			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion { return }
-			_ = enc.Encode(Message{Type:"transaction", Tx:&tx})
+			if enc.Encode(Message{Type:"transaction", Tx:&tx}) != nil { return }
+			var result Message
+			if dec.Decode(&result) != nil || result.Type != "transaction_ack" || !result.Accepted {
+				log.Printf("P2P V31 transaction relay failed peer=%s txid=%s reason=%s", addr, tx.ID, result.Reason)
+				return
+			}
 		}(p)
 	}
 }

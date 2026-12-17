@@ -1,0 +1,29 @@
+name: V31 Docker build safety gate (not a two-node test)
+
+on:
+  push:
+    branches:
+      - v31-two-node-integration-gate
+      - v31-reorg-rebased-mainline
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build-and-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out V31 source
+        uses: actions/checkout@v4
+
+      - name: Build Docker build stage (runs Go unit tests before compiling)
+        run: docker build --target build --tag btc-v31-build-safety-gate .
+
+      - name: Explicitly report that no live two-node test ran
+        run: |
+          echo "This workflow validates Docker build-stage tests only."
+          echo "It does not launch two node processes, establish P2P, sync blocks, restart nodes, or test reorganization."
