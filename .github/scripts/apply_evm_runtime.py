@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 repo = Path.cwd()
 root = Path(sys.argv[1])
@@ -128,4 +129,15 @@ if require not in content:
     go_mod.write_text(content)
 
 # Reconcile the complete module graph and checksums after the overlay.
-subprocess.run(["go", "mod", "tidy"], cwd=root, check=True)
+# Keep checksum verification enabled; retry transient proxy/sumdb transport
+# failures rather than weakening module integrity with GOSUMDB=off.
+for attempt in range(1, 6):
+    try:
+        subprocess.run(["go", "mod", "tidy"], cwd=root, check=True)
+        break
+    except subprocess.CalledProcessError:
+        if attempt == 5:
+            raise
+        delay = min(2 ** attempt, 16)
+        print(f"go mod tidy failed on attempt {attempt}/5; retrying in {delay}s", flush=True)
+        time.sleep(delay)
