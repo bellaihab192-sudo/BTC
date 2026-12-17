@@ -72,3 +72,23 @@ jobs:
             v31-materialized-node-source.sha256
             v31-materialized-node-source-files.txt
           retention-days: 3
+
+  production-source-provenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out candidate source
+        uses: actions/checkout@v4
+      - name: Block V29-derived builds from production eligibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -n 'bitcoin_btc_v29_final_launch_gate.zip' Dockerfile; then
+            echo "::error::Production source is still materialized from the V29 archive. A standalone V31 source tree is required."
+            exit 1
+          fi
+          test -f go.mod
+          test -f cmd/node/main.go
+          test -f internal/core/types.go
+          test -f internal/store/store.go
+          test -f internal/p2p/p2p.go
