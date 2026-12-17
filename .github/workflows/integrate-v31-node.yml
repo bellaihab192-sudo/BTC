@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add node/cmd/node/main.go node/cmd/node/web node/internal/core node/internal/store node/internal/bitcoinrpc node/internal/bridgejournal node/internal/p2p
+          git add cmd/node/main.go cmd/node/web internal/core internal/store internal/bitcoinrpc internal/bridgejournal internal/p2p
           if git diff --cached --quiet; then
             echo "Canonical node source already contains the verified overlays."
           else
