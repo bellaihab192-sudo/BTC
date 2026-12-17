@@ -7,6 +7,7 @@ RUN set -eux; \
     test -f cmd/node/web/index.html; \
     test -f cmd/node/web/swap.html; \
     test -f cmd/node/web/wallet.html; \
+    go mod tidy; \
     go test ./cmd/node ./internal/...; \
     go vet ./cmd/node ./internal/...; \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
