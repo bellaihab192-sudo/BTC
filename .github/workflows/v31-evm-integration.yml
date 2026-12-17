@@ -5,6 +5,7 @@ on:
       - v31-reorg-rebased-mainline
       - v31-atomic-block-candidate
       - v31-canonical-candidate-overlay
+      - v31-shared-evm-transition-hook
     paths:
       - 'Dockerfile'
       - '.github/scripts/apply_evm_*.py'
@@ -20,6 +21,7 @@ on:
       - v31-evm-engine-source-integration
       - v31-evm-postbuild-source-artifact
       - v31-canonical-candidate-overlay
+      - v31-shared-evm-transition-hook
   workflow_dispatch:
 
 permissions:
@@ -49,6 +51,7 @@ jobs:
           test -f source-export/internal/core/evm_consensus_guard_test.go
           test -f source-export/internal/core/candidate_block.go
           test -f source-export/internal/core/candidate_block_test.go
+          test -f source-export/internal/core/evm_consensus_transition_test.go
           test -f source-export/internal/evm/atomic_journal.go
           test -f source-export/internal/evm/atomic_journal_test.go
           docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go test -count=1 ./...
