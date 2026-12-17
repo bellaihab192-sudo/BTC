@@ -147,6 +147,10 @@ func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testi
 
     receiverChain := core.NewGenesis(1)
     if _, err := receiverChain.Mine(sender.Address, nil); err != nil { t.Fatal(err) }
+    // Coinbase outputs require 100 confirmations before they can be spent.
+    for i := 0; i < int(core.CoinbaseMaturity); i++ {
+        if _, err := receiverChain.Mine(sender.Address, nil); err != nil { t.Fatalf("mine maturity block %d: %v", i+1, err) }
+    }
 
     listener, err := net.Listen("tcp", "127.0.0.1:0")
     if err != nil { t.Fatal(err) }
