@@ -280,3 +280,15 @@ func TestReorgReplacesEveryConsensusDerivedIndexInPlace(t *testing.T) {
 			local.AMMPools, local.AMMFeeAccrued, local.AMMFeeClaims, local.AMMFeeRemainder)
 	}
 }
+
+
+func TestBroadcastTransactionReportsNoPeerAsUnconfirmed(t *testing.T) {
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	result := n.BroadcastTransaction(core.Transaction{ID: "local-only-tx"})
+	if result.TotalPeers != 0 || result.AcceptedPeers != 0 {
+		t.Fatalf("expected no peer acknowledgements, got %+v", result)
+	}
+	if len(result.FailedPeers) != 1 || result.FailedPeers[0] != "no_connected_peers" {
+		t.Fatalf("expected explicit no-peer warning, got %+v", result)
+	}
+}
