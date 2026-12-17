@@ -84,20 +84,23 @@ func TestAtomicJournalIgnoresOrphanGenerationAndRejectsCorruptPayload(t *testing
 	}
 }
 
-func TestAtomicJournalReorgRequiresHeavierBranchAndRecordsForkPoint(t *testing.T) {
-	journal, parent, _, evm, root, profile := atomicJournalFixture(t)
-	if err := journal.CommitPair("", parent, []byte("old-btc"), evm, root, profile); err != nil { t.Fatal(err) }
+func TestAtomicJournalReorgRequiresHeavierBranchAndVerifiedForkAncestor(t *testing.T) {
+	journal, genesisTip, _, evm, root, profile := atomicJournalFixture(t)
+	if err := journal.CommitPair("", genesisTip, []byte("btc-genesis"), evm, root, profile); err != nil { t.Fatal(err) }
+	currentTip := strings.Repeat("5", 64)
+	if err := journal.CommitPair(genesisTip, currentTip, []byte("old-canonical-btc"), evm, root, profile); err != nil { t.Fatal(err) }
 	next := strings.Repeat("6", 64)
-	fork := strings.Repeat("7", 64)
-	if err := journal.CommitReorgPair(parent, fork, next, big.NewInt(100), big.NewInt(99), []byte("bad"), evm, root, profile); err == nil {
+	unrelatedFork := strings.Repeat("7", 64)
+	if err := journal.CommitReorgPair(currentTip, unrelatedFork, next, big.NewInt(100), big.NewInt(101), []byte("bad-fork"), evm, root, profile); err == nil {
+		t.Fatal("unrelated fork point was accepted")
+	}
+	if err := journal.CommitReorgPair(currentTip, genesisTip, next, big.NewInt(100), big.NewInt(99), []byte("non-heavier"), evm, root, profile); err == nil {
 		t.Fatal("non-heavier branch was accepted")
 	}
-	if err := journal.CommitReorgPair(parent, fork, next, big.NewInt(100), big.NewInt(101), []byte("replayed-btc"), evm, root, profile); err != nil {
-		t.Fatal(err)
-	}
+	if err := journal.CommitReorgPair(currentTip, genesisTip, next, big.NewInt(100), big.NewInt(101), []byte("replayed-btc"), evm, root, profile); err != nil { t.Fatal(err) }
 	record, btc, _, err := journal.ReadCanonical()
 	if err != nil { t.Fatal(err) }
-	if record.NewTip != next || record.ParentTip != parent || record.ForkPoint != fork || string(btc) != "replayed-btc" {
-		t.Fatal("reorg journal record does not bind current tip, fork point, and replayed BTC state")
+	if record.NewTip != next || record.ParentTip != currentTip || record.ForkPoint != genesisTip || string(btc) != "replayed-btc" {
+		t.Fatal("reorg journal record does not bind current tip, verified ancestor, and replayed BTC state")
 	}
 }
