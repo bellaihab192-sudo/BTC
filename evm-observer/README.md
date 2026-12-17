@@ -1,0 +1,31 @@
+# EVM deposit observer (read-only)
+
+This is an isolated observer for Ethereum Mainnet (chain ID 1) and BNB Smart Chain (chain ID 56). It does not modify the Bitcoin node, sign transactions, credit user balances, mint assets, or enable withdrawals.
+
+## Required Railway variables
+
+- `ETH_RPC_URL`: trusted Ethereum mainnet JSON-RPC endpoint.
+- `BNB_RPC_URL`: trusted BNB Smart Chain mainnet JSON-RPC endpoint.
+- `EVM_DEPOSIT_ADDRESS`: one 20-byte EVM deposit address to monitor.
+- `OBSERVER_API_TOKEN`: strong random bearer token for the protected API.
+
+Optional:
+- `ETH_TOKEN_CONTRACTS`: comma-separated allowlisted ERC-20 contract addresses.
+- `BNB_TOKEN_CONTRACTS`: comma-separated allowlisted BEP-20 contract addresses.
+- `ETHEREUM_START_BLOCK`, `BNB_START_BLOCK`: required first block numbers on a fresh journal. The process refuses to start without them to prevent an accidental scan from genesis. Choose a block no later than the first deposit you need to observe.
+- `EVM_MIN_CONFIRMATIONS`: confirmations required before a block is scanned (default 12).
+- `EVM_JOURNAL_PATH`: durable journal path (default `/data/evm-events.json`).
+
+Mount a persistent Railway volume at `/data`.
+
+## API
+
+- `GET /healthz` (public): liveness only.
+- `GET /bridge/evm/status` (Bearer token): observer cursors and event count.
+- `GET /bridge/evm/events` (Bearer token): observed native transfers and allowlisted token Transfer logs.
+
+## Important limitations
+
+The scanner stores per-chain cursors and recent block hashes. On a detected reorganization it searches the retained 128-block window for a canonical ancestor; if none is found, it stops and requires manual reconciliation instead of silently trusting stale observations.
+
+Events are observations only. The API always reports `credit_created: false` and `withdrawal_enabled: false`. Before any real deposits can be credited, the application needs authenticated deposit-address ownership/account binding, a durable idempotent ledger integration, explicit token metadata/decimals, reconciliation and operational controls. Do not advertise deposits as spendable or enable withdrawals based only on these observations. Withdrawal signing and broadcasting must be implemented separately with isolated key custody and policy controls; this observer needs no private key.
