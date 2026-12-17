@@ -1,0 +1,71 @@
+name: Two-node sync and persistence smoke test
+on:
+  push:
+    paths:
+      - "node/**"
+      - ".github/workflows/two-node-smoke.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  two-node:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: node/go.mod
+      - name: Build and verify two independent node processes
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test ./cmd/node ./internal/...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
+          mkdir -p /tmp/btc-two-node/node-a /tmp/btc-two-node/node-b
+          wallet_log="$(/tmp/btc-node -new-wallet /tmp/btc-two-node/miner-wallet.json 2>&1)"
+          miner_address="$(printf '%s\n' "$wallet_log" | sed -n 's/.*wallet address: //p' | tail -n1)"
+          test -n "$miner_address"
+          /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 >/tmp/btc-two-node/node-a.log 2>&1 &
+          node_a_pid=$!
+          trap 'kill "$node_a_pid" "${node_b_pid:-}" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18339/health >/dev/null
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start
+          height_a=0
+          for i in $(seq 1 60); do
+            height_a="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+            if [ "$height_a" -ge 1 ]; then break; fi
+            sleep 1
+          done
+          test "$height_a" -ge 1
+          curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+          /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 -peer 127.0.0.1:18338 >/tmp/btc-two-node/node-b.log 2>&1 &
+          node_b_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18341/health >/dev/null
+          height_b="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+          test "$height_b" -ge "$height_a"
+          genesis_a="$(curl -fsS http://127.0.0.1:18339/api/v1/network/identity | jq -r '.genesis_hash')"
+          genesis_b="$(curl -fsS http://127.0.0.1:18341/api/v1/network/identity | jq -r '.genesis_hash')"
+          test "$genesis_a" = "$genesis_b"
+          kill "$node_b_pid"
+          wait "$node_b_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 >/tmp/btc-two-node/node-b-restart.log 2>&1 &
+          node_b_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            sleep 1
+          done
+          height_after_restart="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+          test "$height_after_restart" -eq "$height_b"
+          echo "PASS: node B synced from node A at height $height_a; genesis matched; node B restored height $height_after_restart after restart."
