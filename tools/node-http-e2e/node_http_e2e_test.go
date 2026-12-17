@@ -177,15 +177,21 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 		t.Fatalf("receiver did not restore pending transaction after process restart: %+v", recovered)
 	}
 
-	mineReq, err := http.NewRequest(http.MethodPost, "http://"+receiverRPC+"/mine?address="+url.QueryEscape(receiver.Address), nil)
-	if err != nil { t.Fatal(err) }
-	mineResp, err := http.DefaultClient.Do(mineReq)
-	if err != nil { t.Fatalf("mine confirmation block: %v", err) }
-	mineBody, _ := io.ReadAll(mineResp.Body)
+	miningBody, _ := json.Marshal(map[string]string{"address": receiver.Address})
+	mineResp, err := http.Post("http://"+receiverRPC+"/api/v1/mining/start", "application/json", bytes.NewReader(miningBody))
+	if err != nil { t.Fatalf("start production mining endpoint: %v", err) }
+	mineReply, _ := io.ReadAll(mineResp.Body)
 	_ = mineResp.Body.Close()
-	if mineResp.StatusCode != http.StatusOK { t.Fatalf("mine returned HTTP %d: %s", mineResp.StatusCode, mineBody) }
+	if mineResp.StatusCode != http.StatusOK { t.Fatalf("mining start returned HTTP %d: %s", mineResp.StatusCode, mineReply) }
 
-	confirmed := getHistory(t, receiverRPC, receiver.Address)
+	confirmDeadline := time.Now().Add(20 * time.Second)
+	var confirmed historyResponse
+	for time.Now().Before(confirmDeadline) {
+		confirmed = getHistory(t, receiverRPC, receiver.Address)
+		if len(confirmed.Transactions) == 1 && confirmed.Transactions[0].Status == "confirmed" { break }
+		time.Sleep(100 * time.Millisecond)
+	}
+	_, _ = http.Post("http://"+receiverRPC+"/api/v1/mining/stop", "application/json", bytes.NewReader(nil))
 	if len(confirmed.Transactions) != 1 || confirmed.Transactions[0].Status != "confirmed" {
 		t.Fatalf("wallet history did not transition to confirmed: %+v", confirmed)
 	}
