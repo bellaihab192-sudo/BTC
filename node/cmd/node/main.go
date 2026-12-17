@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,7 @@ import (
 	"bitcoin-core-v3/internal/wallet"
 )
 
-//go:embed web/swap.html web/wallet.html
+//go:embed web/index.html web/swap.html web/wallet.html
 var webFiles embed.FS
 
 func persistMempoolLocked(path string, mempool map[string]core.Transaction) error {
@@ -88,6 +89,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("open GROSS CHAIN event journal: %v", err)
 	}
+
+	// Optional read-only Bitcoin Mainnet observer ingestion. This records
+	// verified observations only; it never creates spendable local-chain credit.
+	observerURL := strings.TrimSpace(os.Getenv("BTC_OBSERVER_URL"))
+	if observerURL != "" {
+		observerToken := strings.TrimSpace(os.Getenv("BTC_OBSERVER_API_TOKEN"))
+		if observerToken == "" {
+			log.Printf("GROSS CHAIN observer sync disabled: BTC_OBSERVER_API_TOKEN is missing")
+		} else if err := bridgejournal.StartBitcoinObserverSync(context.Background(), journal, core.NetworkID, c.Blocks[0].Hash, observerURL, observerToken); err != nil {
+			log.Printf("GROSS CHAIN observer sync disabled: %v", err)
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -140,7 +153,7 @@ func main() {
 		}
 		info, err := client.BlockchainInfo(r.Context())
 		if err != nil {
-			http.Error(w, "QuickNode Bitcoin RPC is unavailable", http.StatusServiceUnavailable)
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": info.Chain == "main" && !info.InitialBlockDownload})
@@ -247,6 +260,24 @@ func main() {
 	})
 	// Same-origin swap website. A quote is never fabricated: executable routes
 	// require a consensus-verified external asset and real funded market.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
+		page, err := webFiles.ReadFile("web/index.html")
+		if err != nil {
+			http.Error(w, "official portal unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(page)
+	})
 	mux.HandleFunc("/swap", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "GET required", http.StatusMethodNotAllowed)
@@ -331,20 +362,70 @@ func main() {
 			"status":             "swap_ui_preview_no_verified_external_markets",
 		})
 	})
+
 	mux.HandleFunc("/api/v1/swap/quote", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet {
 			http.Error(w, "GET required", http.StatusMethodNotAllowed)
 			return
 		}
-		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
-		if from == "" || to == "" || from == to {
-			http.Error(w, "distinct from and to assets are required", http.StatusBadRequest)
+		poolID := r.URL.Query().Get("pool_id")
+		from := r.URL.Query().Get("from")
+		amountIn, amountErr := strconv.ParseInt(r.URL.Query().Get("amount_in_base_units"), 10, 64)
+		slippageBPS := int64(50)
+		if raw := r.URL.Query().Get("slippage_bps"); raw != "" {
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				http.Error(w, "invalid slippage_bps", http.StatusBadRequest)
+				return
+			}
+			slippageBPS = parsed
+		}
+		if poolID == "" || from == "" || amountErr != nil || amountIn <= 0 {
+			http.Error(w, "pool_id, from asset id, and positive amount_in_base_units are required", http.StatusBadRequest)
 			return
 		}
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(map[string]any{"status": "no_executable_route", "from": from, "to": to, "reason": "No consensus-verified cross-chain adapter and no funded on-chain market for this pair. No quote or price is fabricated."})
+		registration, ok := c.AMMPools[poolID]
+		if !ok {
+			http.Error(w, "canonical AMM pool not found", http.StatusNotFound)
+			return
+		}
+		views, err := c.AMMReservesChecked()
+		if err != nil {
+			http.Error(w, "canonical AMM reserve state failed validation", http.StatusServiceUnavailable)
+			return
+		}
+		var view *core.AMMReserveView
+		for i := range views {
+			if views[i].PoolID == poolID {
+				view = &views[i]
+				break
+			}
+		}
+		if view == nil || view.Reserve0 <= 0 || view.Reserve1 <= 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "unfunded_pool", "pool_id": poolID, "execution_available": false})
+			return
+		}
+		quote, err := amm.QuoteExactIn(amm.Pool{
+			ID: registration.ID, Asset0: registration.Asset0, Asset1: registration.Asset1,
+			Reserve0: view.Reserve0, Reserve1: view.Reserve1, FeeBPS: registration.FeeBPS,
+			StateSource: "canonical_tagged_utxos",
+		}, from, amountIn, slippageBPS)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "indicative_onchain_quote", "network_id": core.NetworkID,
+			"height": len(c.Blocks) - 1, "tip_hash": c.Blocks[len(c.Blocks)-1].Hash,
+			"state_source": "canonical_tagged_utxos", "quote": quote,
+			"execution_available": false,
+			"execution_reason":    "Read-only quote only. Current pool_swap consensus requires the reserve-owner signature for every reserve UTXO; no safe automated reserve signer or permissionless pool script is deployed.",
+		})
 	})
+
 	var mempoolMu sync.Mutex
 	mempool := map[string]core.Transaction{}
 	mempoolPath := filepath.Join(*data, "mempool.json")
@@ -824,7 +905,7 @@ func main() {
 	var rpcHandler http.Handler = mux
 	if rpcToken != "" {
 		rpcHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/health" && r.Method == http.MethodGet {
+			if (r.URL.Path == "/health" && r.Method == http.MethodGet) || (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
 				return
 			}

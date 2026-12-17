@@ -87,15 +87,23 @@ func TestLegacyHeightZeroStateBackedUpBeforeGenesisMigration(t *testing.T) {
 		UTXOs: map[string]core.UTXO{}, Difficulty: 12,
 	}
 	raw, err := json.Marshal(legacy)
-	if err != nil { t.Fatal(err) }
-	if err = os.WriteFile(path, raw, 0600); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	got, err := Load(path, 12)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Issued != core.GenesisReserve || len(got.Blocks[0].Transactions) != 1 {
 		t.Fatal("legacy height-zero state did not migrate to v10 Genesis")
 	}
 	backup, err := os.ReadFile(path + ".pre-v10.bak")
-	if err != nil || string(backup) != string(raw) { t.Fatal("pre-v10 state backup missing or changed") }
+	if err != nil || string(backup) != string(raw) {
+		t.Fatal("pre-v10 state backup missing or changed")
+	}
 }
 
 func TestMempoolPersistenceRoundTrip(t *testing.T) {
