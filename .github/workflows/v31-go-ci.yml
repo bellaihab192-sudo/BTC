@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - v31-atomic-block-candidate
+      - v31-canonical-candidate-overlay
 
 permissions:
   contents: read
