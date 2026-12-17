@@ -14,6 +14,7 @@ COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
 COPY bridge-observer-sync/observer_sync_test.go /tmp/observer_sync_test.go
 COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
+COPY .github/scripts/patch_permissionless_amm_swap.py /tmp/patch_permissionless_amm_swap.py
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
@@ -26,6 +27,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && cp /tmp/swap.html "$ROOT/cmd/node/web/swap.html" \
  && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
  && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
+ && python3 /tmp/patch_permissionless_amm_swap.py "$ROOT" \
  && python3 /tmp/patch_canonical_amm_quote.py "$ROOT/cmd/node/main.go" \
  && python3 /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT" \
  && mkdir -p "$ROOT/internal/p2p" \
