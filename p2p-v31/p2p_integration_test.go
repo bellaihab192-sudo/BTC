@@ -2,11 +2,16 @@ package p2p
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"bitcoin-core-v3/internal/core"
+	"bitcoin-core-v3/internal/wallet"
 )
 
 // TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
@@ -127,5 +132,105 @@ func TestP2PRejectsEVMCommitmentUntilConsensusExecutionIsConfigured(t *testing.T
     }
     if got := local.Chain.Blocks[0].Hash; got != core.NewGenesis(1).Blocks[0].Hash {
         t.Fatalf("local canonical genesis changed after rejected peer chain: %s", got)
+    }
+}
+
+
+// TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes exercises
+// a real signed spend, receiver validation, durable mempool persistence,
+// pending wallet history, and the pending-to-confirmed transition.
+func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testing.T) {
+    sender, err := wallet.New()
+    if err != nil { t.Fatal(err) }
+    receiver, err := wallet.New()
+    if err != nil { t.Fatal(err) }
+
+    receiverChain := core.NewGenesis(1)
+    if _, err := receiverChain.Mine(sender.Address, nil); err != nil { t.Fatal(err) }
+
+    listener, err := net.Listen("tcp", "127.0.0.1:0")
+    if err != nil { t.Fatal(err) }
+    defer listener.Close()
+
+    mempoolPath := filepath.Join(t.TempDir(), "mempool.json")
+    var mempoolMu sync.Mutex
+    pending := make(map[string]core.Transaction)
+    receiverNode := New("receiver", receiverChain, nil)
+    receiverNode.OnTransaction = func(tx core.Transaction) error {
+        if err := receiverChain.ValidateTransaction(tx); err != nil { return err }
+        mempoolMu.Lock()
+        defer mempoolMu.Unlock()
+        if _, exists := pending[tx.ID]; exists { return nil }
+        spent := make(map[string]bool)
+        for _, ptx := range pending {
+            for _, in := range ptx.Inputs { spent[core.Key(in.Previous)] = true }
+        }
+        for _, in := range tx.Inputs {
+            if spent[core.Key(in.Previous)] { return errors.New("input already reserved") }
+        }
+        pending[tx.ID] = tx
+        data, err := json.Marshal(pending)
+        if err != nil { delete(pending, tx.ID); return err }
+        tmp := mempoolPath + ".tmp"
+        if err := os.WriteFile(tmp, data, 0600); err != nil { delete(pending, tx.ID); return err }
+        if err := os.Rename(tmp, mempoolPath); err != nil { delete(pending, tx.ID); return err }
+        return nil
+    }
+
+    serverDone := make(chan struct{})
+    go func() {
+        defer close(serverDone)
+        for {
+            conn, acceptErr := listener.Accept()
+            if acceptErr != nil { return }
+            go receiverNode.handle(conn)
+        }
+    }()
+
+    senderNode := New("sender", core.NewGenesis(1), nil)
+    if err := senderNode.Sync(listener.Addr().String()); err != nil {
+        t.Fatalf("sender failed to sync receiver chain: %v", err)
+    }
+    utxos := senderNode.Chain.FindUTXOs(sender.Address)
+    tx, err := sender.CreateTransaction(utxos, receiver.Address, core.Unit, 0)
+    if err != nil { t.Fatalf("create signed transfer: %v", err) }
+
+    relay := senderNode.BroadcastTransaction(tx)
+    if relay.TotalPeers != 1 || relay.AcceptedPeers != 1 || len(relay.FailedPeers) != 0 {
+        t.Fatalf("sender did not receive receiver's durable acceptance ACK: %+v", relay)
+    }
+
+    deadline := time.Now().Add(3 * time.Second)
+    for time.Now().Before(deadline) {
+        mempoolMu.Lock()
+        _, ok := pending[tx.ID]
+        mempoolMu.Unlock()
+        if ok { break }
+        time.Sleep(10 * time.Millisecond)
+    }
+    mempoolMu.Lock()
+    _, accepted := pending[tx.ID]
+    pendingSlice := make([]core.Transaction, 0, len(pending))
+    for _, ptx := range pending { pendingSlice = append(pendingSlice, ptx) }
+    mempoolMu.Unlock()
+    if !accepted { t.Fatal("receiver did not persist transaction to mempool") }
+    if _, err := os.Stat(mempoolPath); err != nil { t.Fatalf("mempool persistence file missing: %v", err) }
+
+    history := receiverChain.WalletHistory(receiver.Address, pendingSlice)
+    if len(history) != 1 || history[0].Status != "pending" || history[0].ReceivedSatoshi != core.Unit {
+        t.Fatalf("recipient pending history incorrect: %+v", history)
+    }
+    if got := receiverChain.Balance(receiver.Address); got != 0 {
+        t.Fatalf("pending transfer changed confirmed balance before block inclusion: %d", got)
+    }
+
+    if _, err := receiverChain.Mine("btcminer", []core.Transaction{tx}); err != nil {
+        t.Fatalf("mine block containing accepted transfer: %v", err)
+    }
+    if got := receiverChain.Balance(receiver.Address); got != core.Unit {
+        t.Fatalf("confirmed recipient balance = %d, want %d", got, core.Unit)
+    }
+    if got := receiverChain.WalletHistory(receiver.Address, nil); len(got) != 1 || got[0].Status != "confirmed" {
+        t.Fatalf("pending transaction did not transition to confirmed history: %+v", got)
     }
 }
