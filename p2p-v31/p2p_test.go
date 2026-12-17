@@ -36,6 +36,34 @@ func TestInboundTransactionIsDispatchedToValidator(t *testing.T) {
 		select { case received := <-got: if received.ID != tx.ID { t.Fatalf("got %q, want %q", received.ID, tx.ID) }; default: t.Fatal("connection closed before transaction dispatch") }
 	case <-time.After(time.Second): t.Fatal("timed out waiting for transaction dispatch")
 	}
+	// The peer ACK must be emitted only after the validator/persistence callback
+	// has returned successfully.
+	if err := dec.Decode(&ack); err != nil { t.Fatalf("missing transaction acknowledgement: %v", err) }
+	if ack.Type != "transaction_ack" || !ack.Accepted { t.Fatalf("expected accepted transaction ACK, got %+v", ack) }
+}
+
+func TestInboundTransactionRejectsWhenMempoolPersistenceFails(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	n.OnTransaction = func(core.Transaction) error { return errors.New("mempool persistence failed") }
+	go func() { conn, err := listener.Accept(); if err == nil { n.handle(conn) } }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
+	genesis := core.NewGenesis(1).Blocks[0].Hash
+	if err := enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}); err != nil { t.Fatal(err) }
+	var ack Message
+	if err := dec.Decode(&ack); err != nil { t.Fatal(err) }
+	if ack.Type != "handshake_ack" || !ack.Accepted { t.Fatalf("handshake rejected: %+v", ack) }
+	tx := core.Transaction{ID:"persistence-failure-tx"}
+	if err := enc.Encode(Message{Type:"transaction", Tx:&tx}); err != nil { t.Fatal(err) }
+	if err := dec.Decode(&ack); err != nil { t.Fatalf("missing transaction acknowledgement: %v", err) }
+	if ack.Type != "transaction_ack" || ack.Accepted || ack.Reason != "mempool persistence failed" {
+		t.Fatalf("peer must reject transaction when persistence fails, got %+v", ack)
+	}
 }
 func TestLongerValidBranchTriggersReorgCallback(t *testing.T) {
 	local := core.NewGenesis(1)
