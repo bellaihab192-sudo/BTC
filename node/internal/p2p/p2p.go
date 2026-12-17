@@ -42,6 +42,12 @@ type Node struct {
 func New(addr string, c *core.Chain, onUpdate func()) *Node {
 	return &Node{Addr: addr, Chain: c, Peers: map[string]bool{}, OnUpdate: onUpdate}
 }
+
+// adoptCanonicalState replaces every consensus-derived field while preserving
+// the Chain pointer shared by the node's RPC and mining handlers.
+func adoptCanonicalState(dst, candidate *core.Chain) {
+	*dst = *candidate
+}
 func (n *Node) AddPeer(addr string) { n.Mu.Lock(); n.Peers[addr] = true; n.Mu.Unlock() }
 func (n *Node) Listen() error {
 	ln, e := net.Listen("tcp", n.Addr)
@@ -178,9 +184,7 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 			attached = append(attached, block.Transactions[1:]...)
 		}
 	}
-	n.Chain.Blocks = candidate.Blocks
-	n.Chain.UTXOs = candidate.UTXOs
-	n.Chain.Issued = candidate.Issued
+	adoptCanonicalState(n.Chain, candidate)
 	onUpdate, onReorg := n.OnUpdate, n.OnReorg
 	n.Mu.Unlock()
 	if onReorg != nil {
