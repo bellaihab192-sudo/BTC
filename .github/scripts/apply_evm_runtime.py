@@ -30,6 +30,7 @@ files = [
     "consensus_snapshot_open.go", "consensus_snapshot_open_test.go",
     "atomic_journal.go", "atomic_journal_test.go",
     "atomic_journal_prepare.go", "atomic_journal_prepare_test.go",
+    "atomic_journal_read_generation.go",
     "canonical_coordinator.go",
     "canonical_coordinator_test.go",
 ]
