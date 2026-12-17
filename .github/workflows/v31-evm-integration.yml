@@ -2,6 +2,7 @@ name: V31 EVM canonical source build
 on:
   pull_request:
     branches:
+      - main
       - v31-reorg-rebased-mainline
       - v31-atomic-block-candidate
       - v31-canonical-candidate-overlay
@@ -18,6 +19,7 @@ on:
       - '.github/workflows/v31-evm-integration.yml'
   push:
     branches:
+      - main
       - v31-evm-engine-source-integration
       - v31-evm-postbuild-source-artifact
       - v31-canonical-candidate-overlay
