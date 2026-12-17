@@ -130,10 +130,10 @@ func TestAddBlockWithEVMInvokesValidatorBeforeCanonicalMutation(t *testing.T) {
 	beforeHeight, beforeIssued, beforeTip := len(canonical.Blocks), canonical.Issued, canonical.Blocks[0].Hash
 	called := false
 	wantErr := errors.New("deliberate EVM candidate rejection")
-	err = canonical.AddBlockWithEVM(block, func(got Block, parent *Chain) error {
+	err = canonical.AddBlockWithEVM(block, func(got Block, candidate *Chain) error {
 		called = true
-		if got.Hash != block.Hash || parent.Blocks[len(parent.Blocks)-1].Hash != beforeTip {
-			t.Fatal("validator did not receive the candidate and unchanged parent")
+		if got.Hash != block.Hash || candidate.Blocks[len(candidate.Blocks)-1].Hash != block.Hash || candidate.Blocks[len(candidate.Blocks)-2].Hash != beforeTip || candidate.Issued <= beforeIssued {
+			t.Fatal("validator did not receive the complete post-block BTC candidate")
 		}
 		return wantErr
 	})
@@ -150,9 +150,10 @@ func TestAddBlockWithEVMCallsValidatorForEmptyEVMBlock(t *testing.T) {
 	block, err := miner.MineAt("btc-test-miner", nil, 1)
 	if err != nil { t.Fatal(err) }
 	called := false
-	if err := canonical.AddBlockWithEVM(block, func(got Block, parent *Chain) error {
+	if err := canonical.AddBlockWithEVM(block, func(got Block, candidate *Chain) error {
 		called = true
 		if got.EVM != nil { t.Fatal("expected empty EVM extension in pre-activation test") }
+		if len(candidate.Blocks) != 2 || candidate.Blocks[1].Hash != got.Hash { t.Fatal("validator did not receive post-block candidate") }
 		return nil
 	}); err != nil { t.Fatal(err) }
 	if !called { t.Fatal("profile validator must run even when the EVM transaction list is empty") }
