@@ -12,7 +12,7 @@ import (
 
 	"bitcoin-core-v3/internal/core"
 	"bitcoin-core-v3/internal/wallet"
-	"bitcoin-core-v3/store"
+	"bitcoin-core-v3/internal/store"
 )
 
 // TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
