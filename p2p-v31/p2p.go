@@ -241,30 +241,70 @@ func (n *Node) Broadcast() {
 		}(p)
 	}
 }
-func (n *Node) BroadcastTransaction(tx core.Transaction) {
+type TransactionRelayResult struct {
+	TotalPeers    int      `json:"total_peers"`
+	AcceptedPeers int      `json:"accepted_peers"`
+	FailedPeers   []string `json:"failed_peers"`
+}
+
+// BroadcastTransaction waits for every known peer's authenticated validation
+// acknowledgement. A local mempool acceptance is not reported as a successful
+// relay unless at least one peer confirms durable acceptance.
+func (n *Node) BroadcastTransaction(tx core.Transaction) TransactionRelayResult {
 	n.Mu.Lock()
 	peers := make([]string, 0, len(n.Peers))
+	genesis := n.Chain.Blocks[0].Hash
 	for p := range n.Peers { peers = append(peers, p) }
 	n.Mu.Unlock()
-	for _, p := range peers {
+
+	result := TransactionRelayResult{TotalPeers: len(peers), FailedPeers: make([]string, 0)}
+	if len(peers) == 0 {
+		result.FailedPeers = append(result.FailedPeers, "no_connected_peers")
+		return result
+	}
+
+	type peerResult struct { addr string; err error }
+	results := make(chan peerResult, len(peers))
+	for _, addr := range peers {
 		go func(addr string) {
 			conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
-			if err != nil { return }
+			if err != nil { results <- peerResult{addr, err}; return }
 			defer conn.Close()
-			_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+			_ = conn.SetDeadline(time.Now().Add(8*time.Second))
 			enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
-			n.Mu.Lock()
-			genesis := n.Chain.Blocks[0].Hash
-			n.Mu.Unlock()
-			if enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}) != nil { return }
-			var ack Message
-			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion { return }
-			if enc.Encode(Message{Type:"transaction", Tx:&tx}) != nil { return }
-			var result Message
-			if dec.Decode(&result) != nil || result.Type != "transaction_ack" || !result.Accepted {
-				log.Printf("P2P V31 transaction relay failed peer=%s txid=%s reason=%s", addr, tx.ID, result.Reason)
-				return
+			if err = enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}); err != nil {
+				results <- peerResult{addr, err}; return
 			}
-		}(p)
+			var ack Message
+			if err = dec.Decode(&ack); err != nil {
+				results <- peerResult{addr, err}; return
+			}
+			if ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion {
+				reason := ack.Reason
+				if reason == "" { reason = "peer handshake rejected or mismatched" }
+				results <- peerResult{addr, errors.New(reason)}; return
+			}
+			if err = enc.Encode(Message{Type:"transaction", Tx:&tx}); err != nil {
+				results <- peerResult{addr, err}; return
+			}
+			var response Message
+			if err = dec.Decode(&response); err != nil {
+				results <- peerResult{addr, err}; return
+			}
+			if response.Type != "transaction_ack" || !response.Accepted {
+				reason := response.Reason
+				if reason == "" { reason = "peer did not acknowledge transaction acceptance" }
+				results <- peerResult{addr, errors.New(reason)}; return
+			}
+			results <- peerResult{addr, nil}
+		}(addr)
 	}
+	for range peers {
+		r := <-results
+		if r.err == nil { result.AcceptedPeers++ } else {
+			result.FailedPeers = append(result.FailedPeers, r.addr+": "+r.err.Error())
+			log.Printf("P2P V31 transaction relay failed peer=%s txid=%s reason=%s", r.addr, tx.ID, r.err)
+		}
+	}
+	return result
 }

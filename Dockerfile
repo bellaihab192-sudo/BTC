@@ -7,12 +7,15 @@ COPY swap.html /tmp/swap.html
 COPY index.html /tmp/index.html
 COPY .github/scripts/patch_official_site.py /tmp/patch_official_site.py
 COPY .github/scripts/patch_canonical_amm_quote.py /tmp/patch_canonical_amm_quote.py
+COPY .github/scripts/patch_v31_wallet_relay.py /tmp/patch_v31_wallet_relay.py
 COPY .github/scripts/patch_bitcoin_mainnet_rpc.py /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py
+COPY .github/scripts/verify_bitcoin_mainnet_rpc_auth.py /tmp/verify_bitcoin_mainnet_rpc_auth.py
 COPY internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
 COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
 COPY p2p-v31/p2p_integration_test.go /tmp/p2p-v31_integration_test.go
+COPY tools/node-http-e2e/node_http_e2e_test.go /tmp/node_http_e2e_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
 COPY bridge-observer-sync/observer_sync_test.go /tmp/observer_sync_test.go
 COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
@@ -40,7 +43,9 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && cp /tmp/index.html "$ROOT/cmd/node/web/index.html" \
  && python3 /tmp/patch_official_site.py "$ROOT/cmd/node/main.go" \
  && python3 /tmp/patch_canonical_amm_quote.py "$ROOT/cmd/node/main.go" \
+ && python3 /tmp/patch_v31_wallet_relay.py "$ROOT/cmd/node/main.go" \
  && python3 /tmp/btc-repo/.github/scripts/patch_bitcoin_mainnet_rpc.py "$ROOT" \
+ && python3 /tmp/verify_bitcoin_mainnet_rpc_auth.py "$ROOT/cmd/node/main.go" \
  && mkdir -p "$ROOT/internal/p2p" \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
@@ -53,6 +58,8 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
  && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
  && python3 .github/scripts/apply_evm_replay_hooks.py "$ROOT" \
+ && mkdir -p "$ROOT/tools/node-http-e2e" \
+ && cp /tmp/node_http_e2e_test.go "$ROOT/tools/node-http-e2e/node_http_e2e_test.go" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
