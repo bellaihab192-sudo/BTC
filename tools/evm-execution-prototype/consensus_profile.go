@@ -18,6 +18,7 @@ var ErrInvalidConsensusProfile = errors.New("incomplete or invalid EVM consensus
 const (
 	MaxConsensusProfileBytes = 1 << 20
 	ProductionChainID = "5166209612270028405"
+	ProductionNetworkID = "btc-mainnet-candidate-v8"
 )
 
 // ForkActivation is one explicitly selected EVM hard-fork activation height.
@@ -74,7 +75,7 @@ func validHexBytes(value string, size int) bool {
 // Validate rejects absent or ambiguous consensus inputs; it never supplies
 // production Chain IDs, activation heights, fee rules, or fork activations.
 func (p ConsensusProfile) Validate() error {
-	if p.Version != 1 || p.NetworkID != "btc-mainnet-v10" ||
+	if p.Version != 1 || p.NetworkID != ProductionNetworkID ||
 		!canonicalUnsignedDecimalWithinBits(p.ChainID, false, 256) || p.ChainID != ProductionChainID || p.ActivationHeight == nil ||
 		!validHexBytes(p.GenesisStateRoot, 32) || p.GasLimit == 0 ||
 		!common.IsHexAddress(p.Coinbase) || !canonicalUnsignedDecimal(p.Difficulty, true) ||
