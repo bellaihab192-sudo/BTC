@@ -1,4 +1,4 @@
-# Bitcoin BTC — Final launch gate (V28)
+# Bitcoin BTC V10 — Final launch gate
 
 ## Decision
 
@@ -8,14 +8,16 @@ network has been deployed by this package.
 
 ## Verified release identity
 
-- Network ID: `btc-mainnet-candidate-v8`
+- Network ID: `btc-mainnet-v10`
 - Native asset: `btc:native` (`BTC`, 8 decimals)
 - Address prefix: `btc`
-- Candidate genesis hash: `d2c4ff3a92b7ab2a3a8a16f362aeade8c28c4c71b8eabf59637b6663f270c8f1`
+- Candidate genesis hash: `bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31`
 - Candidate manifest: `network/mainnet-candidate.json`
 
-The manifest, consensus constant and genesis unit test must remain byte-for-byte
-consistent. Any consensus change requires a new candidate review and fresh genesis.
+The V10 manifest, consensus constant and genesis unit test must remain byte-for-byte
+consistent. The 5,000,000 BTC Genesis reserve is part of the candidate consensus and
+counts toward the 21,000,000 BTC hard cap. Any consensus change requires a new
+candidate review and fresh genesis.
 
 ## Blocking items
 
