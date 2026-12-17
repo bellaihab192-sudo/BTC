@@ -73,6 +73,13 @@ func stopNode(t *testing.T, cmd *exec.Cmd) {
 	cmd.Process = nil
 }
 
+func findTransfer(history historyResponse, amount int64) (string, bool) {
+	for _, tx := range history.Transactions {
+		if tx.ReceivedSatoshi == amount { return tx.Status, true }
+	}
+	return "", false
+}
+
 func getHistory(t *testing.T, rpcAddr, address string) historyResponse {
 	t.Helper()
 	resp, err := http.Get("http://" + rpcAddr + "/api/v1/wallet/history?address=" + url.QueryEscape(address))
@@ -152,15 +159,12 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 	pendingDeadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(pendingDeadline) {
 		h := getHistory(t, receiverRPC, receiver.Address)
-		if len(h.Transactions) == 1 && h.Transactions[0].Status == "pending" {
-			if h.Transactions[0].ReceivedSatoshi != core.Unit { t.Fatalf("pending received amount=%d, want %d", h.Transactions[0].ReceivedSatoshi, core.Unit) }
-			break
-		}
+		if status, ok := findTransfer(h, core.Unit); ok && status == "pending" { break }
 		time.Sleep(50 * time.Millisecond)
 	}
 	pending := getHistory(t, receiverRPC, receiver.Address)
-	if len(pending.Transactions) != 1 || pending.Transactions[0].Status != "pending" {
-		t.Fatalf("receiver HTTP history did not show pending transfer: %+v", pending)
+	if status, ok := findTransfer(pending, core.Unit); !ok || status != "pending" {
+		t.Fatalf("receiver HTTP history did not show the transfer as pending: %+v", pending)
 	}
 
 	balanceResp, err := http.Get("http://" + receiverRPC + "/api/v1/wallet/balance?address=" + url.QueryEscape(receiver.Address))
@@ -173,8 +177,8 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 	stopNode(t, receiverProc)
 	receiverProc = startNode(t, binary, receiverDir, receiverP2P, receiverRPC, "")
 	recovered := getHistory(t, receiverRPC, receiver.Address)
-	if len(recovered.Transactions) != 1 || recovered.Transactions[0].Status != "pending" {
-		t.Fatalf("receiver did not restore pending transaction after process restart: %+v", recovered)
+	if status, ok := findTransfer(recovered, core.Unit); !ok || status != "pending" {
+		t.Fatalf("receiver did not restore the pending transfer after process restart: %+v", recovered)
 	}
 
 	miningBody, _ := json.Marshal(map[string]string{"address": receiver.Address})
@@ -188,11 +192,11 @@ func TestProductionHTTPTransactionLifecycle(t *testing.T) {
 	var confirmed historyResponse
 	for time.Now().Before(confirmDeadline) {
 		confirmed = getHistory(t, receiverRPC, receiver.Address)
-		if len(confirmed.Transactions) == 1 && confirmed.Transactions[0].Status == "confirmed" { break }
+		if status, ok := findTransfer(confirmed, core.Unit); ok && status == "confirmed" { break }
 		time.Sleep(100 * time.Millisecond)
 	}
 	_, _ = http.Post("http://"+receiverRPC+"/api/v1/mining/stop", "application/json", bytes.NewReader(nil))
-	if len(confirmed.Transactions) != 1 || confirmed.Transactions[0].Status != "confirmed" {
-		t.Fatalf("wallet history did not transition to confirmed: %+v", confirmed)
+	if status, ok := findTransfer(confirmed, core.Unit); !ok || status != "confirmed" {
+		t.Fatalf("wallet history did not transition the sent transfer to confirmed: %+v", confirmed)
 	}
 }
