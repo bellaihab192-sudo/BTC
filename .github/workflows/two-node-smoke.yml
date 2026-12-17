@@ -19,6 +19,8 @@ jobs:
         with:
           go-version: "1.22.x"
           cache-dependency-path: node/go.mod
+      - name: Resolve and lock the pinned Geth dependency graph
+        run: go mod tidy
       - name: Build and verify two independent node processes
         shell: bash
         run: |
