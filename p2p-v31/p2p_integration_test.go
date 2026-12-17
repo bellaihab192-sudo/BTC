@@ -1,0 +1,128 @@
+package p2p
+
+import (
+	"encoding/json"
+	"net"
+	"testing"
+	"time"
+
+	"bitcoin-core-v3/internal/core"
+)
+
+// TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
+// handshake, initial chain sync, and subsequent block announcement over TCP.
+func TestTwoIndependentNodesSynchronizeAndPropagateBlock(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	receivedTx := make(chan core.Transaction, 1)
+	nodeA := New("node-a", core.NewGenesis(1), nil)
+	nodeA.OnTransaction = func(tx core.Transaction) error { receivedTx <- tx; return nil }
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go nodeA.handle(conn)
+		}
+	}()
+
+	nodeB := New("node-b", core.NewGenesis(1), nil)
+	if err := nodeB.Sync(ln.Addr().String()); err != nil {
+		t.Fatalf("node B initial sync failed: %v", err)
+	}
+
+	nodeB.Mu.Lock()
+	_, err = nodeB.Chain.Mine("btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d", nil)
+	wantHeight := len(nodeB.Chain.Blocks) - 1
+	wantHash := nodeB.Chain.Blocks[len(nodeB.Chain.Blocks)-1].Hash
+	nodeB.Mu.Unlock()
+	if err != nil {
+		t.Fatalf("node B failed to mine integration block: %v", err)
+	}
+
+	nodeB.Broadcast()
+
+	deadline := time.Now().Add(5 * time.Second)
+	adopted := false
+	for time.Now().Before(deadline) {
+		nodeA.Mu.Lock()
+		gotHeight := len(nodeA.Chain.Blocks) - 1
+		gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
+		nodeA.Mu.Unlock()
+		if gotHeight == wantHeight && gotHash == wantHash {
+			adopted = true
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !adopted {
+		nodeA.Mu.Lock()
+		gotHeight := len(nodeA.Chain.Blocks) - 1
+		gotHash := nodeA.Chain.Blocks[len(nodeA.Chain.Blocks)-1].Hash
+		nodeA.Mu.Unlock()
+		t.Fatalf("node A did not adopt node B block: got height=%d hash=%s; want height=%d hash=%s",
+			gotHeight, gotHash, wantHeight, wantHash)
+	}
+
+	tx := core.Transaction{ID: "v31-two-node-integration-tx"}
+	nodeB.BroadcastTransaction(tx)
+	select {
+	case got := <-receivedTx:
+		if got.ID != tx.ID {
+			t.Fatalf("node A received transaction %q, want %q", got.ID, tx.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("node A did not receive transaction broadcast from node B")
+	}
+}
+
+
+// TestP2PRejectsEVMCommitmentUntilConsensusExecutionIsConfigured verifies
+// that peer synchronization cannot bypass the canonical AddBlock fail-closed
+// guard. This is deliberately a rejection test, not an EVM activation test.
+func TestP2PRejectsEVMCommitmentUntilConsensusExecutionIsConfigured(t *testing.T) {
+    local := New("local", core.NewGenesis(1), nil)
+    remote := core.NewGenesis(1)
+
+    remote.Mine("btc6a296345425b9f4f2d37b7124809986c01547ed7e40feb5c22e67a66d97f337d", nil)
+    height := uint64(len(remote.Blocks) - 1)
+    block := remote.Blocks[len(remote.Blocks)-1]
+    block.EVM = &core.EVMBlockCommitment{
+        Version: 1,
+        StateRoot: "unverified-state-root",
+        TransactionsRoot: "unverified-transactions-root",
+        ReceiptsRoot: "unverified-receipts-root",
+        LogsBloom: "unverified-bloom",
+    }
+    block.Hash = ""
+    raw, err := json.Marshal(block)
+    if err != nil {
+        t.Fatal(err)
+    }
+    block.Hash = core.DoubleHash(raw)
+    for !core.HasWork(block.Hash, remote.ExpectedDifficulty(height)) {
+        block.Nonce++
+        block.Hash = ""
+        raw, err = json.Marshal(block)
+        if err != nil {
+            t.Fatal(err)
+        }
+        block.Hash = core.DoubleHash(raw)
+    }
+    remote.Blocks[len(remote.Blocks)-1] = block
+
+    local.acceptChain(remote)
+    if got := len(local.Chain.Blocks); got != 1 {
+        t.Fatalf("peer chain with unvalidated EVM commitment was adopted: height=%d", got-1)
+    }
+    if got := local.Chain.Blocks[0].Hash; got != core.NewGenesis(1).Blocks[0].Hash {
+        t.Fatalf("local canonical genesis changed after rejected peer chain: %s", got)
+    }
+}

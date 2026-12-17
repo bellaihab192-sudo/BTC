@@ -1,0 +1,24 @@
+name: V31 two-node safety gate
+
+on:
+  push:
+    branches:
+      - v31-two-node-integration-gate
+      - v31-reorg-rebased-mainline
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out isolated test branch
+        uses: actions/checkout@v4
+
+      - name: Build test stage (runs go test ./... before compiling)
+        run: docker build --target build --tag btc-v31-safety-gate .

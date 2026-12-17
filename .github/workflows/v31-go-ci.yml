@@ -1,0 +1,50 @@
+name: V31 materialized-source CI
+
+on:
+  push:
+    branches:
+      - v31-canonical-candidate-overlay
+      - v31-shared-evm-transition-hook
+  pull_request:
+    branches:
+      - v31-atomic-block-candidate
+      - v31-canonical-candidate-overlay
+      - v31-shared-evm-transition-hook
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v31-materialized-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  materialized-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout overlay and candidate changes
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Export source from the same Docker build stage used for the node binary
+        run: |
+          mkdir -p source-export
+          docker buildx build --progress=plain --target materialized-source --output type=local,dest=source-export .
+          test -f source-export/go.mod
+          test -f source-export/cmd/node/main.go
+          test -f source-export/internal/core/candidate_block.go
+          test -f source-export/internal/core/candidate_block_test.go
+          test -f source-export/internal/core/evm_consensus_transition_test.go
+          test -f source-export/internal/core/evm_consensus_guard_test.go
+          test -f source-export/internal/evm/atomic_journal.go
+          test -f source-export/internal/evm/atomic_journal_test.go
+      - name: Verify formatting in materialized source
+        run: |
+          docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine sh -c 'unformatted="$(gofmt -l internal/core/candidate_block.go internal/core/candidate_block_test.go internal/core/evm_consensus_transition_test.go)"; if [ -n "$unformatted" ]; then printf "Unformatted materialized Go files:\\n%s\\n" "$unformatted"; exit 1; fi'
+      - name: Run complete tests against materialized source
+        run: docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go test -count=1 ./...
+      - name: Run go vet against materialized source
+        run: docker run --rm -v "$PWD/source-export:/src" -w /src golang:1.22-alpine go vet ./...
+      - name: Build production node image from the same Dockerfile
+        run: docker build --progress=plain --tag btc-v31-candidate-overlay:ci .
