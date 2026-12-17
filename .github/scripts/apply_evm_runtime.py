@@ -31,6 +31,7 @@ files = [
     "atomic_journal.go", "atomic_journal_test.go",
     "atomic_journal_prepare.go", "atomic_journal_prepare_test.go",
     "canonical_coordinator.go",
+    "canonical_coordinator_test.go",
 ]
 target.mkdir(parents=True, exist_ok=True)
 for name in files:
