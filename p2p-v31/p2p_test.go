@@ -60,6 +60,7 @@ func TestInboundTransactionRejectsWhenMempoolPersistenceFails(t *testing.T) {
 	if ack.Type != "handshake_ack" || !ack.Accepted { t.Fatalf("handshake rejected: %+v", ack) }
 	tx := core.Transaction{ID:"persistence-failure-tx"}
 	if err := enc.Encode(Message{Type:"transaction", Tx:&tx}); err != nil { t.Fatal(err) }
+	ack = Message{} // Decode omits false Accepted fields; clear the handshake ACK first.
 	if err := dec.Decode(&ack); err != nil { t.Fatalf("missing transaction acknowledgement: %v", err) }
 	if ack.Type != "transaction_ack" || ack.Accepted || ack.Reason != "mempool persistence failed" {
 		t.Fatalf("peer must reject transaction when persistence fails, got %+v", ack)
