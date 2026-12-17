@@ -1,0 +1,43 @@
+name: Materialize canonical node source
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "bitcoin_btc_v29_final_launch_gate.zip"
+      - ".github/workflows/materialize-node-source.yml"
+permissions:
+  contents: write
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract canonical source into node/
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/btc-source node
+          mkdir -p /tmp/btc-source node
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-source
+          ROOT="$(dirname "$(find /tmp/btc-source -name go.mod -print -quit)")"
+          test -f "$ROOT/cmd/node/main.go"
+          test -f "$ROOT/internal/core/types.go"
+          test -f "$ROOT/internal/p2p/p2p.go"
+          cp -a "$ROOT"/. node/
+          test -f node/go.mod
+          test -f node/cmd/node/main.go
+          echo "Canonical Go source materialized under node/"
+          find node -type f | sort | wc -l
+      - name: Commit source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add node/
+          if git diff --cached --quiet; then
+            echo "No source changes to commit"
+          else
+            git commit -m "Materialize canonical node source tree"
+            git push
+          fi
