@@ -11,7 +11,10 @@ for name in ("client.go", "client_test.go"):
         raise SystemExit(f"missing Bitcoin RPC source: {name}")
 dst.mkdir(parents=True, exist_ok=True)
 for name in ("client.go", "client_test.go"):
-    shutil.copy2(src / name, dst / name)
+    source_file = (src / name).resolve()
+    target_file = (dst / name).resolve()
+    if source_file != target_file:
+        shutil.copy2(source_file, target_file)
 main = root / "cmd/node/main.go"
 s = main.read_text()
 imp = '\t"bitcoin-core-v3/internal/bridgejournal"'
