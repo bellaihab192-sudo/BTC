@@ -1,0 +1,38 @@
+name: Audit legacy network references
+on:
+  push:
+    paths:
+      - ".github/workflows/audit-legacy-network.yml"
+      - "bitcoin_btc_v29_final_launch_gate.zip"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archived source for legacy network configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc-audit
+          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-audit
+          echo "=== ARCHIVE ROOTS ==="
+          find /tmp/btc-audit -maxdepth 3 -type f | sort | head -250
+          echo "=== TESTNET / REGTEST / SIGNET REFERENCES ==="
+          grep -RIniE 'testnet|regtest|signet|candidate_not_deployed|mainnet_candidate' /tmp/btc-audit --exclude='*.sum' || true
+          echo "=== NETWORK PARAMETERS ==="
+          grep -RIniE 'NetworkID|network.?id|chain.?id|genesis|seed.?node|listen.?addr|default.?port' /tmp/btc-audit --include='*.go' --include='*.json' --include='*.yaml' --include='*.yml' --include='*.toml' --include='*.conf' | head -400 || true
+          echo "=== GO MODULE AND NODE ENTRYPOINT ==="
+          ROOT="$(dirname "$(find /tmp/btc-audit -name go.mod -print -quit)")"
+          test -n "$ROOT"
+          test -f "$ROOT/cmd/node/main.go"
+          cat "$ROOT/go.mod"
+          echo "ARCHIVE_ROOT=$ROOT"
+          echo "=== SOURCE TESTS ==="
+          cd "$ROOT"
+          go test ./...
+          go vet ./...
+          go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
+          test -x /tmp/btc-node
