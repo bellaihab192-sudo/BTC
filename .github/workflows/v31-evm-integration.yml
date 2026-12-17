@@ -4,6 +4,7 @@ on:
     branches:
       - v31-reorg-rebased-mainline
       - v31-atomic-block-candidate
+      - v31-canonical-candidate-overlay
     paths:
       - 'Dockerfile'
       - '.github/scripts/apply_evm_*.py'
