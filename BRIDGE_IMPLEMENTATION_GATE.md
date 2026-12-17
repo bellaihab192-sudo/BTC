@@ -120,3 +120,61 @@ This contract is an indexing and audit boundary only. It does not itself impleme
 - [ ] Enable deposits first with strict caps; enable withdrawals only after reconciliation and recovery drills.
 
 **Hard rule:** until every gate for a specific network is complete, its API and UI must report `not_implemented` / `disabled`. Do not return a successful quote, deposit address, withdrawal broadcast result, or claim of live liquidity for that network.
+
+
+## 9. EVM observer and account-credit safety boundary (追加)
+
+The isolated Ethereum/BNB observer branch is an observation prototype only. Its single configured `EVM_DEPOSIT_ADDRESS` is a shared destination, not a per-user deposit identity. A transfer to that address cannot identify which local BTC account owns the funds. **No account balance may be credited from this shared address**, even if the transaction, token log, and confirmation count are valid.
+
+Before EVM deposits can be credited:
+- Provision a unique deposit address per account and per EVM network, or use a rigorously verified contract-wallet/memo scheme with an unambiguous account mapping.
+- Prove control of each external EVM deposit address using an EVM-compatible signature verification flow (for example, chain-aware EIP-712/EIP-191 verification with replay protection). The local BTC-chain Ed25519 address-binding proof does not prove control of an Ethereum/BNB address.
+- Bind each observation to the actual source chain identity and canonical asset contract. Do not treat a chain name, token symbol, or caller-provided `VerificationSource` string as cryptographic evidence.
+- Verify source finality using an independently trusted verifier policy; a configured confirmation count is a policy threshold, not consensus finality.
+- Only then may a separate authenticated settlement service submit a verified credit intent to the local BTC chain, with idempotency and reconciliation.
+
+The current `depositledger.FinalizedEvent` API is a testable accounting primitive, not a production trust boundary: its exported Go struct can be constructed by any in-process caller, and its `VerificationSource` field is only text. It must not be wired to an HTTP handler or public observer endpoint as-is. In addition, the current ledger identity fields describe the local BTC ledger, while EVM observations describe Ethereum or BNB; those source identities must be represented separately rather than compared as if they were the same chain.
+
+**Current operational result:** EVM observer = read-only; shared deposit address = attribution impossible; local deposit ledger = isolated primitive; EVM-to-BTC credits = disabled; withdrawals = disabled; swaps/AMM execution = disabled.
+
+
+## Signed deposit attestation gate (development-only)
+
+The isolated `depositledger` primitive now rejects unsigned caller-supplied
+"finalized" events. A caller must open it with an explicitly configured
+Ed25519 verifier public key and submit an attestation over the canonical
+serialized event. The signed event binds the local BTC ledger identity and the
+external source-chain ID/genesis identity separately, as well as the asset,
+transaction, block, recipient, amount, and finality fields.
+
+This is only a cryptographic caller-authentication boundary. It does **not**
+prove that an attestor correctly verified an external chain, does not implement
+Ethereum/BNB proof verification, does not establish customer ownership of the
+shared EVM deposit address, and does not create spendable native-chain UTXOs.
+No verifier private key, signer service, API integration, or production
+attestation policy is deployed. Do not configure a production key or enable
+credits from this prototype. A production verifier requires independently
+audited source-chain canonicality/finality checks, key isolation and rotation,
+unique customer deposit attribution, reconciliation, and a transactional
+consensus-integrated credit/withdrawal design.
+
+
+## 10. EVM account ownership registry prototype (development-only)
+
+An isolated `evmaddressbinding` package now defines network-scoped account/address
+bindings. Challenges include the authenticated local account ID, EVM chain ID,
+verified genesis hash, target address, one-time nonce, and expiry. Failed
+verification consumes the nonce, and persisted bindings are scoped to the
+(chain ID, genesis hash, address) tuple.
+
+The package now includes a concrete EIP-191 `personal_sign` recovery adapter
+using go-ethereum's secp256k1 and Keccak implementations. It validates the
+65-byte signature, normalizes recovery IDs 0/1 and 27/28, and rejects invalid
+or high-S signature values. `OpenWithEIP191` selects this verifier. Tests
+exercise actual generated secp256k1 signatures as well as registry replay and
+network-scope behavior. This remains a prototype: it is not wired to
+authentication, the EVM observer, deposit ledger, website, or Mainnet.
+Production use still requires authenticated account middleware, unique
+per-account/per-chain deposit destinations, deployment-specific EIP-712
+domain design where appropriate, dependency/security review, and independent
+audit.
