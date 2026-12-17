@@ -89,7 +89,18 @@ type Transaction struct {
 	CoinbaseHeight  uint64     `json:"coinbase_height,omitempty"`
 	ID              string     `json:"id"`
 }
+type EVMBlockCommitment struct {
+	Version          uint32   `json:"version"`
+	Transactions     [][]byte `json:"transactions,omitempty"`
+	StateRoot        string   `json:"state_root"`
+	TransactionsRoot string   `json:"transactions_root"`
+	ReceiptsRoot     string   `json:"receipts_root"`
+	LogsBloom        string   `json:"logs_bloom"`
+	GasUsed          uint64   `json:"gas_used"`
+}
+
 type Block struct {
+	EVM          *EVMBlockCommitment `json:"evm,omitempty"`
 	NetworkID    string        `json:"network_id"`
 	Height       uint64        `json:"height"`
 	Timestamp    int64         `json:"timestamp"`
@@ -1022,6 +1033,12 @@ func (c *Chain) AddBlock(b Block) error {
 	}
 	if b.Hash != blockHash(b) {
 		return fmt.Errorf("block %d hash mismatch: stored=%s calculated=%s", b.Height, b.Hash, blockHash(b))
+	}
+	// A commitment is not proof of execution. Keep EVM-bearing blocks closed
+	// until the deterministic Geth transition and paired durable publication
+	// are wired through admission, replay, storage, P2P, and reorganization.
+	if b.EVM != nil {
+		return errors.New("EVM commitment rejected: consensus execution is not configured")
 	}
 	expectedDifficulty := c.ExpectedDifficulty(b.Height)
 	if !HasWork(b.Hash, expectedDifficulty) {
