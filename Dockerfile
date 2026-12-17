@@ -1,4 +1,5 @@
 FROM golang:1.22-alpine AS build
+WORKDIR /src
 RUN apk add --no-cache unzip findutils python3
 COPY bitcoin_btc_v29_final_launch_gate.zip /tmp/btc-source.zip
 COPY wallet.html /tmp/wallet.html
@@ -11,9 +12,20 @@ COPY internal/bitcoinrpc/client.go /tmp/btc-repo/internal/bitcoinrpc/client.go
 COPY internal/bitcoinrpc/client_test.go /tmp/btc-repo/internal/bitcoinrpc/client_test.go
 COPY p2p-v31/p2p.go /tmp/p2p-v31.go
 COPY p2p-v31/p2p_test.go /tmp/p2p-v31_test.go
+COPY p2p-v31/p2p_integration_test.go /tmp/p2p-v31_integration_test.go
 COPY bridge-observer-sync/observer_sync.go /tmp/observer_sync.go
 COPY bridge-observer-sync/observer_sync_test.go /tmp/observer_sync_test.go
 COPY .github/scripts/patch_gross_chain_observer.py /tmp/patch_gross_chain_observer.py
+COPY .github/scripts/apply_evm_block_commitment.py .github/scripts/apply_evm_block_commitment.py
+COPY .github/scripts/apply_evm_runtime.py .github/scripts/apply_evm_runtime.py
+COPY .github/scripts/apply_evm_consensus_guard.py .github/scripts/apply_evm_consensus_guard.py
+COPY .github/scripts/apply_evm_consensus_transition.py .github/scripts/apply_evm_consensus_transition.py
+COPY .github/scripts/apply_evm_store_recovery_test.py .github/scripts/apply_evm_store_recovery_test.py
+COPY .github/scripts/apply_candidate_block.py .github/scripts/apply_candidate_block.py
+COPY internal/core/candidate_block.go internal/core/candidate_block.go
+COPY internal/core/candidate_block_test.go internal/core/candidate_block_test.go
+COPY tools/evm-execution-prototype/ tools/evm-execution-prototype/
+COPY tools/node-store-tests/store_load_evm_guard_test.go tools/node-store-tests/store_load_evm_guard_test.go
 RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && ROOT="$(dirname "$(find /tmp/source -name go.mod -print -quit)")" \
  && test -n "$ROOT" \
@@ -32,9 +44,21 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && rm -f "$ROOT/internal/p2p/"*.go \
  && cp /tmp/p2p-v31.go "$ROOT/internal/p2p/p2p.go" \
  && cp /tmp/p2p-v31_test.go "$ROOT/internal/p2p/p2p_test.go" \
+ && cp /tmp/p2p-v31_integration_test.go "$ROOT/internal/p2p/p2p_integration_test.go" \
+ && python3 .github/scripts/apply_evm_block_commitment.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_runtime.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT" \
+ && python3 .github/scripts/apply_candidate_block.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
+
+# Export target: this is the exact post-overlay source tree used by the
+# successful tests and binary compilation above, not the pre-overlay ZIP.
+FROM scratch AS materialized-source
+COPY --from=build /buildsrc/ /
 
 FROM alpine:3.20
 RUN apk add --no-cache su-exec socat
