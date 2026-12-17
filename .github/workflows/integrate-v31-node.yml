@@ -28,8 +28,7 @@ jobs:
           cp p2p-v31/p2p_test.go internal/p2p/p2p_test.go
           cp bridge-observer-sync/observer_sync.go internal/bridgejournal/observer_sync.go
           cp bridge-observer-sync/observer_sync_test.go internal/bridgejournal/observer_sync_test.go
-          cp wallet.html cmd/node/web/wallet.html
-          cp swap.html cmd/node/web/swap.html
+          # Preserve the integrated wallet and swap pages; add only the landing page.
           cp index.html cmd/node/web/index.html
           python3 .github/scripts/patch_genesis_reserve.py .
           python3 .github/scripts/patch_rpc_auth.py .
@@ -38,7 +37,6 @@ jobs:
           python3 .github/scripts/patch_gross_chain_observer.py cmd/node/main.go internal/bridgejournal/journal.go
           python3 .github/scripts/patch_official_site.py cmd/node/main.go
           python3 .github/scripts/patch_canonical_amm_quote.py cmd/node/main.go
-          python3 .github/scripts/patch_auto_mining.py .
           gofmt -w cmd/node/main.go internal/core/*.go internal/store/*.go internal/bitcoinrpc/*.go internal/bridgejournal/*.go internal/p2p/*.go
           git diff --check
           go test ./cmd/node ./internal/...
