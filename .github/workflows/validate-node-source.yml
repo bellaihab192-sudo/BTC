@@ -1,0 +1,33 @@
+name: Validate materialized node source
+on:
+  push:
+    paths:
+      - "node/**"
+      - ".github/workflows/validate-node-source.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: node/go.mod
+      - name: Test, vet and build materialized source
+        run: |
+          set -euo pipefail
+          go test ./...
+          go vet ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/btc-node ./cmd/node
+          test -x /tmp/btc-node
+      - name: Confirm launch identity remains explicitly non-production
+        run: |
+          grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
+          grep -q 'mainnet_genesis_v10_candidate_not_launched' network/mainnet-candidate.json
+          grep -q 'NO-GO for public mainnet' ops/FINAL_LAUNCH_GATE.md
