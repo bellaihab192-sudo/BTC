@@ -26,6 +26,7 @@ jobs:
           set -euo pipefail
           (cd bridge-observer && go test -race ./... && go vet ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/observer .)
           (cd bridgejournal && go test -race ./... && go vet ./...)
+          (cd node && go mod tidy)
           (cd node && go test ./cmd/node ./internal/...)
       - name: Build canonical BTC node image
         run: docker build --pull --tag btc-mainnet-node:canonical-v31 .
