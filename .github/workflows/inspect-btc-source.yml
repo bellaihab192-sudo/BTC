@@ -9,6 +9,7 @@ on:
       - ".github/scripts/patch_bitcoin_mainnet_rpc.py"
       - "docs/QUICKNODE_BITCOIN_MAINNET_BROADCAST.md"
       - ".github/workflows/inspect-btc-source.yml"
+      - ".github/scripts/patch_internal_p2p_test.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +28,7 @@ jobs:
           ROOT="$(dirname "$(find /tmp/btc-source -name go.mod -print -quit)")"
           test -n "$ROOT"
           cd "$ROOT"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/patch_internal_p2p_test.py" "$ROOT"
           echo "=== SOURCE TREE ==="
           find . -maxdepth 3 -type f | sort
           echo "=== WALLET SOURCE FILES ==="
