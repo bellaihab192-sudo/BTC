@@ -1,0 +1,15 @@
+name: V31 source provenance
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, work/v31-source-lineage-main]
+permissions:
+  contents: read
+jobs:
+  source-provenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify canonical node source lineage
+        run: sh .github/scripts/check-v31-source-provenance.sh
