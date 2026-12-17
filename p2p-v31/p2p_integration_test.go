@@ -229,6 +229,21 @@ func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testi
     if !accepted { t.Fatal("receiver did not persist transaction to mempool") }
     if _, err := os.Stat(mempoolPath); err != nil { t.Fatalf("mempool persistence file missing: %v", err) }
 
+    // Simulate a process restart by loading the exact persisted mempool file
+    // into a fresh in-memory map; the restored transaction must remain pending.
+    persisted, err := os.ReadFile(mempoolPath)
+    if err != nil { t.Fatalf("read persisted mempool after restart: %v", err) }
+    restartedPending := make(map[string]core.Transaction)
+    if err := json.Unmarshal(persisted, &restartedPending); err != nil {
+        t.Fatalf("restore persisted mempool after restart: %v", err)
+    }
+    restoredTx, restored := restartedPending[tx.ID]
+    if !restored { t.Fatal("accepted transaction was lost after mempool restart") }
+    restoredHistory := receiverChain.WalletHistory(receiver.Address, []core.Transaction{restoredTx})
+    if len(restoredHistory) != 1 || restoredHistory[0].Status != "pending" {
+        t.Fatalf("restored transaction is not pending after restart: %+v", restoredHistory)
+    }
+
     history := receiverChain.WalletHistory(receiver.Address, pendingSlice)
     if len(history) != 1 || history[0].Status != "pending" || history[0].ReceivedSatoshi != core.Unit {
         t.Fatalf("recipient pending history incorrect: %+v", history)
