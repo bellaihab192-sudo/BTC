@@ -6,7 +6,7 @@ on:
       - ".github/workflows/integrate-v31-node.yml"
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   integrate:
     runs-on: ubuntu-latest
@@ -55,3 +55,17 @@ jobs:
           grep -q 'web/index.html' cmd/node/main.go
           grep -q 'V31' internal/p2p/p2p.go
           grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
+
+      - name: Persist verified V31 source into node/
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add node/cmd/node/main.go node/cmd/node/web node/internal/core node/internal/store node/internal/bitcoinrpc node/internal/bridgejournal node/internal/p2p
+          if git diff --cached --quiet; then
+            echo "Canonical node source already contains the verified overlays."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Persist verified V31 overlays in canonical node [skip ci]"
+            git push origin HEAD:main
+          fi
