@@ -1019,7 +1019,42 @@ func HasWork(hash string, bits int) bool {
 	}
 	return bits <= 0
 }
+// AddBlock retains the fail-closed default: EVM-bearing blocks require an
+// explicitly configured execution validator.
 func (c *Chain) AddBlock(b Block) error {
+	return c.AddBlockWithEVMValidator(b, nil)
+}
+
+// AddBlockWithEVMValidator validates an EVM-bearing block against an isolated
+// candidate BTC state. The callback must execute and verify the Geth transition
+// and durably publish the paired BTC/EVM generation before returning nil.
+// The canonical Chain is replaced only after the callback succeeds.
+func (c *Chain) AddBlockWithEVMValidator(b Block, validateEVM func(candidate *Chain, block Block) error) error {
+	if b.EVM == nil {
+		return c.addBlockNative(b)
+	}
+	if validateEVM == nil {
+		return errors.New("EVM commitment rejected: consensus execution is not configured")
+	}
+	encoded, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("clone canonical BTC state: %w", err)
+	}
+	candidate := new(Chain)
+	if err := json.Unmarshal(encoded, candidate); err != nil {
+		return fmt.Errorf("decode isolated BTC candidate: %w", err)
+	}
+	if err := candidate.addBlockNative(b); err != nil {
+		return err
+	}
+	if err := validateEVM(candidate, b); err != nil {
+		return fmt.Errorf("EVM block validation rejected: %w", err)
+	}
+	*c = *candidate
+	return nil
+}
+
+func (c *Chain) addBlockNative(b Block) error {
 	if b.NetworkID != NetworkID {
 		return errors.New("wrong network id")
 	}
@@ -1033,12 +1068,6 @@ func (c *Chain) AddBlock(b Block) error {
 	}
 	if b.Hash != blockHash(b) {
 		return fmt.Errorf("block %d hash mismatch: stored=%s calculated=%s", b.Height, b.Hash, blockHash(b))
-	}
-	// A commitment is not proof of execution. Keep EVM-bearing blocks closed
-	// until the deterministic Geth transition and paired durable publication
-	// are wired through admission, replay, storage, P2P, and reorganization.
-	if b.EVM != nil {
-		return errors.New("EVM commitment rejected: consensus execution is not configured")
 	}
 	expectedDifficulty := c.ExpectedDifficulty(b.Height)
 	if !HasWork(b.Hash, expectedDifficulty) {
