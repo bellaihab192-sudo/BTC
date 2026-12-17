@@ -42,9 +42,9 @@ func TestCanonicalCoordinatorExecutesAndPublishesOnePairedGeneration(t *testing.
 	parentState, err := state.New(types.EmptyRootHash, db)
 	if err != nil { t.Fatal(err) }
 	parentState.SetBalance(sender, uint256.NewInt(100_000_000_000_000_000), tracing.BalanceChangeUnspecified)
-	parentState.SetCode(contract, []byte{0x00})
 	parentDescriptor, parentRoot, err := PersistStateSnapshot(parentState.Copy(), db, 0, false)
 	if err != nil { t.Fatalf("persist genesis EVM state: %v", err) }
+	if _, _, err := OpenStateSnapshot(parentDescriptor, db); err != nil { t.Fatalf("open persisted genesis EVM state: %v", err) }
 	profile := validConsensusProfileFixture()
 	fingerprint, err := profile.Fingerprint()
 	if err != nil { t.Fatal(err) }
