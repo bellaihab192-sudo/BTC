@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 )
 
 // ReadGeneration opens one exact immutable journal generation by tip hash.
