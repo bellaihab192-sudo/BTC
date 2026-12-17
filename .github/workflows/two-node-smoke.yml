@@ -68,4 +68,32 @@ jobs:
           done
           height_after_restart="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
           test "$height_after_restart" -eq "$height_b"
-          echo "PASS: node B synced from node A at height $height_a; genesis matched; node B restored height $height_after_restart after restart."
+          kill "$node_b_pid"
+          wait "$node_b_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 -peer 127.0.0.1:18338 >/tmp/btc-two-node/node-b-peer.log 2>&1 &
+          node_b_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18341/health >/dev/null
+          kill "$node_a_pid"
+          wait "$node_a_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 -peer 127.0.0.1:18340 >/tmp/btc-two-node/node-a-peer.log 2>&1 &
+          node_a_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18339/health >/dev/null
+          height_before_gossip="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start >/dev/null
+          height_after_gossip="$height_before_gossip"
+          for i in $(seq 1 60); do
+            height_after_gossip="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+            if [ "$height_after_gossip" -gt "$height_before_gossip" ]; then break; fi
+            sleep 1
+          done
+          test "$height_after_gossip" -gt "$height_before_gossip"
+          curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+          echo "PASS: initial sync, matching genesis, restart persistence, and bidirectional peer registration with A-to-B block propagation. Height B: $height_after_gossip."
