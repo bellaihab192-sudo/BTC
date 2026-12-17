@@ -12,6 +12,7 @@ import (
 
 	"bitcoin-core-v3/internal/core"
 	"bitcoin-core-v3/internal/wallet"
+	"bitcoin-core-v3/store"
 )
 
 // TestTwoIndependentNodesSynchronizeAndPropagateBlock exercises the V31
@@ -173,11 +174,12 @@ func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testi
             if spent[core.Key(in.Previous)] { return errors.New("input already reserved") }
         }
         pending[tx.ID] = tx
-        data, err := json.Marshal(pending)
-        if err != nil { delete(pending, tx.ID); return err }
-        tmp := mempoolPath + ".tmp"
-        if err := os.WriteFile(tmp, data, 0600); err != nil { delete(pending, tx.ID); return err }
-        if err := os.Rename(tmp, mempoolPath); err != nil { delete(pending, tx.ID); return err }
+        txs := make([]core.Transaction, 0, len(pending))
+        for _, pendingTx := range pending { txs = append(txs, pendingTx) }
+        if err := store.SaveMempool(mempoolPath, txs); err != nil {
+            delete(pending, tx.ID)
+            return err
+        }
         return nil
     }
 
@@ -229,16 +231,17 @@ func TestSignedUTXOTransferIsPersistedAndVisibleAsPendingAcrossTwoNodes(t *testi
     if !accepted { t.Fatal("receiver did not persist transaction to mempool") }
     if _, err := os.Stat(mempoolPath); err != nil { t.Fatalf("mempool persistence file missing: %v", err) }
 
-    // Simulate a process restart by loading the exact persisted mempool file
-    // into a fresh in-memory map; the restored transaction must remain pending.
-    persisted, err := os.ReadFile(mempoolPath)
-    if err != nil { t.Fatalf("read persisted mempool after restart: %v", err) }
-    restartedPending := make(map[string]core.Transaction)
-    if err := json.Unmarshal(persisted, &restartedPending); err != nil {
-        t.Fatalf("restore persisted mempool after restart: %v", err)
+    // Reload through the same store API used by the production node at startup.
+    // This verifies the on-disk format and restoration path, but is not a full
+    // operating-system process restart or an HTTP /tx end-to-end test.
+    restartedPending, err := store.LoadMempool(mempoolPath)
+    if err != nil { t.Fatalf("restore persisted mempool: %v", err) }
+    var restoredTx core.Transaction
+    restored := false
+    for _, candidate := range restartedPending {
+        if candidate.ID == tx.ID { restoredTx, restored = candidate, true; break }
     }
-    restoredTx, restored := restartedPending[tx.ID]
-    if !restored { t.Fatal("accepted transaction was lost after mempool restart") }
+    if !restored { t.Fatal("accepted transaction was lost after mempool reload") }
     restoredHistory := receiverChain.WalletHistory(receiver.Address, []core.Transaction{restoredTx})
     if len(restoredHistory) != 1 || restoredHistory[0].Status != "pending" {
         t.Fatalf("restored transaction is not pending after restart: %+v", restoredHistory)
