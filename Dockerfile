@@ -48,9 +48,9 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && python3 .github/scripts/apply_evm_block_commitment.py "$ROOT" \
  && python3 .github/scripts/apply_evm_runtime.py "$ROOT" \
  && python3 .github/scripts/apply_evm_consensus_guard.py "$ROOT" \
+ && python3 .github/scripts/apply_candidate_block.py "$ROOT" \
  && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
  && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
- && python3 .github/scripts/apply_candidate_block.py "$ROOT" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
