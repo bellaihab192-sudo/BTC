@@ -21,6 +21,7 @@ COPY .github/scripts/apply_evm_runtime.py .github/scripts/apply_evm_runtime.py
 COPY .github/scripts/apply_evm_consensus_guard.py .github/scripts/apply_evm_consensus_guard.py
 COPY .github/scripts/apply_evm_consensus_transition.py .github/scripts/apply_evm_consensus_transition.py
 COPY .github/scripts/apply_evm_store_recovery_test.py .github/scripts/apply_evm_store_recovery_test.py
+COPY .github/scripts/apply_evm_replay_hooks.py .github/scripts/apply_evm_replay_hooks.py
 COPY .github/scripts/apply_candidate_block.py .github/scripts/apply_candidate_block.py
 COPY internal/core/candidate_block.go internal/core/candidate_block.go
 COPY internal/core/candidate_block_test.go internal/core/candidate_block_test.go
@@ -51,6 +52,7 @@ RUN unzip -q /tmp/btc-source.zip -d /tmp/source \
  && python3 .github/scripts/apply_candidate_block.py "$ROOT" \
  && python3 .github/scripts/apply_evm_consensus_transition.py "$ROOT" \
  && python3 .github/scripts/apply_evm_store_recovery_test.py "$ROOT" \
+ && python3 .github/scripts/apply_evm_replay_hooks.py "$ROOT" \
  && mv "$ROOT" /buildsrc
 WORKDIR /buildsrc
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out-btc-node ./cmd/node
