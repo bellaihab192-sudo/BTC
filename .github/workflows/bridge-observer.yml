@@ -5,7 +5,9 @@ on:
       - "bridge-observer/**"
       - "bridgejournal/**"
       - "bridge-observer-sync/**"
-      - ".github/scripts/patch_gross_chain_observer.py"
+      - "node/internal/bridgejournal/**"
+      - "node/internal/bitcoinrpc/**"
+      - "node/cmd/node/main.go"
       - "Dockerfile"
       - ".github/workflows/bridge-observer.yml"
   workflow_dispatch:
@@ -19,41 +21,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22.x"
-      - name: Export production Go source for integration review
+      - name: Test standalone observer and journal
         run: |
           set -euo pipefail
-          mkdir -p /tmp/btc-production-source
-          unzip -q bitcoin_btc_v29_final_launch_gate.zip -d /tmp/btc-production-source
-          ROOT="$(dirname "$(find /tmp/btc-production-source -name go.mod -print -quit)")"
-          test -n "$ROOT"
-          test -f "$ROOT/cmd/node/main.go"
-          echo "Production root: $ROOT"
-          echo "Go modules:"
-          find /tmp/btc-production-source -name go.mod -print
-          echo "Production Go packages:"
-          find "$ROOT" -type f -name '*.go' | sed "s#^$ROOT/##" | sort | head -250
-          find "$ROOT" -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -print0 | tar --null -T - -czf /tmp/btc-production-go-source.tar.gz
-      - name: Upload production Go source for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: btc-production-go-source
-          path: /tmp/btc-production-go-source.tar.gz
-          retention-days: 1
-      - name: Format, test, vet, and compile observer
-        working-directory: bridge-observer
-        run: |
-          gofmt -w *.go
-          go test -race ./...
-          go vet ./...
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o observer .
-      - name: Test GROSS CHAIN journal
-        working-directory: bridgejournal
-        run: |
-          gofmt -w *.go
-          go test -race ./...
-          go vet ./... 
-      - name: Build observer Docker image
-        working-directory: bridge-observer
-        run: docker build --tag btc-mainnet-observer:ci .
-      - name: Build production Mainnet node from launch archive
-        run: docker build --tag btc-mainnet-node:ci .
+          (cd bridge-observer && go test -race ./... && go vet ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/observer .)
+          (cd bridgejournal && go test -race ./... && go vet ./...)
+          (cd node && go test ./cmd/node ./internal/...)
+      - name: Build canonical BTC node image
+        run: docker build --pull --tag btc-mainnet-node:canonical-v31 .
