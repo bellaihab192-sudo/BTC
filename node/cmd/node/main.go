@@ -350,7 +350,10 @@ func main() {
 		available := make([]core.UTXO, 0, len(utxos))
 		var spendable int64
 		for _, u := range utxos {
-			if reserved[core.Key(u.Outpoint)] {
+			// Liquidity and AMM reserve outputs are consensus-locked and cannot
+			// be selected as ordinary wallet inputs.
+			if reserved[core.Key(u.Outpoint)] || u.Output.PoolID != "" ||
+				u.Output.AMMReservePoolID != "" || u.Output.LPTokenPoolID != "" {
 				continue
 			}
 			available = append(available, u)
