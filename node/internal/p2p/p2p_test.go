@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"errors"
 	"encoding/json"
 	"net"
 	"testing"
