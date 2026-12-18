@@ -322,3 +322,111 @@ func TestAdoptCanonicalStateCopiesEveryConsensusDerivedField(t *testing.T) {
 		t.Fatal("canonical blocks or UTXOs were not adopted")
 	}
 }
+
+
+func makePeerEVMBranch(t *testing.T, difficulty int, blocks int) *core.Chain {
+	t.Helper()
+	remote := core.NewGenesis(difficulty)
+	for i := 0; i < blocks-1; i++ {
+		if _, err := remote.MineAt("btc-peer-branch", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if blocks < 2 {
+		t.Fatal("EVM branch fixture needs at least two blocks")
+	}
+	evmBlock, err := remote.MineAt("btc-peer-branch", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evmBlock.EVM = &core.EVMBlockCommitment{
+		Version: 1, StateRoot: "1111111111111111111111111111111111111111111111111111111111111111",
+	}
+	for {
+		evmBlock.Hash = ""
+		encoded, marshalErr := json.Marshal(evmBlock)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		evmBlock.Hash = core.DoubleHash(encoded)
+		if core.HasWork(evmBlock.Hash, remote.ExpectedDifficulty(evmBlock.Height)) {
+			break
+		}
+		evmBlock.Nonce++
+	}
+	// The peer's advertised branch is untrusted. Its local derived UTXO view is
+	// intentionally not used by acceptChain; every block is replayed locally.
+	remote.Blocks[len(remote.Blocks)-1] = evmBlock
+	return remote
+}
+
+func TestP2PRejectsEVMBranchWithoutAtomicValidator(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := makePeerEVMBranch(t, 1, 2)
+	before, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err == nil {
+		t.Fatal("expected EVM-bearing peer branch to fail closed")
+	}
+	after, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("rejected EVM branch changed canonical BTC state")
+	}
+}
+
+func TestP2PValidatesWinningEVMBranchExactlyOnceBeforeAdoption(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := makePeerEVMBranch(t, 1, 2)
+	n := New("127.0.0.1:0", local, nil)
+	calls := 0
+	n.OnEVMBranch = func(candidate *core.Chain, branch []core.Block) error {
+		calls++
+		if len(branch) != 2 || len(candidate.Blocks) != 3 {
+			t.Fatalf("validator did not receive complete branch: branch=%d candidate=%d", len(branch), len(candidate.Blocks))
+		}
+		if branch[0].EVM != nil || branch[1].EVM == nil {
+			t.Fatal("expected EVM commitment on final candidate block")
+		}
+		return nil
+	}
+	if err := n.acceptChain(remote); err != nil {
+		t.Fatalf("winning EVM branch rejected: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("EVM branch validator called %d times, want exactly once", calls)
+	}
+	if len(local.Blocks) != 3 || local.Blocks[2].EVM == nil {
+		t.Fatal("validated peer EVM branch was not adopted")
+	}
+}
+
+func TestP2PSkipsEVMCommitForLosingBranch(t *testing.T) {
+	local := core.NewGenesis(1)
+	for i := 0; i < 3; i++ {
+		if _, err := local.MineAt("btc-local-longer", nil, local.Blocks[len(local.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remote := makePeerEVMBranch(t, 1, 2)
+	n := New("127.0.0.1:0", local, nil)
+	calls := 0
+	n.OnEVMBranch = func(candidate *core.Chain, branch []core.Block) error {
+		calls++
+		return nil
+	}
+	if err := n.acceptChain(remote); err != nil {
+		t.Fatalf("losing peer branch should be ignored, got error: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("EVM durable validator called %d times for losing branch", calls)
+	}
+	if len(local.Blocks) != 4 {
+		t.Fatal("losing peer branch changed local canonical chain")
+	}
+}
