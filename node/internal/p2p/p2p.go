@@ -36,6 +36,10 @@ type Node struct {
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
 	OnReorg       func(orphaned, attached []core.Transaction)
+	// OnEVMBranch validates and durably publishes an entire EVM-bearing candidate
+	// branch before P2P adopts its BTC state. It runs while Node.Mu is held and
+	// must not call back into this Node.
+	OnEVMBranch   func(candidate *core.Chain, branch []core.Block) error
 	inboundSlots  chan struct{}
 }
 
@@ -155,13 +159,38 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 		n.Mu.Unlock()
 		return errors.New("peer chain has incompatible genesis")
 	}
-	for _, b := range remote.Blocks[1:] {
-		if err := candidate.AddBlock(b); err != nil {
+	old := n.Chain
+	if len(remote.Blocks) > 1 {
+		// The EVM callback may durably publish the paired BTC/EVM HEAD. Do not
+		// invoke it for a losing peer branch: validate BTC first on the isolated
+		// candidate, then gate the callback on the candidate's accumulated work.
+		validateWinningBranch := func(candidate *core.Chain, branch []core.Block) error {
+			cmp := candidate.ChainWork().Cmp(old.ChainWork())
+			if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
+				return nil
+			}
+			hasEVM := false
+			for _, block := range branch {
+				if block.EVM != nil {
+					hasEVM = true
+					break
+				}
+			}
+			if n.OnEVMBranch == nil {
+				if hasEVM {
+					return errors.New("EVM branch rejected: atomic branch execution is not configured")
+				}
+				return nil
+			}
+			// A configured paired-state coordinator must journal every winning
+			// BTC branch, including pre-activation branches with no EVM payload.
+			return n.OnEVMBranch(candidate, branch)
+		}
+		if err := candidate.AddBranchWithEVMValidator(remote.Blocks[1:], validateWinningBranch); err != nil {
 			n.Mu.Unlock()
 			return errors.New("peer chain failed consensus validation: " + err.Error())
 		}
 	}
-	old := n.Chain
 	oldWork, newWork := old.ChainWork(), candidate.ChainWork()
 	cmp := newWork.Cmp(oldWork)
 	if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
