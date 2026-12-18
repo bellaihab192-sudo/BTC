@@ -1008,7 +1008,14 @@ func main() {
 	if rpcToken != "" {
 		rpcHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			publicWalletRead := r.Method == http.MethodGet && (
+				r.URL.Path == "/" ||
 				r.URL.Path == "/wallet" ||
+				r.URL.Path == "/swap" ||
+				r.URL.Path == "/health" ||
+				r.URL.Path == "/api/v1/network/identity" ||
+				r.URL.Path == "/api/v1/node/mempool" ||
+				r.URL.Path == "/api/v1/liquidity/reserves" ||
+				r.URL.Path == "/api/v1/tx" ||
 				r.URL.Path == "/api/v1/wallet/balance" ||
 				r.URL.Path == "/api/v1/wallet/history" ||
 				r.URL.Path == "/api/v1/wallet/assets" ||
