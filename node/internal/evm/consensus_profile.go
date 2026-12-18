@@ -18,7 +18,18 @@ var ErrInvalidConsensusProfile = errors.New("incomplete or invalid EVM consensus
 const (
 	MaxConsensusProfileBytes = 1 << 20
 	ProductionChainID = "5166209612270028405"
+	ProductionGenesisStateRoot = "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+	ProductionGasLimit uint64 = 30_000_000
+	ProductionCoinbase = "0x000000000000000000000000000000000000dead"
+	ProductionBaseFee = "1000000000"
+	ProductionBlobBaseFee = "0"
+	ProductionBlockHashWindow uint64 = 256
 )
+
+var productionForks = [...]string{
+	"homestead", "eip150", "eip155", "eip158", "byzantium",
+	"constantinople", "petersburg", "istanbul", "berlin", "london",
+}
 
 // ForkActivation is one explicitly selected EVM hard-fork activation height.
 // Entries are ordered by height, then by name for deterministic serialization.
@@ -76,16 +87,19 @@ func validHexBytes(value string, size int) bool {
 func (p ConsensusProfile) Validate() error {
 	if p.Version != 1 || p.NetworkID != "btc-mainnet-v10" ||
 		p.ChainID != ProductionChainID || !canonicalUnsignedDecimalWithinBits(p.ChainID, false, 256) || p.ActivationHeight == nil ||
-		!validHexBytes(p.GenesisStateRoot, 32) || p.GasLimit == 0 ||
-		!common.IsHexAddress(p.Coinbase) || !canonicalUnsignedDecimal(p.Difficulty, true) ||
-		!canonicalUnsignedDecimal(p.BaseFee, true) || !canonicalUnsignedDecimal(p.BlobBaseFee, true) ||
-		p.BlockHashWindow == 0 || !p.RequireCanonicalBTCBlockHash || len(p.Forks) == 0 {
+		!validHexBytes(p.GenesisStateRoot, 32) || p.GenesisStateRoot != ProductionGenesisStateRoot ||
+		p.GasLimit != ProductionGasLimit ||
+		!common.IsHexAddress(p.Coinbase) || p.Coinbase != ProductionCoinbase ||
+		p.Difficulty != "0" || p.BaseFee != ProductionBaseFee ||
+		p.BlobBaseFee != ProductionBlobBaseFee ||
+		p.BlockHashWindow != ProductionBlockHashWindow ||
+		!p.RequireCanonicalBTCBlockHash || len(p.Forks) != len(productionForks) {
 		return ErrInvalidConsensusProfile
 	}
 
 	seen := make(map[string]struct{}, len(p.Forks))
 	for i, fork := range p.Forks {
-		if fork.Name == "" || strings.TrimSpace(fork.Name) != fork.Name || fork.Height < *p.ActivationHeight {
+		if fork.Name != productionForks[i] || fork.Height != *p.ActivationHeight {
 			return ErrInvalidConsensusProfile
 		}
 		if _, exists := seen[fork.Name]; exists {
