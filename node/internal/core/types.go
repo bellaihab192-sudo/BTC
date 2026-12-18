@@ -1064,26 +1064,30 @@ func (c *Chain) AddBranchWithEVMValidator(blocks []Block, validateEVM func(candi
 		}
 	}
 
-	if hasEVM {
+	// When configured, the callback receives every winning branch, including
+	// pre-activation BTC-only branches. A paired BTC/EVM journal must advance
+	// with BTC canonicality even while EVM commitments are not yet active.
+	if validateEVM != nil {
 		branch := append([]Block(nil), blocks...)
 		if err := validateEVM(candidate, branch); err != nil {
-			return fmt.Errorf("atomic EVM branch validation rejected: %w", err)
+			return fmt.Errorf("atomic canonical branch validation rejected: %w", err)
 		}
 	}
 	*c = *candidate
 	return nil
 }
 
-// AddBlockWithEVMValidator validates an EVM-bearing block against an isolated
-// candidate BTC state. The callback must execute and verify the Geth transition
-// and durably publish the paired BTC/EVM generation before returning nil.
+// AddBlockWithEVMValidator validates a block against an isolated candidate BTC
+// state. If configured, the callback runs for both native-only and EVM-bearing
+// blocks so paired canonical storage can track BTC before EVM activation too.
+// A block carrying an EVM commitment is always rejected when no callback exists.
 // The canonical Chain is replaced only after the callback succeeds.
 func (c *Chain) AddBlockWithEVMValidator(b Block, validateEVM func(candidate *Chain, block Block) error) error {
-	if b.EVM == nil {
-		return c.addBlockNative(b)
-	}
-	if validateEVM == nil {
+	if b.EVM != nil && validateEVM == nil {
 		return errors.New("EVM commitment rejected: consensus execution is not configured")
+	}
+	if b.EVM == nil && validateEVM == nil {
+		return c.addBlockNative(b)
 	}
 	encoded, err := json.Marshal(c)
 	if err != nil {
