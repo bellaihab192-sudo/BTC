@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,6 +37,40 @@ func persistMempoolLocked(path string, mempool map[string]core.Transaction) erro
 		txs = append(txs, tx)
 	}
 	return store.SaveMempool(path, txs)
+}
+
+type walletSendRateWindow struct {
+	started time.Time
+	count   int
+}
+
+var walletSendRateMu sync.Mutex
+var walletSendRateByIP = map[string]walletSendRateWindow{}
+
+func allowWalletSend(remoteAddr string) bool {
+	ip, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		ip = remoteAddr
+	}
+	now := time.Now()
+	walletSendRateMu.Lock()
+	defer walletSendRateMu.Unlock()
+	for key, window := range walletSendRateByIP {
+		if now.Sub(window.started) >= time.Minute {
+			delete(walletSendRateByIP, key)
+		}
+	}
+	window := walletSendRateByIP[ip]
+	if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
+		window = walletSendRateWindow{started: now}
+	}
+	if window.count >= 20 {
+		walletSendRateByIP[ip] = window
+		return false
+	}
+	window.count++
+	walletSendRateByIP[ip] = window
+	return true
 }
 
 func main() {
@@ -689,13 +724,22 @@ func main() {
 		json.NewEncoder(w).Encode(c.FindUTXOs(r.URL.Query().Get("address")))
 	})
 	mux.HandleFunc("/tx", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			http.Error(w, "POST required", 405)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
+		if !allowWalletSend(r.RemoteAddr) {
+			http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
 		var tx core.Transaction
-		if json.NewDecoder(r.Body).Decode(&tx) != nil {
-			http.Error(w, "invalid JSON", 400)
+		if decoder.Decode(&tx) != nil {
+			http.Error(w, "invalid JSON transaction", http.StatusBadRequest)
 			return
 		}
 		if len(tx.Inputs) == 0 || len(tx.Outputs) == 0 {
@@ -963,12 +1007,16 @@ func main() {
 	var rpcHandler http.Handler = mux
 	if rpcToken != "" {
 		rpcHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if (r.URL.Path == "/health" && r.Method == http.MethodGet) || (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
-				mux.ServeHTTP(w, r)
-				return
-			}
-			if (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
-				(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
+			publicWalletRead := r.Method == http.MethodGet && (
+				r.URL.Path == "/wallet" ||
+				r.URL.Path == "/api/v1/wallet/balance" ||
+				r.URL.Path == "/api/v1/wallet/history" ||
+				r.URL.Path == "/api/v1/wallet/assets" ||
+				r.URL.Path == "/api/v1/mining/status")
+			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
+			if publicWalletRead || publicSignedWalletSend ||
+				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
+				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
 				return
 			}
