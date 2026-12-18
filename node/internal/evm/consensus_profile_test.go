@@ -16,17 +16,25 @@ func validConsensusProfileFixture() ConsensusProfile {
 		NetworkID: "btc-mainnet-v10",
 		ChainID: ProductionChainID,
 		ActivationHeight: &activation,
-		GenesisStateRoot: "0x" + strings.Repeat("1", 64),
-		GasLimit: 8_000_000,
-		Coinbase: "0x1000000000000000000000000000000000000001",
+		GenesisStateRoot: ProductionGenesisStateRoot,
+		GasLimit: ProductionGasLimit,
+		Coinbase: ProductionCoinbase,
 		Difficulty: "0",
-		BaseFee: "0",
-		BlobBaseFee: "0",
-		BlockHashWindow: 256,
+		BaseFee: ProductionBaseFee,
+		BlobBaseFee: ProductionBlobBaseFee,
+		BlockHashWindow: ProductionBlockHashWindow,
 		RequireCanonicalBTCBlockHash: true,
 		Forks: []ForkActivation{
+			{Name: "homestead", Height: 500},
+			{Name: "eip150", Height: 500},
+			{Name: "eip155", Height: 500},
+			{Name: "eip158", Height: 500},
+			{Name: "byzantium", Height: 500},
+			{Name: "constantinople", Height: 500},
+			{Name: "petersburg", Height: 500},
+			{Name: "istanbul", Height: 500},
 			{Name: "berlin", Height: 500},
-			{Name: "london", Height: 700},
+			{Name: "london", Height: 500},
 		},
 	}
 }
@@ -49,6 +57,28 @@ func TestConsensusProfileRequiresEveryProductionInputExplicitly(t *testing.T) {
 		func(p *ConsensusProfile) { p.BlockHashWindow = 0 },
 		func(p *ConsensusProfile) { p.RequireCanonicalBTCBlockHash = false },
 		func(p *ConsensusProfile) { p.Forks = nil },
+	}
+	for i, mutate := range cases {
+		candidate := validConsensusProfileFixture()
+		mutate(&candidate)
+		if err := candidate.Validate(); !errors.Is(err, ErrInvalidConsensusProfile) {
+			t.Errorf("case %d: got %v, want ErrInvalidConsensusProfile", i, err)
+		}
+	}
+}
+
+func TestConsensusProfileMustMatchSelectedMainnetDecision(t *testing.T) {
+	cases := []func(*ConsensusProfile){
+		func(p *ConsensusProfile) { p.GenesisStateRoot = "0x" + strings.Repeat("1", 64) },
+		func(p *ConsensusProfile) { p.GasLimit++ },
+		func(p *ConsensusProfile) { p.Coinbase = "0x1000000000000000000000000000000000000001" },
+		func(p *ConsensusProfile) { p.Difficulty = "1" },
+		func(p *ConsensusProfile) { p.BaseFee = "0" },
+		func(p *ConsensusProfile) { p.BlobBaseFee = "1" },
+		func(p *ConsensusProfile) { p.BlockHashWindow++ },
+		func(p *ConsensusProfile) { p.Forks[0].Height++ },
+		func(p *ConsensusProfile) { p.Forks[0].Name = "frontier" },
+		func(p *ConsensusProfile) { p.Forks = p.Forks[:len(p.Forks)-1] },
 	}
 	for i, mutate := range cases {
 		candidate := validConsensusProfileFixture()
