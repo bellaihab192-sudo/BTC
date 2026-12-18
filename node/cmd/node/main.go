@@ -102,6 +102,10 @@ func main() {
 		}
 	}
 	mux := http.NewServeMux()
+	var mempoolMu sync.Mutex
+	mempool := map[string]core.Transaction{}
+	mempoolPath := filepath.Join(*data, "mempool.json")
+	errInputReserved := errors.New("input already reserved by pending transaction")
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -484,10 +488,6 @@ func main() {
 		})
 	})
 
-	var mempoolMu sync.Mutex
-	mempool := map[string]core.Transaction{}
-	mempoolPath := filepath.Join(*data, "mempool.json")
-	errInputReserved := errors.New("input already reserved by pending transaction")
 	// Every inbound P2P transaction is validated against the current chain and
 	// pending-input reservations before it can enter this node's mempool.
 	acceptPending := func(tx core.Transaction) error {
