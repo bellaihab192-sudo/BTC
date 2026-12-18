@@ -371,7 +371,7 @@ func main() {
 			"projected_balance_satoshi": projected,
 			"spendable_balance_satoshi": spendable,
 			"pending_spent_satoshi": pendingSpent, "pending_received_satoshi": pendingReceived,
-			"pending_count": len(reserved), "coinbase_maturity": core.CoinbaseMaturity,
+			"pending_reserved_utxos": len(reserved), "coinbase_maturity": core.CoinbaseMaturity,
 			"utxos": available, "height": height,
 			"status": "confirmed_plus_local_mempool_reservations",
 		})
