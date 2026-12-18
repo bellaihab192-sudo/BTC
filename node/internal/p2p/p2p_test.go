@@ -1,6 +1,8 @@
 package p2p
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net"
 	"testing"
@@ -320,5 +322,51 @@ func TestAdoptCanonicalStateCopiesEveryConsensusDerivedField(t *testing.T) {
 	}
 	if len(dst.Blocks) != len(candidate.Blocks) || len(dst.UTXOs) != len(candidate.UTXOs) {
 		t.Fatal("canonical blocks or UTXOs were not adopted")
+	}
+}
+
+
+func TestP2PRejectsEVMBlockUntilCanonicalExecutorIsConfigured(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := core.NewGenesis(1)
+	block, err := remote.Mine("btcremote", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block.EVM = &core.EVMBlockCommitment{
+		Version:          1,
+		StateRoot:        "0x01",
+		TransactionsRoot: "0x02",
+		ReceiptsRoot:     "0x03",
+		LogsBloom:        "0x04",
+	}
+	// Recompute the block hash and proof of work after attaching the EVM
+	// commitment, so rejection reaches the missing-executor guard rather than
+	// failing earlier on a stale hash or insufficient work.
+	for {
+		block.Hash = ""
+		raw, marshalErr := json.Marshal(block)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		first := sha256.Sum256(raw)
+		second := sha256.Sum256(first[:])
+		block.Hash = hex.EncodeToString(second[:])
+		if core.HasWork(block.Hash, remote.Difficulty) {
+			break
+		}
+		block.Nonce++
+	}
+	remote.Blocks[len(remote.Blocks)-1] = block
+
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err == nil {
+		t.Fatal("P2P accepted an EVM-bearing block without a configured canonical executor")
+	}
+	if len(local.Blocks) != 1 {
+		t.Fatalf("rejected EVM branch changed canonical chain: got %d blocks", len(local.Blocks))
+	}
+	if local.Blocks[0].Hash != core.NewGenesis(1).Blocks[0].Hash {
+		t.Fatal("rejected EVM branch changed canonical genesis")
 	}
 }
