@@ -1025,6 +1025,55 @@ func (c *Chain) AddBlock(b Block) error {
 	return c.AddBlockWithEVMValidator(b, nil)
 }
 
+// AddBranchWithEVMValidator validates an entire candidate branch on an isolated BTC state
+// and invokes the EVM validator once for the complete branch. This is the safe
+// admission boundary for P2P sync/reorg: publishing one EVM journal generation
+// per block could leave paired BTC/EVM state partially advanced if a later block
+// fails. The callback must validate and durably publish the complete BTC/EVM
+// branch atomically before this method replaces the in-memory BTC chain.
+//
+// Native-only branches do not require an EVM callback. Any branch containing an
+// EVM commitment is rejected unless the callback is explicitly configured.
+func (c *Chain) AddBranchWithEVMValidator(blocks []Block, validateEVM func(candidate *Chain, branch []Block) error) error {
+	if c == nil || len(c.Blocks) == 0 || len(blocks) == 0 {
+		return errors.New("empty canonical chain or candidate branch")
+	}
+
+	hasEVM := false
+	for _, block := range blocks {
+		if block.EVM != nil {
+			hasEVM = true
+			break
+		}
+	}
+	if hasEVM && validateEVM == nil {
+		return errors.New("EVM branch rejected: atomic branch execution is not configured")
+	}
+
+	encoded, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("clone canonical BTC state: %w", err)
+	}
+	candidate := new(Chain)
+	if err := json.Unmarshal(encoded, candidate); err != nil {
+		return fmt.Errorf("decode isolated BTC candidate: %w", err)
+	}
+	for _, block := range blocks {
+		if err := candidate.addBlockNative(block); err != nil {
+			return fmt.Errorf("candidate branch block %d rejected: %w", block.Height, err)
+		}
+	}
+
+	if hasEVM {
+		branch := append([]Block(nil), blocks...)
+		if err := validateEVM(candidate, branch); err != nil {
+			return fmt.Errorf("atomic EVM branch validation rejected: %w", err)
+		}
+	}
+	*c = *candidate
+	return nil
+}
+
 // AddBlockWithEVMValidator validates an EVM-bearing block against an isolated
 // candidate BTC state. The callback must execute and verify the Geth transition
 // and durably publish the paired BTC/EVM generation before returning nil.
