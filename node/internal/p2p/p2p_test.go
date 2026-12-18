@@ -457,3 +457,51 @@ func TestP2PAtomicEVMCallbackFailureLeavesCanonicalChainUntouched(t *testing.T) 
 		t.Fatal("failed paired publication changed canonical BTC chain or callback count")
 	}
 }
+
+
+func TestP2PAcceptsNativeOnlyBranchWithoutEVMCoordinator(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := core.NewGenesis(1)
+	for i := 0; i < 2; i++ {
+		if _, err := remote.MineAt("btc-pre-evm-peer", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err != nil {
+		t.Fatalf("native-only BTC branch should remain admissible without EVM activation: %v", err)
+	}
+	if len(local.Blocks) != 3 {
+		t.Fatalf("native branch not adopted: height=%d", len(local.Blocks)-1)
+	}
+}
+
+func TestP2PInvokesConfiguredPairedCoordinatorForNativeOnlyBranch(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := core.NewGenesis(1)
+	for i := 0; i < 2; i++ {
+		if _, err := remote.MineAt("btc-pre-evm-paired-peer", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := New("127.0.0.1:0", local, nil)
+	calls := 0
+	n.OnEVMBranch = func(candidate *core.Chain, branch []core.Block) error {
+		calls++
+		if len(branch) != 2 || len(candidate.Blocks) != 3 {
+			t.Fatal("paired coordinator did not receive the complete native branch")
+		}
+		for _, block := range branch {
+			if block.EVM != nil {
+				t.Fatal("native-only fixture unexpectedly contains EVM commitment")
+			}
+		}
+		return nil
+	}
+	if err := n.acceptChain(remote); err != nil {
+		t.Fatalf("paired native branch rejected: %v", err)
+	}
+	if calls != 1 || len(local.Blocks) != 3 {
+		t.Fatalf("paired native branch mismatch: callback calls=%d height=%d", calls, len(local.Blocks)-1)
+	}
+}
