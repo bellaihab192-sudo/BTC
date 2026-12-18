@@ -47,7 +47,7 @@ type walletSendRateWindow struct {
 var walletSendRateMu sync.Mutex
 var walletSendRateByIP = map[string]walletSendRateWindow{}
 
-func allowWalletSend(remoteAddr string) bool {
+func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 	ip, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		ip = remoteAddr
@@ -60,12 +60,19 @@ func allowWalletSend(remoteAddr string) bool {
 			delete(walletSendRateByIP, key)
 		}
 	}
-	window := walletSendRateByIP[ip]
+	// Railway's internal proxy makes every browser appear to come from the
+	// same service address. Prefer the signed input public key so one wallet
+	// cannot consume the submission quota of every other wallet.
+	key := ip
+	if len(tx.Inputs) > 0 && tx.Inputs[0].PublicKey != "" {
+		key = "pub:" + tx.Inputs[0].PublicKey
+	}
+	window := walletSendRateByIP[key]
 	if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
 		window = walletSendRateWindow{started: now}
 	}
 	if window.count >= 20 {
-		walletSendRateByIP[ip] = window
+		walletSendRateByIP[key] = window
 		return false
 	}
 	window.count++
@@ -730,16 +737,16 @@ func main() {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
-		if !allowWalletSend(r.RemoteAddr) {
-			http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests)
-			return
-		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		var tx core.Transaction
 		if decoder.Decode(&tx) != nil {
 			http.Error(w, "invalid JSON transaction", http.StatusBadRequest)
+			return
+		}
+		if !allowWalletSend(r.RemoteAddr, tx) {
+			http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}
 		if len(tx.Inputs) == 0 || len(tx.Outputs) == 0 {
