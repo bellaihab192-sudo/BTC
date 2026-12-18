@@ -169,9 +169,21 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 			if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
 				return nil
 			}
-			if n.OnEVMBranch == nil {
-				return errors.New("EVM branch rejected: atomic branch execution is not configured")
+			hasEVM := false
+			for _, block := range branch {
+				if block.EVM != nil {
+					hasEVM = true
+					break
+				}
 			}
+			if n.OnEVMBranch == nil {
+				if hasEVM {
+					return errors.New("EVM branch rejected: atomic branch execution is not configured")
+				}
+				return nil
+			}
+			// A configured paired-state coordinator must journal every winning
+			// BTC branch, including pre-activation branches with no EVM payload.
 			return n.OnEVMBranch(candidate, branch)
 		}
 		if err := candidate.AddBranchWithEVMValidator(remote.Blocks[1:], validateWinningBranch); err != nil {
