@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,6 +37,47 @@ func persistMempoolLocked(path string, mempool map[string]core.Transaction) erro
 		txs = append(txs, tx)
 	}
 	return store.SaveMempool(path, txs)
+}
+
+type walletSendRateWindow struct {
+	started time.Time
+	count   int
+}
+
+var walletSendRateMu sync.Mutex
+var walletSendRateByIP = map[string]walletSendRateWindow{}
+
+func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
+	ip, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		ip = remoteAddr
+	}
+	now := time.Now()
+	walletSendRateMu.Lock()
+	defer walletSendRateMu.Unlock()
+	for key, window := range walletSendRateByIP {
+		if now.Sub(window.started) >= time.Minute {
+			delete(walletSendRateByIP, key)
+		}
+	}
+	// Railway's internal proxy makes every browser appear to come from the
+	// same service address. Prefer the signed input public key so one wallet
+	// cannot consume the submission quota of every other wallet.
+	key := ip
+	if len(tx.Inputs) > 0 && tx.Inputs[0].PublicKey != "" {
+		key = "pub:" + tx.Inputs[0].PublicKey
+	}
+	window := walletSendRateByIP[key]
+	if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
+		window = walletSendRateWindow{started: now}
+	}
+	if window.count >= 20 {
+		walletSendRateByIP[key] = window
+		return false
+	}
+	window.count++
+	walletSendRateByIP[ip] = window
+	return true
 }
 
 func main() {
@@ -102,6 +144,10 @@ func main() {
 		}
 	}
 	mux := http.NewServeMux()
+	var mempoolMu sync.Mutex
+	mempool := map[string]core.Transaction{}
+	mempoolPath := filepath.Join(*data, "mempool.json")
+	errInputReserved := errors.New("input already reserved by pending transaction")
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -318,8 +364,66 @@ func main() {
 			http.Error(w, "invalid BTC address", http.StatusBadRequest)
 			return
 		}
+		// Build a wallet view that accounts for mempool reservations immediately.
+		// Confirmed balance remains separate from the projected balance so the UI
+		// never presents an unconfirmed transfer as a mined confirmation.
+		node.Mu.Lock()
+		confirmed := c.Balance(a)
+		height := len(c.Blocks) - 1
+		nextHeight := uint64(len(c.Blocks))
 		utxos := c.FindAssetUTXOs(a, core.AssetID)
-		json.NewEncoder(w).Encode(map[string]any{"network_id": core.NetworkID, "address": a, "balance_satoshi": c.Balance(a), "spendable_balance_satoshi": c.SpendableBalance(a), "coinbase_maturity": core.CoinbaseMaturity, "utxos": utxos, "height": len(c.Blocks) - 1, "status": "node_view_unconfirmed_mempool_excluded"})
+		mempoolMu.Lock()
+		reserved := make(map[string]bool)
+		var pendingSpent, pendingReceived int64
+		for _, pending := range mempool {
+			for _, in := range pending.Inputs {
+				key := core.Key(in.Previous)
+				if u, ok := c.UTXOs[key]; ok && u.Output.Address == a && u.Output.OutputAssetID() == core.AssetID {
+					reserved[key] = true
+					if pendingSpent <= int64(^uint64(0)>>1)-u.Output.Value {
+						pendingSpent += u.Output.Value
+					}
+				}
+			}
+			for _, out := range pending.Outputs {
+				if out.Address == a && out.OutputAssetID() == core.AssetID && pendingReceived <= int64(^uint64(0)>>1)-out.Value {
+					pendingReceived += out.Value
+				}
+			}
+		}
+		mempoolMu.Unlock()
+		node.Mu.Unlock()
+		available := make([]core.UTXO, 0, len(utxos))
+		var spendable int64
+		for _, u := range utxos {
+			// Liquidity and AMM reserve outputs are consensus-locked and cannot
+			// be selected as ordinary wallet inputs.
+			if reserved[core.Key(u.Outpoint)] || u.Output.PoolID != "" ||
+				u.Output.AMMReservePoolID != "" || u.Output.LPTokenPoolID != "" {
+				continue
+			}
+			available = append(available, u)
+			if u.Coinbase && (nextHeight < u.Height || nextHeight-u.Height < core.CoinbaseMaturity) {
+				continue
+			}
+			if spendable <= int64(^uint64(0)>>1)-u.Output.Value {
+				spendable += u.Output.Value
+			}
+		}
+		projected := confirmed - pendingSpent
+		if pendingReceived > 0 && projected <= int64(^uint64(0)>>1)-pendingReceived {
+			projected += pendingReceived
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"network_id": core.NetworkID, "address": a,
+			"balance_satoshi": confirmed, "confirmed_balance_satoshi": confirmed,
+			"projected_balance_satoshi": projected,
+			"spendable_balance_satoshi": spendable,
+			"pending_spent_satoshi": pendingSpent, "pending_received_satoshi": pendingReceived,
+			"pending_reserved_utxos": len(reserved), "coinbase_maturity": core.CoinbaseMaturity,
+			"utxos": available, "height": height,
+			"status": "confirmed_plus_local_mempool_reservations",
+		})
 	})
 	mux.HandleFunc("/api/v1/wallet/assets", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -426,10 +530,6 @@ func main() {
 		})
 	})
 
-	var mempoolMu sync.Mutex
-	mempool := map[string]core.Transaction{}
-	mempoolPath := filepath.Join(*data, "mempool.json")
-	errInputReserved := errors.New("input already reserved by pending transaction")
 	// Every inbound P2P transaction is validated against the current chain and
 	// pending-input reservations before it can enter this node's mempool.
 	acceptPending := func(tx core.Transaction) error {
@@ -631,13 +731,22 @@ func main() {
 		json.NewEncoder(w).Encode(c.FindUTXOs(r.URL.Query().Get("address")))
 	})
 	mux.HandleFunc("/tx", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			http.Error(w, "POST required", 405)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
 		var tx core.Transaction
-		if json.NewDecoder(r.Body).Decode(&tx) != nil {
-			http.Error(w, "invalid JSON", 400)
+		if decoder.Decode(&tx) != nil {
+			http.Error(w, "invalid JSON transaction", http.StatusBadRequest)
+			return
+		}
+		if !allowWalletSend(r.RemoteAddr, tx) {
+			http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}
 		if len(tx.Inputs) == 0 || len(tx.Outputs) == 0 {
@@ -905,12 +1014,23 @@ func main() {
 	var rpcHandler http.Handler = mux
 	if rpcToken != "" {
 		rpcHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if (r.URL.Path == "/health" && r.Method == http.MethodGet) || (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
-				mux.ServeHTTP(w, r)
-				return
-			}
-			if (r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) ||
-				(r.URL.Path == "/api/v1/bitcoin/mainnet/broadcast" && r.Method == http.MethodPost) {
+			publicWalletRead := r.Method == http.MethodGet && (
+				r.URL.Path == "/" ||
+				r.URL.Path == "/wallet" ||
+				r.URL.Path == "/swap" ||
+				r.URL.Path == "/health" ||
+				r.URL.Path == "/api/v1/network/identity" ||
+				r.URL.Path == "/api/v1/node/mempool" ||
+				r.URL.Path == "/api/v1/liquidity/reserves" ||
+				r.URL.Path == "/api/v1/tx" ||
+				r.URL.Path == "/api/v1/wallet/balance" ||
+				r.URL.Path == "/api/v1/wallet/history" ||
+				r.URL.Path == "/api/v1/wallet/assets" ||
+				r.URL.Path == "/api/v1/mining/status")
+			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
+			if publicWalletRead || publicSignedWalletSend ||
+				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
+				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
 				return
 			}
