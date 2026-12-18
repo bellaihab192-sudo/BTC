@@ -430,3 +430,29 @@ func TestP2PSkipsEVMCommitForLosingBranch(t *testing.T) {
 		t.Fatal("losing peer branch changed local canonical chain")
 	}
 }
+
+
+func TestP2PAtomicEVMCallbackFailureLeavesCanonicalChainUntouched(t *testing.T) {
+	local := core.NewGenesis(1)
+	remote := makePeerEVMBranch(t, 1, 2)
+	before, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := New("127.0.0.1:0", local, nil)
+	calls := 0
+	n.OnEVMBranch = func(candidate *core.Chain, branch []core.Block) error {
+		calls++
+		return errors.New("paired BTC/EVM journal publication failed")
+	}
+	if err := n.acceptChain(remote); err == nil {
+		t.Fatal("expected failed paired EVM publication to reject peer branch")
+	}
+	after, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || string(before) != string(after) {
+		t.Fatal("failed paired publication changed canonical BTC chain or callback count")
+	}
+}
