@@ -421,7 +421,9 @@ func main() {
 			"spendable_balance_satoshi": spendable,
 			"pending_spent_satoshi": pendingSpent, "pending_received_satoshi": pendingReceived,
 			"pending_reserved_utxos": len(reserved), "coinbase_maturity": core.CoinbaseMaturity,
-			"utxos": available, "height": height,
+			// Preserve the established full-UTXO API contract for reserve scanners.
+			// Wallet transaction construction must use spendable_utxos instead.
+			"utxos": utxos, "spendable_utxos": available, "height": height,
 			"status": "confirmed_plus_local_mempool_reservations",
 		})
 	})
