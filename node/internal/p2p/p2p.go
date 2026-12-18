@@ -36,6 +36,10 @@ type Node struct {
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
 	OnReorg       func(orphaned, attached []core.Transaction)
+	// OnEVMBranch validates and durably publishes an entire EVM-bearing candidate
+	// branch before P2P adopts its BTC state. It runs while Node.Mu is held and
+	// must not call back into this Node.
+	OnEVMBranch   func(candidate *core.Chain, branch []core.Block) error
 	inboundSlots  chan struct{}
 }
 
@@ -155,8 +159,8 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 		n.Mu.Unlock()
 		return errors.New("peer chain has incompatible genesis")
 	}
-	for _, b := range remote.Blocks[1:] {
-		if err := candidate.AddBlock(b); err != nil {
+	if len(remote.Blocks) > 1 {
+		if err := candidate.AddBranchWithEVMValidator(remote.Blocks[1:], n.OnEVMBranch); err != nil {
 			n.Mu.Unlock()
 			return errors.New("peer chain failed consensus validation: " + err.Error())
 		}
