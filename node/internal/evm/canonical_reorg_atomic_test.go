@@ -86,7 +86,10 @@ func makeCanonicalReorgTestBlocks(t *testing.T, parent *state.StateDB, cfg *para
 		if corruptSecond && i == 1 {
 			commitment.StateRoot = common.HexToHash("0xdead")
 		}
-		previous := fmt.Sprintf("btc-candidate-%d", i)
+		previous := "btc-genesis"
+		if i > 0 {
+			previous = fmt.Sprintf("btc-candidate-%d", i)
+		}
 		next := fmt.Sprintf("btc-candidate-%d", i+1)
 		blocks[i] = CanonicalReorgBlock{
 			Tip: strings.Repeat(fmt.Sprint(i+4), 64),
