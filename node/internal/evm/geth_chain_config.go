@@ -15,7 +15,10 @@ func BuildGethChainConfig(profile ConsensusProfile) (*params.ChainConfig, error)
 	if err := profile.Validate(); err != nil {
 		return nil, err
 	}
-	height := new(big.Int).SetUint64(*profile.ActivationHeight)
+	chainID, ok := new(big.Int).SetString(profile.ChainID, 10)
+	if !ok {
+		return nil, ErrInvalidConsensusProfile
+	}
 	forkHeight := func(name string) *big.Int {
 		for _, fork := range profile.Forks {
 			if fork.Name == name {
@@ -26,7 +29,7 @@ func BuildGethChainConfig(profile ConsensusProfile) (*params.ChainConfig, error)
 	}
 
 	return &params.ChainConfig{
-		ChainID:             new(big.Int).SetUint64(0),
+		ChainID:             chainID,
 		HomesteadBlock:      forkHeight("homestead"),
 		EIP150Block:         forkHeight("eip150"),
 		EIP155Block:         forkHeight("eip155"),
