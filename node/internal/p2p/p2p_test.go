@@ -1,6 +1,8 @@
 package p2p
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net"
 	"testing"
@@ -337,6 +339,23 @@ func TestP2PRejectsEVMBlockUntilCanonicalExecutorIsConfigured(t *testing.T) {
 		TransactionsRoot: "0x02",
 		ReceiptsRoot:     "0x03",
 		LogsBloom:        "0x04",
+	}
+	// Recompute the block hash and proof of work after attaching the EVM
+	// commitment, so rejection reaches the missing-executor guard rather than
+	// failing earlier on a stale hash or insufficient work.
+	for {
+		block.Hash = ""
+		raw, marshalErr := json.Marshal(block)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		first := sha256.Sum256(raw)
+		second := sha256.Sum256(first[:])
+		block.Hash = hex.EncodeToString(second[:])
+		if core.HasWork(block.Hash, remote.Difficulty) {
+			break
+		}
+		block.Nonce++
 	}
 	remote.Blocks[len(remote.Blocks)-1] = block
 
