@@ -106,12 +106,6 @@ func (p ConsensusProfile) Validate() error {
 			return ErrInvalidConsensusProfile
 		}
 		seen[fork.Name] = struct{}{}
-		if i > 0 {
-			prev := p.Forks[i-1]
-			if fork.Height < prev.Height || (fork.Height == prev.Height && fork.Name <= prev.Name) {
-				return ErrInvalidConsensusProfile
-			}
-		}
 	}
 	return nil
 }
