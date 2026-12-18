@@ -159,13 +159,26 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 		n.Mu.Unlock()
 		return errors.New("peer chain has incompatible genesis")
 	}
+	old := n.Chain
 	if len(remote.Blocks) > 1 {
-		if err := candidate.AddBranchWithEVMValidator(remote.Blocks[1:], n.OnEVMBranch); err != nil {
+		// The EVM callback may durably publish the paired BTC/EVM HEAD. Do not
+		// invoke it for a losing peer branch: validate BTC first on the isolated
+		// candidate, then gate the callback on the candidate's accumulated work.
+		validateWinningBranch := func(candidate *core.Chain, branch []core.Block) error {
+			cmp := candidate.ChainWork().Cmp(old.ChainWork())
+			if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
+				return nil
+			}
+			if n.OnEVMBranch == nil {
+				return errors.New("EVM branch rejected: atomic branch execution is not configured")
+			}
+			return n.OnEVMBranch(candidate, branch)
+		}
+		if err := candidate.AddBranchWithEVMValidator(remote.Blocks[1:], validateWinningBranch); err != nil {
 			n.Mu.Unlock()
 			return errors.New("peer chain failed consensus validation: " + err.Error())
 		}
 	}
-	old := n.Chain
 	oldWork, newWork := old.ChainWork(), candidate.ChainWork()
 	cmp := newWork.Cmp(oldWork)
 	if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
