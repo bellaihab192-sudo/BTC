@@ -99,16 +99,30 @@ func TestAddBlockWithEVMValidatorFailureLeavesCanonicalStateUntouched(t *testing
 
 func makeMixedEVMGuardTestBranch(t *testing.T, canonical *Chain) []Block {
 	t.Helper()
-	miner := NewGenesis(canonical.Difficulty)
+	encoded, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	miner := new(Chain)
+	if err := json.Unmarshal(encoded, miner); err != nil {
+		t.Fatal(err)
+	}
 	first, err := miner.MineAt("btc-branch-admission-test", nil, canonical.Blocks[len(canonical.Blocks)-1].Timestamp+1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	intermediate := NewGenesis(canonical.Difficulty)
-	if err := intermediate.AddBlock(first); err != nil {
+	second, err := miner.MineAt("btc-branch-admission-test", nil, first.Timestamp+1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	second := makeEVMGuardTestBlock(t, intermediate)
+	second.EVM = &EVMBlockCommitment{Version: 1, StateRoot: strings.Repeat("1", 64)}
+	for {
+		second.Hash = blockHash(second)
+		if HasWork(second.Hash, miner.ExpectedDifficulty(second.Height)) {
+			break
+		}
+		second.Nonce++
+	}
 	return []Block{first, second}
 }
 
