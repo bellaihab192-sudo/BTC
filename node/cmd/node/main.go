@@ -767,8 +767,21 @@ func main() {
 			}
 			return
 		}
-		node.BroadcastTransaction(tx)
-		json.NewEncoder(w).Encode(map[string]string{"status": "accepted_and_relayed_to_known_peers", "txid": tx.ID})
+		relay := node.BroadcastTransaction(tx)
+		status := "accepted_locally_no_known_peers"
+		if relay.Attempted > 0 && relay.Accepted == relay.Attempted {
+			status = "accepted_and_acknowledged_by_all_known_peers"
+		} else if relay.Attempted > 0 {
+			status = "accepted_locally_peer_relay_incomplete"
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": status,
+			"txid": tx.ID,
+			"peers_attempted": relay.Attempted,
+			"peers_accepted": relay.Accepted,
+			"peer_errors": relay.Errors,
+		})
 	})
 	mux.HandleFunc("/api/v1/wallet/history", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

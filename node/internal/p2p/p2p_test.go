@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -47,24 +48,44 @@ func TestInboundTransactionIsDispatchedToValidator(t *testing.T) {
 	if err := enc.Encode(Message{Type: "transaction", Tx: &tx}); err != nil {
 		t.Fatal(err)
 	}
+	var txAck Message
+	if err := dec.Decode(&txAck); err != nil {
+		t.Fatalf("transaction acknowledgement missing: %v", err)
+	}
+	if txAck.Type != "transaction_ack" || !txAck.Accepted {
+		t.Fatalf("transaction was not acknowledged: %+v", txAck)
+	}
 	select {
 	case received := <-got:
 		if received.ID != tx.ID {
 			t.Fatalf("got %q, want %q", received.ID, tx.ID)
 		}
-	case <-serverDone:
-		select {
-		case received := <-got:
-			if received.ID != tx.ID {
-				t.Fatalf("got %q, want %q", received.ID, tx.ID)
-			}
-		default:
-			t.Fatal("connection closed before transaction dispatch")
-		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for transaction dispatch")
 	}
 }
+func TestInboundTransactionRejectionIsAcknowledged(t *testing.T) {
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	n.OnTransaction = func(core.Transaction) error { return errors.New("invalid transaction") }
+	done := make(chan struct{})
+	go func() { n.handle(left); close(done) }()
+	enc, dec := json.NewEncoder(right), json.NewDecoder(right)
+	genesis := core.NewGenesis(1).Blocks[0].Hash
+	if err := enc.Encode(Message{Type:"handshake", NetworkID:core.NetworkID, GenesisHash:genesis, Protocol:ProtocolVersion}); err != nil { t.Fatal(err) }
+	var handshake Message
+	if err := dec.Decode(&handshake); err != nil || !handshake.Accepted { t.Fatalf("handshake failed: %+v %v", handshake, err) }
+	if err := enc.Encode(Message{Type:"transaction", Tx:&core.Transaction{ID:"bad"}}); err != nil { t.Fatal(err) }
+	var ack Message
+	if err := dec.Decode(&ack); err != nil { t.Fatal(err) }
+	if ack.Type != "transaction_ack" || ack.Accepted || ack.Reason != "invalid transaction" {
+		t.Fatalf("expected explicit rejection acknowledgement, got %+v", ack)
+	}
+	<-done
+}
+
 func TestLongerValidBranchTriggersReorgCallback(t *testing.T) {
 	local := core.NewGenesis(1)
 	if _, err := local.Mine("btclocal", nil); err != nil {
@@ -355,7 +376,10 @@ func TestTwoNodesRegisterAndRelayTransactionsBothWays(t *testing.T) {
 		t.Fatalf("peer registration not reciprocal: A=%v B=%v", a.Peers, b.Peers)
 	}
 	txAB := core.Transaction{ID: "a-to-b"}
-	a.BroadcastTransaction(txAB)
+	relayAB := a.BroadcastTransaction(txAB)
+	if relayAB.Attempted != 1 || relayAB.Accepted != 1 || len(relayAB.Errors) != 0 {
+		t.Fatalf("A did not receive a positive peer acceptance: %+v", relayAB)
+	}
 	select {
 	case got := <-receivedB:
 		if got.ID != txAB.ID { t.Fatalf("B received %q, want %q", got.ID, txAB.ID) }
@@ -363,7 +387,10 @@ func TestTwoNodesRegisterAndRelayTransactionsBothWays(t *testing.T) {
 		t.Fatal("B did not receive A transaction")
 	}
 	txBA := core.Transaction{ID: "b-to-a"}
-	b.BroadcastTransaction(txBA)
+	relayBA := b.BroadcastTransaction(txBA)
+	if relayBA.Attempted != 1 || relayBA.Accepted != 1 || len(relayBA.Errors) != 0 {
+		t.Fatalf("B did not receive a positive peer acceptance: %+v", relayBA)
+	}
 	select {
 	case got := <-receivedA:
 		if got.ID != txBA.ID { t.Fatalf("A received %q, want %q", got.ID, txBA.ID) }

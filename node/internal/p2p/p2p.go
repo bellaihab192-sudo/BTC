@@ -164,9 +164,15 @@ func (n *Node) handle(conn net.Conn) {
 			if !authenticated {
 				return
 			}
-			if n.OnTransaction != nil {
-				_ = n.OnTransaction(*m.Tx)
+			response := Message{Type: "transaction_ack", Accepted: false}
+			if n.OnTransaction == nil {
+				response.Reason = "transaction handler is unavailable"
+			} else if err := n.OnTransaction(*m.Tx); err != nil {
+				response.Reason = err.Error()
+			} else {
+				response.Accepted = true
 			}
+			_ = json.NewEncoder(conn).Encode(response)
 			return
 		}
 	}
@@ -320,33 +326,68 @@ func (n *Node) Broadcast() {
 		}(p)
 	}
 }
-func (n *Node) BroadcastTransaction(tx core.Transaction) {
+type TransactionRelayResult struct {
+	Attempted int      `json:"attempted"`
+	Accepted  int      `json:"accepted"`
+	Errors    []string `json:"errors,omitempty"`
+}
+
+// BroadcastTransaction waits for each known peer to validate and persist the
+// transaction in its local mempool. A successful socket write is not an ACK.
+func (n *Node) BroadcastTransaction(tx core.Transaction) TransactionRelayResult {
 	n.Mu.Lock()
 	peers := make([]string, 0, len(n.Peers))
 	for p := range n.Peers {
 		peers = append(peers, p)
 	}
+	genesis := n.Chain.Blocks[0].Hash
+	advertised := n.AdvertiseAddr
 	n.Mu.Unlock()
-	for _, p := range peers {
+
+	result := TransactionRelayResult{Attempted: len(peers)}
+	if len(peers) == 0 {
+		return result
+	}
+	type peerResult struct { accepted bool; err error }
+	results := make(chan peerResult, len(peers))
+	for _, peer := range peers {
 		go func(addr string) {
 			conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
-			if err != nil {
-				return
-			}
+			if err != nil { results <- peerResult{err: err}; return }
 			defer conn.Close()
 			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 			enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
-			n.Mu.Lock()
-			genesis := n.Chain.Blocks[0].Hash
-			n.Mu.Unlock()
-			if enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: n.advertisedAddress()}) != nil {
-				return
+			if err = enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: advertised}); err != nil {
+				results <- peerResult{err: err}; return
+			}
+			var handshake Message
+			if err = dec.Decode(&handshake); err != nil {
+				results <- peerResult{err: err}; return
+			}
+			if handshake.Type != "handshake_ack" || !handshake.Accepted || handshake.NetworkID != core.NetworkID || handshake.GenesisHash != genesis || handshake.Protocol != ProtocolVersion {
+				if handshake.Reason == "" { handshake.Reason = "peer handshake rejected" }
+				results <- peerResult{err: errors.New(handshake.Reason)}; return
+			}
+			if err = enc.Encode(Message{Type: "transaction", Tx: &tx}); err != nil {
+				results <- peerResult{err: err}; return
 			}
 			var ack Message
-			if dec.Decode(&ack) != nil || ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion {
-				return
+			if err = dec.Decode(&ack); err != nil {
+				results <- peerResult{err: err}; return
 			}
-			_ = enc.Encode(Message{Type: "transaction", Tx: &tx})
-		}(p)
+			if ack.Type != "transaction_ack" {
+				results <- peerResult{err: errors.New("peer returned an invalid transaction acknowledgement")}; return
+			}
+			if !ack.Accepted {
+				if ack.Reason == "" { ack.Reason = "peer rejected transaction" }
+				results <- peerResult{err: errors.New(ack.Reason)}; return
+			}
+			results <- peerResult{accepted: true}
+		}(peer)
 	}
+	for range peers {
+		r := <-results
+		if r.accepted { result.Accepted++ } else if r.err != nil { result.Errors = append(result.Errors, r.err.Error()) }
+	}
+	return result
 }
