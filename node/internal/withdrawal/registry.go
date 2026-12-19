@@ -41,10 +41,19 @@ func validBaseUnits(value string) bool {
 	if value=="" { return false }; n,ok:=new(big.Int).SetString(value,10); return ok && n.Sign()>0
 }
 
+func normalizeRequest(r Request) Request {
+	r.Exchange = strings.ToLower(strings.TrimSpace(r.Exchange))
+	r.NetworkID = strings.ToLower(strings.TrimSpace(r.NetworkID))
+	r.Asset = strings.ToUpper(strings.TrimSpace(r.Asset))
+	r.Address = strings.TrimSpace(r.Address)
+	r.AmountBaseUnits = strings.TrimSpace(r.AmountBaseUnits)
+	r.DestinationTag = strings.TrimSpace(r.DestinationTag)
+	r.IdempotencyKey = strings.TrimSpace(r.IdempotencyKey)
+	return r
+}
+
 func Validate(r Request) error {
-	r.Exchange=strings.TrimSpace(r.Exchange); r.NetworkID=strings.TrimSpace(r.NetworkID)
-	r.Asset=strings.ToUpper(strings.TrimSpace(r.Asset)); r.Address=strings.TrimSpace(r.Address)
-	r.IdempotencyKey=strings.TrimSpace(r.IdempotencyKey)
+	r = normalizeRequest(r)
 	if r.Exchange=="" { return errors.New("exchange is required") }
 	if r.IdempotencyKey=="" { return errors.New("idempotency_key is required") }
 	if !validBaseUnits(r.AmountBaseUnits) { return errors.New("amount_base_units must be a positive integer string") }
