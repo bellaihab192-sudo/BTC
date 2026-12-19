@@ -32,7 +32,7 @@ func repeat(s string,n int) string { out:=""; for i:=0;i<n;i++ { out+=s }; retur
 func TestBitcoinMainnetAddressChecksumValidation(t *testing.T) {
 	valid := []string{
 		"1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-		"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080",
+		"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
 	}
 	for _, address := range valid {
 		if !validBitcoinMainnetAddress(address) { t.Errorf("known valid Bitcoin address rejected: %s", address) }
