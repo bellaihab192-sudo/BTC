@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"math/big"
+	"strconv"
 	"regexp"
 	"strings"
 )
@@ -23,7 +24,7 @@ type Request struct {
 	NetworkID       string `json:"network_id"`
 	Asset           string `json:"asset"`
 	Address         string `json:"address"`
-	AmountBaseUnits int64  `json:"amount_base_units"`
+	AmountBaseUnits string `json:"amount_base_units"`
 	DestinationTag  string `json:"destination_tag,omitempty"`
 	IdempotencyKey  string `json:"idempotency_key"`
 }
@@ -37,13 +38,17 @@ var networks = []Network{
 
 func Networks() []Network { out:=make([]Network,len(networks)); copy(out,networks); return out }
 
+func validBaseUnits(value string) bool {
+	if value=="" { return false }; n,err:=strconv.ParseUint(value,10,64); return err==nil && n>0
+}
+
 func Validate(r Request) error {
 	r.Exchange=strings.TrimSpace(r.Exchange); r.NetworkID=strings.TrimSpace(r.NetworkID)
 	r.Asset=strings.ToUpper(strings.TrimSpace(r.Asset)); r.Address=strings.TrimSpace(r.Address)
 	r.IdempotencyKey=strings.TrimSpace(r.IdempotencyKey)
 	if r.Exchange=="" { return errors.New("exchange is required") }
 	if r.IdempotencyKey=="" { return errors.New("idempotency_key is required") }
-	if r.AmountBaseUnits<=0 { return errors.New("amount_base_units must be positive") }
+	if !validBaseUnits(r.AmountBaseUnits) { return errors.New("amount_base_units must be a positive integer string") }
 	var n *Network
 	for i:=range networks { if networks[i].ID==r.NetworkID { n=&networks[i]; break } }
 	if n==nil { return errors.New("unsupported network_id") }
@@ -110,7 +115,7 @@ func validBech32Address(address string) bool {
 	program:=data[1:len(data)-6]
 	if len(program)<2 || len(program)>65 { return false }
 	bits:=uint(0); acc:=uint32(0); out:=0
-	for _,v:=range program { acc=(acc<<5)|uint32(v); bits+=5; for bits>=8 { bits-=8; out++ } }
+	for _,v:=range program { acc=((acc<<5)|uint32(v))&0x0fff; bits+=5; for bits>=8 { bits-=8; out++ } }
 	if bits>=5 || ((acc<< (8-bits))&0xff)!=0 { return false }
 	if out<2 || out>40 { return false }
 	if version==0 && out!=20 && out!=32 { return false }
