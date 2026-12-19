@@ -82,7 +82,7 @@ func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 
 func main() {
 	data := flag.String("data", "./data", "node data directory")
-	listen := flag.String("listen", "127.0.0.1:8338", "P2P listen address")
+	listen := flag.String("listen", "0.0.0.0:8338", "P2P listen address")
 	advertise := flag.String("advertise", os.Getenv("P2P_ADVERTISE_ADDR"), "public P2P address announced to peers (or P2P_ADVERTISE_ADDR)")
 	rpc := flag.String("rpc", "127.0.0.1:8081", "HTTP RPC listen address")
 	peer := flag.String("peer", "", "optional peer to sync from")
