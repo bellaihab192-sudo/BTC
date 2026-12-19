@@ -57,3 +57,13 @@ func CreateIntent(dir string, request Request) (Intent, bool, error) {
 	if err := os.Rename(tmp, path); err != nil { _ = os.Remove(tmp); return Intent{}, false, err }
 	return intent, false, nil
 }
+
+func GetIntent(dir, id string) (Intent, error) {
+	if id == "" { return Intent{}, errors.New("intent id is required") }
+	raw, err := os.ReadFile(filepath.Join(dir, "withdrawal-intents.json"))
+	if err != nil { return Intent{}, err }
+	var intents []Intent
+	if err := json.Unmarshal(raw, &intents); err != nil { return Intent{}, errors.New("withdrawal intent store is corrupt") }
+	for _, intent := range intents { if intent.ID == id { return intent, nil } }
+	return Intent{}, os.ErrNotExist
+}
