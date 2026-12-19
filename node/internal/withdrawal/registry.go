@@ -4,8 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"math/big"
-	"strconv"
-	"regexp"
+		"regexp"
 	"strings"
 )
 
@@ -39,7 +38,7 @@ var networks = []Network{
 func Networks() []Network { out:=make([]Network,len(networks)); copy(out,networks); return out }
 
 func validBaseUnits(value string) bool {
-	if value=="" { return false }; n,err:=strconv.ParseUint(value,10,64); return err==nil && n>0
+	if value=="" { return false }; n,ok:=new(big.Int).SetString(value,10); return ok && n.Sign()>0
 }
 
 func Validate(r Request) error {
