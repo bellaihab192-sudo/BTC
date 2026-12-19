@@ -178,6 +178,21 @@ func main() {
 			"next_requirement": "A verified network-specific signer, broadcaster, finality observer, and exchange deposit-network mapping must be configured before any withdrawal can be submitted.",
 		})
 	})
+	mux.HandleFunc("/api/v1/withdrawal/intents", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
+		var request withdrawal.Request
+		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
+		intent, duplicate, err := withdrawal.CreateIntent(*data, request)
+		if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
+		status := http.StatusAccepted
+		if duplicate { status = http.StatusOK }
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"intent": intent, "duplicate": duplicate, "funds_moved": false})
+	})
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
