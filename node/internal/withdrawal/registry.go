@@ -103,7 +103,7 @@ func validBech32Address(address string) bool {
 	data:=make([]byte,0,len(a)-pos-1)
 	for _,ch:=range a[pos+1:] { v:=strings.IndexRune(bech32Charset,ch); if v<0 { return false }; data=append(data,byte(v)) }
 	version:=data[0]; if version>16 { return false }
-	values:=[]byte{3,3,0,0,0}
+	values:=make([]byte,0,len(data)+5)
 	for _,ch:=range []byte("bc") { values=append(values,ch>>5) }
 	values=append(values,0)
 	for _,ch:=range []byte("bc") { values=append(values,ch&31) }
