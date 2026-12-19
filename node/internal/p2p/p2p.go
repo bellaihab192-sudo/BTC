@@ -283,7 +283,7 @@ func (n *Node) syncOnce(addr string) (string, error) {
 	}
 	var m Message
 	if e = dec.Decode(&m); e != nil {
-		return e
+		return "", e
 	}
 	if m.Type != "chain" || m.Chain == nil {
 		return "", errors.New("invalid peer response")
