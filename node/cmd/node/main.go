@@ -26,6 +26,7 @@ import (
 	"bitcoin-core-v3/internal/p2p"
 	"bitcoin-core-v3/internal/store"
 	"bitcoin-core-v3/internal/wallet"
+	"bitcoin-core-v3/internal/withdrawal"
 )
 
 //go:embed web/index.html web/swap.html web/wallet.html
@@ -152,6 +153,31 @@ func main() {
 	mempool := map[string]core.Transaction{}
 	mempoolPath := filepath.Join(*data, "mempool.json")
 	errInputReserved := errors.New("input already reserved by pending transaction")
+	mux.HandleFunc("/api/v1/withdrawal/networks", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }
+		_ = json.NewEncoder(w).Encode(map[string]any{"networks": withdrawal.Networks(), "execution_enabled": false, "note": "Preflight registry only. No exchange deposit is initiated or represented as confirmed."})
+	})
+	mux.HandleFunc("/api/v1/withdrawal/validate", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
+		var request withdrawal.Request
+		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
+		if err := withdrawal.Validate(request); err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
+		var selected *withdrawal.Network
+		for _, network := range withdrawal.Networks() { if network.ID == request.NetworkID { n := network; selected = &n; break } }
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "preflight_validated_not_submitted", "exchange": request.Exchange,
+			"network": selected, "asset": request.Asset, "address": request.Address,
+			"amount_base_units": request.AmountBaseUnits, "idempotency_key": request.IdempotencyKey,
+			"execution_enabled": false,
+			"next_requirement": "A verified network-specific signer, broadcaster, finality observer, and exchange deposit-network mapping must be configured before any withdrawal can be submitted.",
+		})
+	})
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
