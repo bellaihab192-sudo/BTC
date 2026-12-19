@@ -46,3 +46,32 @@ func TestBitcoinMainnetAddressChecksumValidation(t *testing.T) {
 		if validBitcoinMainnetAddress(address) { t.Errorf("invalid or non-mainnet address accepted: %s", address) }
 	}
 }
+
+func TestCreateIntentCanonicalizesBeforeIdempotencyComparison(t *testing.T) {
+	dir := t.TempDir()
+	base := Request{
+		Exchange: "Binance", NetworkID: "btc-native-v31", Asset: "BTC",
+		Address: "btc" + repeat("c", 64), AmountBaseUnits: "1000",
+		IdempotencyKey: "canonical-001",
+	}
+	first, duplicate, err := CreateIntent(dir, base)
+	if err != nil || duplicate { t.Fatalf("first intent: duplicate=%v err=%v", duplicate, err) }
+
+	normalized := base
+	normalized.Exchange = "  BINANCE "
+	normalized.NetworkID = " BTC-NATIVE-V31 "
+	normalized.Asset = " btc "
+	normalized.Address = " " + base.Address + " "
+	normalized.AmountBaseUnits = " 1000 "
+	normalized.IdempotencyKey = " canonical-001 "
+	second, duplicate, err := CreateIntent(dir, normalized)
+	if err != nil { t.Fatalf("equivalent retry rejected: %v", err) }
+	if !duplicate { t.Fatal("equivalent retry was not recognized as duplicate") }
+	if first.ID != second.ID { t.Fatal("equivalent retry returned a different intent") }
+
+	changed := normalized
+	changed.AmountBaseUnits = "1001"
+	if _, _, err := CreateIntent(dir, changed); err == nil {
+		t.Fatal("reusing idempotency key for a different amount was accepted")
+	}
+}
