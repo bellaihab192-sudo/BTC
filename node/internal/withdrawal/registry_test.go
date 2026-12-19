@@ -3,7 +3,7 @@ package withdrawal
 import "testing"
 
 func TestValidateRequiresExplicitNetworkAndMatchingAsset(t *testing.T) {
-	base := Request{Exchange:"Binance", NetworkID:"btc-native-v31", Asset:"BTC", Address:"btc"+repeat("a",64), AmountBaseUnits:1000, IdempotencyKey:"withdrawal-001"}
+	base := Request{Exchange:"Binance", NetworkID:"btc-native-v31", Asset:"BTC", Address:"btc"+repeat("a",64), AmountBaseUnits:"1000", IdempotencyKey:"withdrawal-001"}
 	if err:=Validate(base); err!=nil { t.Fatalf("valid native request rejected: %v",err) }
 	base.NetworkID="ethereum-mainnet"
 	if err:=Validate(base); err==nil { t.Fatal("native BTC address must not be accepted on Ethereum") }
@@ -12,11 +12,11 @@ func TestValidateRequiresExplicitNetworkAndMatchingAsset(t *testing.T) {
 }
 
 func TestValidateRejectsInvalidAndIncompleteRequests(t *testing.T) {
-	r:=Request{Exchange:"Binance",NetworkID:"btc-native-v31",Asset:"BTC",Address:"btc123",AmountBaseUnits:1,IdempotencyKey:"x"}
+	r:=Request{Exchange:"Binance",NetworkID:"btc-native-v31",Asset:"BTC",Address:"btc123",AmountBaseUnits:"1",IdempotencyKey:"x"}
 	if err:=Validate(r); err==nil { t.Fatal("invalid address accepted") }
 	r.Address="btc"+repeat("b",64); r.IdempotencyKey=""
 	if err:=Validate(r); err==nil { t.Fatal("missing idempotency key accepted") }
-	r.IdempotencyKey="x"; r.AmountBaseUnits=0
+	r.IdempotencyKey="x"; r.AmountBaseUnits="0"
 	if err:=Validate(r); err==nil { t.Fatal("zero amount accepted") }
 }
 
