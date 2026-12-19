@@ -279,7 +279,7 @@ func (n *Node) syncOnce(addr string) (string, error) {
 		return "", errors.New("peer handshake mismatch")
 	}
 	if e = enc.Encode(Message{Type: "getchain"}); e != nil {
-		return e
+		return "", e
 	}
 	var m Message
 	if e = dec.Decode(&m); e != nil {
