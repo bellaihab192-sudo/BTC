@@ -339,7 +339,7 @@ func (n *Node) BroadcastTransaction(tx core.Transaction) {
 			n.Mu.Lock()
 			genesis := n.Chain.Blocks[0].Hash
 			n.Mu.Unlock()
-			if enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion}) != nil {
+			if enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: n.advertisedAddress()}) != nil {
 				return
 			}
 			var ack Message
