@@ -23,6 +23,7 @@ type Message struct {
 	NetworkID   string            `json:"network_id,omitempty"`
 	GenesisHash string            `json:"genesis_hash,omitempty"`
 	Protocol    int               `json:"protocol_version,omitempty"`
+	PeerAddress string            `json:"peer_address,omitempty"`
 	Accepted    bool              `json:"accepted,omitempty"`
 	Reason      string            `json:"reason,omitempty"`
 	Chain       *core.Chain       `json:"chain,omitempty"`
@@ -30,6 +31,7 @@ type Message struct {
 }
 type Node struct {
 	Addr          string
+	AdvertiseAddr string
 	Chain         *core.Chain
 	Peers         map[string]bool
 	Mu            sync.Mutex
@@ -49,6 +51,31 @@ func adoptCanonicalState(dst, candidate *core.Chain) {
 	*dst = *candidate
 }
 func (n *Node) AddPeer(addr string) { n.Mu.Lock(); n.Peers[addr] = true; n.Mu.Unlock() }
+
+// SetAdvertiseAddr configures the externally reachable P2P endpoint announced
+// during handshake. It must be the public TCP address, not a bind/proxy source.
+func (n *Node) SetAdvertiseAddr(addr string) { n.Mu.Lock(); n.AdvertiseAddr = addr; n.Mu.Unlock() }
+
+func validPeerAddress(addr string) bool {
+	if addr == "" || len(addr) > 255 {
+		return false
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || port == "" {
+		return false
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' { return false }
+	}
+	p, err := net.LookupPort("tcp", port)
+	return err == nil && p > 0 && p <= 65535
+}
+
+func (n *Node) advertisedAddress() string {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	return n.AdvertiseAddr
+}
 func (n *Node) Listen() error {
 	ln, e := net.Listen("tcp", n.Addr)
 	if e != nil {
@@ -92,7 +119,7 @@ func (n *Node) handle(conn net.Conn) {
 			genesis := n.Chain.Blocks[0].Hash
 			n.Mu.Unlock()
 			accepted := m.NetworkID == core.NetworkID && m.GenesisHash == genesis && m.Protocol == ProtocolVersion
-			response := Message{Type: "handshake_ack", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, Accepted: accepted}
+			response := Message{Type: "handshake_ack", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: n.advertisedAddress(), Accepted: accepted}
 			if !accepted {
 				response.Reason = "network, genesis, or protocol mismatch"
 			}
@@ -102,6 +129,9 @@ func (n *Node) handle(conn net.Conn) {
 			}
 			log.Printf("P2P V31 handshake accepted remote=%s network=%s protocol=%d", conn.RemoteAddr(), core.NetworkID, ProtocolVersion)
 			authenticated = true
+			if validPeerAddress(m.PeerAddress) && m.PeerAddress != n.advertisedAddress() {
+				n.AddPeer(m.PeerAddress)
+			}
 			continue
 		}
 		if m.Type == "getchain" {
@@ -201,8 +231,9 @@ func (n *Node) Sync(addr string) error {
 	delays := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 	var lastErr error
 	for attempt := 0; attempt <= len(delays); attempt++ {
-		if err := n.syncOnce(addr); err == nil {
+		if remoteAddr, err := n.syncOnce(addr); err == nil {
 			n.AddPeer(addr)
+			if validPeerAddress(remoteAddr) && remoteAddr != n.advertisedAddress() { n.AddPeer(remoteAddr) }
 			n.Mu.Lock()
 			height := len(n.Chain.Blocks) - 1
 			genesis := n.Chain.Blocks[0].Hash
@@ -223,10 +254,10 @@ func (n *Node) Sync(addr string) error {
 	return lastErr
 }
 
-func (n *Node) syncOnce(addr string) error {
+func (n *Node) syncOnce(addr string) (string, error) {
 	conn, e := net.DialTimeout("tcp", addr, 5*time.Second)
 	if e != nil {
-		return e
+		return "", e
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(25 * time.Second))
@@ -234,8 +265,8 @@ func (n *Node) syncOnce(addr string) error {
 	genesis := n.Chain.Blocks[0].Hash
 	n.Mu.Unlock()
 	enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
-	if e = enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion}); e != nil {
-		return e
+	if e = enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: n.advertisedAddress()}); e != nil {
+		return "", e
 	}
 	var ack Message
 	if e = dec.Decode(&ack); e != nil {
@@ -243,7 +274,7 @@ func (n *Node) syncOnce(addr string) error {
 	}
 	if ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion {
 		if ack.Reason != "" {
-			return errors.New("peer handshake rejected: " + ack.Reason)
+			return "", errors.New("peer handshake rejected: " + ack.Reason)
 		}
 		return errors.New("peer handshake mismatch")
 	}
@@ -257,7 +288,7 @@ func (n *Node) syncOnce(addr string) error {
 	if m.Type != "chain" || m.Chain == nil {
 		return errors.New("invalid peer response")
 	}
-	return n.acceptChain(m.Chain)
+	return ack.PeerAddress, n.acceptChain(m.Chain)
 }
 func (n *Node) Broadcast() {
 	n.Mu.Lock()
