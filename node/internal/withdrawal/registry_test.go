@@ -28,3 +28,21 @@ func TestNetworksNeverClaimExecutionWithoutAdapter(t *testing.T) {
 }
 
 func repeat(s string,n int) string { out:=""; for i:=0;i<n;i++ { out+=s }; return out }
+
+func TestBitcoinMainnetAddressChecksumValidation(t *testing.T) {
+	valid := []string{
+		"1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+		"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080",
+	}
+	for _, address := range valid {
+		if !validBitcoinMainnetAddress(address) { t.Errorf("known valid Bitcoin address rejected: %s", address) }
+	}
+	invalid := []string{
+		"1BoatSLRHtKNngkdXEeobR76b53LETtpyU",
+		"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt081",
+		"tb1qexample",
+	}
+	for _, address := range invalid {
+		if validBitcoinMainnetAddress(address) { t.Errorf("invalid or non-mainnet address accepted: %s", address) }
+	}
+}
