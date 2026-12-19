@@ -81,6 +81,25 @@ func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 	return true
 }
 
+var withdrawalRateMu sync.Mutex
+var withdrawalRateByIP = map[string]walletSendRateWindow{}
+
+func allowWithdrawalRequest(remoteAddr string) bool {
+	ip, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil { ip = remoteAddr }
+	now := time.Now()
+	withdrawalRateMu.Lock()
+	defer withdrawalRateMu.Unlock()
+	window := withdrawalRateByIP[ip]
+	if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
+		window = walletSendRateWindow{started: now}
+	}
+	if window.count >= 10 { withdrawalRateByIP[ip] = window; return false }
+	window.count++
+	withdrawalRateByIP[ip] = window
+	return true
+}
+
 func main() {
 	data := flag.String("data", "./data", "node data directory")
 	listen := flag.String("listen", "0.0.0.0:8338", "P2P listen address")
@@ -186,6 +205,7 @@ func main() {
 		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
 		var request withdrawal.Request
 		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
+		if !allowWithdrawalRequest(r.RemoteAddr) { http.Error(w, "withdrawal preflight rate limit exceeded", http.StatusTooManyRequests); return }
 		intent, duplicate, err := withdrawal.CreateIntent(*data, request)
 		if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
 		status := http.StatusAccepted
@@ -1088,7 +1108,9 @@ func main() {
 				r.URL.Path == "/api/v1/wallet/assets" ||
 				r.URL.Path == "/api/v1/mining/status")
 			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
-			if publicWalletRead || publicSignedWalletSend ||
+			publicWithdrawalRead := r.Method == http.MethodGet && r.URL.Path == "/api/v1/withdrawal/networks"
+			publicWithdrawalIntent := r.Method == http.MethodPost && r.URL.Path == "/api/v1/withdrawal/intents"
+			if publicWalletRead || publicSignedWalletSend || publicWithdrawalRead || publicWithdrawalIntent ||
 				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
 				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
