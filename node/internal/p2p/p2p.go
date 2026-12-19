@@ -309,7 +309,7 @@ func (n *Node) Broadcast() {
 			n.Mu.Lock()
 			genesis, chain := n.Chain.Blocks[0].Hash, n.Chain
 			n.Mu.Unlock()
-			if enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion}) != nil {
+			if enc.Encode(Message{Type: "handshake", NetworkID: core.NetworkID, GenesisHash: genesis, Protocol: ProtocolVersion, PeerAddress: n.advertisedAddress()}) != nil {
 				return
 			}
 			var ack Message
