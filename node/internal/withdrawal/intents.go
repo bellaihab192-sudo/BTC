@@ -25,7 +25,7 @@ var intentMu sync.Mutex
 // CreateIntent durably records an idempotent preflight request. It never signs,
 // broadcasts, reserves funds, or claims that an exchange deposit was made.
 func CreateIntent(dir string, request Request) (Intent, bool, error) {
-	request = normalizeRequest(request)
+	request = NormalizeRequest(request)
 	if err := Validate(request); err != nil { return Intent{}, false, err }
 	if err := os.MkdirAll(dir, 0700); err != nil { return Intent{}, false, err }
 	intentMu.Lock()
