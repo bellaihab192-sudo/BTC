@@ -25,3 +25,13 @@ func TestCreateIntentRejectsIdempotencyKeyReuse(t *testing.T) {
 	req.AmountBaseUnits="101"
 	if _, _, err := CreateIntent(dir, req); err == nil { t.Fatal("idempotency key reused with different request") }
 }
+
+func TestGetIntentReadsPersistedRecord(t *testing.T) {
+	dir := t.TempDir()
+	req := Request{Exchange:"Binance", NetworkID:"btc-native-v31", Asset:"BTC", Address:"btc"+repeat("e",64), AmountBaseUnits:"200", IdempotencyKey:"lookup-003"}
+	created, _, err := CreateIntent(dir, req)
+	if err != nil { t.Fatal(err) }
+	got, err := GetIntent(dir, created.ID)
+	if err != nil { t.Fatal(err) }
+	if got.ID != created.ID || got.Status != "blocked_adapter_unavailable" { t.Fatalf("unexpected persisted intent: %+v", got) }
+}
