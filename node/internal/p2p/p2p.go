@@ -270,13 +270,13 @@ func (n *Node) syncOnce(addr string) (string, error) {
 	}
 	var ack Message
 	if e = dec.Decode(&ack); e != nil {
-		return e
+		return "", e
 	}
 	if ack.Type != "handshake_ack" || !ack.Accepted || ack.NetworkID != core.NetworkID || ack.GenesisHash != genesis || ack.Protocol != ProtocolVersion {
 		if ack.Reason != "" {
 			return "", errors.New("peer handshake rejected: " + ack.Reason)
 		}
-		return errors.New("peer handshake mismatch")
+		return "", errors.New("peer handshake mismatch")
 	}
 	if e = enc.Encode(Message{Type: "getchain"}); e != nil {
 		return e
@@ -286,7 +286,7 @@ func (n *Node) syncOnce(addr string) (string, error) {
 		return e
 	}
 	if m.Type != "chain" || m.Chain == nil {
-		return errors.New("invalid peer response")
+		return "", errors.New("invalid peer response")
 	}
 	return ack.PeerAddress, n.acceptChain(m.Chain)
 }
