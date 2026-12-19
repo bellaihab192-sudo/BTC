@@ -198,43 +198,6 @@ func main() {
 			"next_requirement": "A verified network-specific signer, broadcaster, finality observer, and exchange deposit-network mapping must be configured before any withdrawal can be submitted.",
 		})
 	})
-	// Internal, authenticated handoff for a customer-signed native BTC withdrawal.
-	// The exchange service must load the authoritative reservation and fee policy
-	// before calling this endpoint; the node independently verifies the signed
-	// transaction shape, UTXO ownership, signatures, maturity, and fee ceiling.
-	mux.HandleFunc("/api/v1/withdrawal/submit", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		var payload struct {
-			Request withdrawal.Request `json:"request"`
-			MaxFeeBaseUnits string `json:"max_fee_base_units"`
-			Transaction core.Transaction `json:"transaction"`
-		}
-		if err := decoder.Decode(&payload); err != nil { http.Error(w, "invalid signed withdrawal payload", http.StatusBadRequest); return }
-		payload.Request = withdrawal.NormalizeRequest(payload.Request)
-		if err := withdrawal.ValidateSignedTransaction(c, payload.Transaction, payload.Request, payload.MaxFeeBaseUnits); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest); return
-		}
-		if !allowWalletSend(r.RemoteAddr, payload.Transaction) { http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests); return }
-		if err := acceptPending(payload.Transaction); err != nil {
-			if errors.Is(err, errInputReserved) { http.Error(w, "input already reserved by pending transaction", http.StatusConflict) } else { http.Error(w, err.Error(), http.StatusBadRequest) }
-			return
-		}
-		relay := node.BroadcastTransaction(payload.Transaction)
-		status := "accepted_locally_no_known_peers"
-		if relay.Attempted > 0 && relay.Accepted == relay.Attempted { status = "accepted_and_acknowledged_by_all_known_peers" } else if relay.Attempted > 0 { status = "accepted_locally_peer_relay_incomplete" }
-		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status": status, "network_id": core.NetworkID,
-			"withdrawal_idempotency_key": payload.Request.IdempotencyKey, "txid": payload.Transaction.ID,
-			"peers_attempted": relay.Attempted, "peers_accepted": relay.Accepted, "peer_errors": relay.Errors,
-		})
-	})
-
 	mux.HandleFunc("/api/v1/withdrawal/intents", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -672,6 +635,43 @@ func main() {
 		return nil
 	}
 	node.OnTransaction = acceptPending
+	// Internal, authenticated handoff for a customer-signed native BTC withdrawal.
+	// The exchange service must load the authoritative reservation and fee policy
+	// before calling this endpoint; the node independently verifies the signed
+	// transaction shape, UTXO ownership, signatures, maturity, and fee ceiling.
+	mux.HandleFunc("/api/v1/withdrawal/submit", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		var payload struct {
+			Request withdrawal.Request `json:"request"`
+			MaxFeeBaseUnits string `json:"max_fee_base_units"`
+			Transaction core.Transaction `json:"transaction"`
+		}
+		if err := decoder.Decode(&payload); err != nil { http.Error(w, "invalid signed withdrawal payload", http.StatusBadRequest); return }
+		payload.Request = withdrawal.NormalizeRequest(payload.Request)
+		if err := withdrawal.ValidateSignedTransaction(c, payload.Transaction, payload.Request, payload.MaxFeeBaseUnits); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest); return
+		}
+		if !allowWalletSend(r.RemoteAddr, payload.Transaction) { http.Error(w, "wallet transaction rate limit exceeded", http.StatusTooManyRequests); return }
+		if err := acceptPending(payload.Transaction); err != nil {
+			if errors.Is(err, errInputReserved) { http.Error(w, "input already reserved by pending transaction", http.StatusConflict) } else { http.Error(w, err.Error(), http.StatusBadRequest) }
+			return
+		}
+		relay := node.BroadcastTransaction(payload.Transaction)
+		status := "accepted_locally_no_known_peers"
+		if relay.Attempted > 0 && relay.Accepted == relay.Attempted { status = "accepted_and_acknowledged_by_all_known_peers" } else if relay.Attempted > 0 { status = "accepted_locally_peer_relay_incomplete" }
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": status, "network_id": core.NetworkID,
+			"withdrawal_idempotency_key": payload.Request.IdempotencyKey, "txid": payload.Transaction.ID,
+			"peers_attempted": relay.Attempted, "peers_accepted": relay.Accepted, "peer_errors": relay.Errors,
+		})
+	})
+
 	// Pending transactions are untrusted persisted candidates: revalidate each
 	// against the rebuilt chain and reject invalid or conflicting entries.
 	if saved, loadErr := store.LoadMempool(mempoolPath); loadErr != nil {
