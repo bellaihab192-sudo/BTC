@@ -186,6 +186,7 @@ func main() {
 		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
 		var request withdrawal.Request
 		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
+		request = withdrawal.NormalizeRequest(request)
 		if err := withdrawal.Validate(request); err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
 		var selected *withdrawal.Network
 		for _, network := range withdrawal.Networks() { if network.ID == request.NetworkID { n := network; selected = &n; break } }
