@@ -322,3 +322,52 @@ func TestAdoptCanonicalStateCopiesEveryConsensusDerivedField(t *testing.T) {
 		t.Fatal("canonical blocks or UTXOs were not adopted")
 	}
 }
+
+
+func TestTwoNodesRegisterAndRelayTransactionsBothWays(t *testing.T) {
+	start := func(n *Node) (string, func()) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil { t.Fatal(err) }
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				conn, err := ln.Accept()
+				if err != nil { return }
+				go n.handle(conn)
+			}
+		}()
+		return ln.Addr().String(), func() { _ = ln.Close(); <-done }
+	}
+	receivedA := make(chan core.Transaction, 1)
+	receivedB := make(chan core.Transaction, 1)
+	a := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	b := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	a.OnTransaction = func(tx core.Transaction) error { receivedA <- tx; return nil }
+	b.OnTransaction = func(tx core.Transaction) error { receivedB <- tx; return nil }
+	addrA, stopA := start(a); defer stopA()
+	addrB, stopB := start(b); defer stopB()
+	a.SetAdvertiseAddr(addrA)
+	b.SetAdvertiseAddr(addrB)
+
+	if err := a.Sync(addrB); err != nil { t.Fatalf("A sync B: %v", err) }
+	if !a.Peers[addrB] || !b.Peers[addrA] {
+		t.Fatalf("peer registration not reciprocal: A=%v B=%v", a.Peers, b.Peers)
+	}
+	txAB := core.Transaction{ID: "a-to-b"}
+	a.BroadcastTransaction(txAB)
+	select {
+	case got := <-receivedB:
+		if got.ID != txAB.ID { t.Fatalf("B received %q, want %q", got.ID, txAB.ID) }
+	case <-time.After(2*time.Second):
+		t.Fatal("B did not receive A transaction")
+	}
+	txBA := core.Transaction{ID: "b-to-a"}
+	b.BroadcastTransaction(txBA)
+	select {
+	case got := <-receivedA:
+		if got.ID != txBA.ID { t.Fatalf("A received %q, want %q", got.ID, txBA.ID) }
+	case <-time.After(2*time.Second):
+		t.Fatal("A did not receive B transaction")
+	}
+}
