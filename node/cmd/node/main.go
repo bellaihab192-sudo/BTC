@@ -200,7 +200,14 @@ func main() {
 	mux.HandleFunc("/api/v1/withdrawal/intents", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
+		if r.Method == http.MethodGet {
+			if !allowWithdrawalRequest(r.RemoteAddr) { http.Error(w, "withdrawal preflight rate limit exceeded", http.StatusTooManyRequests); return }
+			intent, err := withdrawal.GetIntent(*data, r.URL.Query().Get("id"))
+			if err != nil { http.Error(w, "withdrawal intent not found", http.StatusNotFound); return }
+			_ = json.NewEncoder(w).Encode(map[string]any{"intent": intent, "funds_moved": false})
+			return
+		}
+		if r.Method != http.MethodPost { http.Error(w, "GET or POST required", http.StatusMethodNotAllowed); return }
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
 		var request withdrawal.Request
@@ -1109,7 +1116,7 @@ func main() {
 				r.URL.Path == "/api/v1/mining/status")
 			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
 			publicWithdrawalRead := r.Method == http.MethodGet && r.URL.Path == "/api/v1/withdrawal/networks"
-			publicWithdrawalIntent := r.Method == http.MethodPost && r.URL.Path == "/api/v1/withdrawal/intents"
+			publicWithdrawalIntent := (r.Method == http.MethodPost || r.Method == http.MethodGet) && r.URL.Path == "/api/v1/withdrawal/intents"
 			if publicWalletRead || publicSignedWalletSend || publicWithdrawalRead || publicWithdrawalIntent ||
 				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
 				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
