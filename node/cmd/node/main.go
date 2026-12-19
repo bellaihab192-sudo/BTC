@@ -77,7 +77,7 @@ func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 		return false
 	}
 	window.count++
-	walletSendRateByIP[ip] = window
+	walletSendRateByIP[key] = window
 	return true
 }
 
