@@ -38,6 +38,10 @@ func persistMempoolLocked(path string, mempool map[string]core.Transaction) erro
 	return store.SaveMempool(path, txs)
 }
 
+func bitcoinMainnetBroadcastEnabled() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_BROADCAST_ENABLED")), "true")
+}
+
 func main() {
 	data := flag.String("data", "./data", "node data directory")
 	listen := flag.String("listen", "127.0.0.1:8338", "P2P listen address")
@@ -156,13 +160,17 @@ func main() {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": info.Chain == "main" && !info.InitialBlockDownload})
+		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": bitcoinMainnetBroadcastEnabled() && info.Chain == "main" && !info.InitialBlockDownload})
 	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		if !bitcoinMainnetBroadcastEnabled() {
+			http.Error(w, "Bitcoin Mainnet broadcast is disabled; set BITCOIN_MAINNET_BROADCAST_ENABLED=true only after release verification", http.StatusServiceUnavailable)
 			return
 		}
 		endpoint := os.Getenv("BITCOIN_RPC_URL")

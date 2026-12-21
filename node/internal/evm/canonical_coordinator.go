@@ -114,19 +114,18 @@ func (c *CanonicalCoordinator) ApplyCanonicalBlock(req CanonicalBlockRequest) er
 		return errors.New("persisted EVM trie root differs from executed block commitment")
 	}
 
-	if err := c.Journal.PreparePairDurable(
+	// CommitPair stages and fsyncs both payloads, then atomically switches
+	// the single canonical HEAD. Do not split these operations: HEAD is the
+	// only publication point for the paired BTC/EVM generation.
+	if err := c.Journal.CommitPair(
 		req.ExpectedParentTip,
-		"",
 		req.NewTip,
 		bitcoinSnapshot,
 		descriptor,
 		root.Hex(),
 		c.ProfileFingerprint,
 	); err != nil {
-		return fmt.Errorf("prepare paired BTC/EVM generation: %w", err)
-	}
-	if err := c.Journal.PublishHEADDurable(req.ExpectedParentTip, req.NewTip); err != nil {
-		return fmt.Errorf("publish paired BTC/EVM canonical HEAD: %w", err)
+		return fmt.Errorf("atomically publish paired BTC/EVM generation: %w", err)
 	}
 	return nil
 }

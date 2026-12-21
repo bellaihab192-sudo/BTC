@@ -96,3 +96,152 @@ func TestAddBlockWithEVMValidatorFailureLeavesCanonicalStateUntouched(t *testing
 	if err != nil { t.Fatal(err) }
 	if string(before) != string(after) { t.Fatal("failed EVM callback mutated canonical BTC state") }
 }
+
+func makeMixedEVMGuardTestBranch(t *testing.T, canonical *Chain) []Block {
+	t.Helper()
+	encoded, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	miner := new(Chain)
+	if err := json.Unmarshal(encoded, miner); err != nil {
+		t.Fatal(err)
+	}
+	first, err := miner.MineAt("btc-branch-admission-test", nil, canonical.Blocks[len(canonical.Blocks)-1].Timestamp+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := miner.MineAt("btc-branch-admission-test", nil, first.Timestamp+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.EVM = &EVMBlockCommitment{Version: 1, StateRoot: strings.Repeat("1", 64)}
+	for {
+		second.Hash = blockHash(second)
+		if HasWork(second.Hash, miner.ExpectedDifficulty(second.Height)) {
+			break
+		}
+		second.Nonce++
+	}
+	return []Block{first, second}
+}
+
+func TestAddBranchWithEVMValidatorCallsOnceForCompleteBranch(t *testing.T) {
+	canonical := NewGenesis(1)
+	branch := makeMixedEVMGuardTestBranch(t, canonical)
+	calls := 0
+	err := canonical.AddBranchWithEVMValidator(branch, func(candidate *Chain, got []Block) error {
+		calls++
+		if len(got) != 2 || len(candidate.Blocks) != 3 {
+			t.Fatalf("validator did not receive complete branch: branch=%d candidate=%d", len(got), len(candidate.Blocks))
+		}
+		if got[0].EVM != nil || got[1].EVM == nil {
+			t.Fatal("expected a native block followed by an EVM-bearing block")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("complete branch should be admitted: %v", err)
+	}
+	if calls != 1 || len(canonical.Blocks) != 3 {
+		t.Fatalf("branch publication mismatch: callback calls=%d canonical blocks=%d", calls, len(canonical.Blocks))
+	}
+}
+
+func TestAddBranchWithEVMValidatorFailureLeavesCanonicalStateUntouched(t *testing.T) {
+	canonical := NewGenesis(1)
+	branch := makeMixedEVMGuardTestBranch(t, canonical)
+	before, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("paired branch journal rejected")
+	calls := 0
+	err = canonical.AddBranchWithEVMValidator(branch, func(candidate *Chain, got []Block) error {
+		calls++
+		if len(got) != 2 || len(candidate.Blocks) != 3 {
+			t.Fatal("callback did not receive the full isolated branch")
+		}
+		return wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("got %v, want callback error", err)
+	}
+	after, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || string(before) != string(after) {
+		t.Fatal("failed branch validation changed canonical BTC state or callback count")
+	}
+}
+
+func TestAddBranchWithEVMValidatorRejectsWithoutCallback(t *testing.T) {
+	canonical := NewGenesis(1)
+	branch := makeMixedEVMGuardTestBranch(t, canonical)
+	before, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = canonical.AddBranchWithEVMValidator(branch, nil)
+	if err == nil || !strings.Contains(err.Error(), "atomic branch execution is not configured") {
+		t.Fatalf("expected fail-closed branch rejection, got %v", err)
+	}
+	after, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("unvalidated EVM branch mutated canonical BTC state")
+	}
+}
+
+
+func TestAddBlockWithEVMValidatorAlsoReceivesNativeBlock(t *testing.T) {
+	canonical := NewGenesis(1)
+	miner := NewGenesis(1)
+	block, err := miner.MineAt("btc-pre-evm-test", nil, canonical.Blocks[0].Timestamp+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block.EVM != nil {
+		t.Fatal("fixture unexpectedly contains EVM commitment")
+	}
+	calls := 0
+	if err := canonical.AddBlockWithEVMValidator(block, func(candidate *Chain, got Block) error {
+		calls++
+		if got.Hash != block.Hash || len(candidate.Blocks) != 2 {
+			t.Fatal("paired callback did not receive the validated native candidate")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(canonical.Blocks) != 2 {
+		t.Fatalf("native paired admission mismatch: callback calls=%d height=%d", calls, len(canonical.Blocks)-1)
+	}
+}
+
+func TestAddBranchWithEVMValidatorAlsoReceivesNativeOnlyBranch(t *testing.T) {
+	canonical := NewGenesis(1)
+	miner := NewGenesis(1)
+	for i := 0; i < 2; i++ {
+		if _, err := miner.MineAt("btc-pre-evm-branch", nil, miner.Blocks[len(miner.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	branch := append([]Block(nil), miner.Blocks[1:]...)
+	calls := 0
+	if err := canonical.AddBranchWithEVMValidator(branch, func(candidate *Chain, got []Block) error {
+		calls++
+		if len(got) != 2 || len(candidate.Blocks) != 3 || got[0].EVM != nil || got[1].EVM != nil {
+			t.Fatal("paired callback did not receive complete native-only branch")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(canonical.Blocks) != 3 {
+		t.Fatalf("native branch paired admission mismatch: callback calls=%d height=%d", calls, len(canonical.Blocks)-1)
+	}
+}
