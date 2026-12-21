@@ -169,6 +169,18 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 			if cmp < 0 || (cmp == 0 && candidate.Blocks[len(candidate.Blocks)-1].Hash >= old.Blocks[len(old.Blocks)-1].Hash) {
 				return nil
 			}
+			// Once the local canonical chain contains EVM history, every
+			// winning BTC branch must pass through the paired-state coordinator,
+			// even when the candidate branch itself carries no EVM payload.
+			// Otherwise a native-only reorg could advance BTC while leaving the
+			// durable EVM HEAD pinned to an orphaned parent.
+			canonicalHasEVM := false
+			for _, block := range old.Blocks {
+				if block.EVM != nil {
+					canonicalHasEVM = true
+					break
+				}
+			}
 			hasEVM := false
 			for _, block := range branch {
 				if block.EVM != nil {
@@ -177,7 +189,7 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 				}
 			}
 			if n.OnEVMBranch == nil {
-				if hasEVM {
+				if canonicalHasEVM || hasEVM {
 					return errors.New("EVM branch rejected: atomic branch execution is not configured")
 				}
 				return nil
