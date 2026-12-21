@@ -505,3 +505,34 @@ func TestP2PInvokesConfiguredPairedCoordinatorForNativeOnlyBranch(t *testing.T) 
 		t.Fatalf("paired native branch mismatch: callback calls=%d height=%d", calls, len(local.Blocks)-1)
 	}
 }
+
+
+func TestP2PRejectsNativeOnlyWinningReorgAfterCanonicalEVMActivation(t *testing.T) {
+	local := core.NewGenesis(1)
+	// Model an already-activated canonical history. The EVM marker is
+	// intentionally attached to the existing local history; the peer's
+	// heavier branch below contains only native BTC blocks.
+	local.Blocks[0].EVM = &core.EVMBlockCommitment{Version: 1}
+	before, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remote := core.NewGenesis(1)
+	for i := 0; i < 2; i++ {
+		if _, err := remote.MineAt("native-only-peer", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := New("127.0.0.1:0", local, nil)
+	if err := n.acceptChain(remote); err == nil {
+		t.Fatal("native-only winning branch was accepted after canonical EVM activation without paired coordinator")
+	}
+	after, err := json.Marshal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("rejected native-only reorganization changed canonical BTC/EVM history")
+	}
+}
