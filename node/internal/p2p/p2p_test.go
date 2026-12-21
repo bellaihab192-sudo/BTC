@@ -520,7 +520,7 @@ func TestP2PRejectsNativeOnlyWinningReorgAfterCanonicalEVMActivation(t *testing.
 
 	remote := core.NewGenesis(1)
 	for i := 0; i < 2; i++ {
-		if _, err := remote.MineAt("native-only-peer", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
+		if _, err := remote.MineAt("btc-native-only-peer", nil, remote.Blocks[len(remote.Blocks)-1].Timestamp+1); err != nil {
 			t.Fatal(err)
 		}
 	}
