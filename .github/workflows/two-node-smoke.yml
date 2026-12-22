@@ -97,5 +97,22 @@ jobs:
             sleep 1
           done
           test "$height_after_gossip" -gt "$height_before_gossip"
+          tip_a="$(curl -fsS http://127.0.0.1:18339/chain | jq -r '.blocks[-1].hash')"
+          tip_b="$(curl -fsS http://127.0.0.1:18341/chain | jq -r '.blocks[-1].hash')"
+          test "$tip_a" = "$tip_b"
           curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
-          echo "PASS: initial sync, matching genesis, restart persistence, and bidirectional peer registration with A-to-B block propagation. Height B: $height_after_gossip."
+
+          height_before_reverse="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18341/api/v1/mining/start >/dev/null
+          height_after_reverse="$height_before_reverse"
+          for i in $(seq 1 60); do
+            height_after_reverse="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+            if [ "$height_after_reverse" -gt "$height_before_reverse" ]; then break; fi
+            sleep 1
+          done
+          test "$height_after_reverse" -gt "$height_before_reverse"
+          tip_a="$(curl -fsS http://127.0.0.1:18339/chain | jq -r '.blocks[-1].hash')"
+          tip_b="$(curl -fsS http://127.0.0.1:18341/chain | jq -r '.blocks[-1].hash')"
+          test "$tip_a" = "$tip_b"
+          curl -fsS -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
+          echo "PASS: initial sync, matching genesis, restart persistence, bidirectional block propagation, and matching canonical tip hashes. Final height: $height_after_reverse."
