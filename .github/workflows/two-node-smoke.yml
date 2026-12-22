@@ -33,7 +33,7 @@ jobs:
           test -n "$miner_address"
           /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 >/tmp/btc-two-node/node-a.log 2>&1 &
           node_a_pid=$!
-          trap 'kill "$node_a_pid" "${node_b_pid:-}" 2>/dev/null || true' EXIT
+          trap 'kill "$node_a_pid" "${node_b_pid:-}" "${node_c_pid:-}" "${node_d_pid:-}" 2>/dev/null || true' EXIT
           for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
             sleep 1
@@ -115,4 +115,66 @@ jobs:
           tip_b="$(curl -fsS http://127.0.0.1:18341/chain | jq -r '.blocks[-1].hash')"
           test "$tip_a" = "$tip_b"
           curl -fsS -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
-          echo "PASS: initial sync, matching genesis, restart persistence, bidirectional block propagation, and matching canonical tip hashes. Final height: $height_after_reverse."
+          # Build two independent forks from the same Genesis using two real node processes.
+          mkdir -p /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 >/tmp/btc-two-node/fork-a.log 2>&1 &
+          node_c_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18344/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18344/health >/dev/null
+          /tmp/btc-node -data /tmp/btc-two-node/fork-b -listen 127.0.0.1:18343 -rpc 127.0.0.1:18345 >/tmp/btc-two-node/fork-b.log 2>&1 &
+          node_d_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18345/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18345/health >/dev/null
+
+          genesis_c="$(curl -fsS http://127.0.0.1:18344/api/v1/network/identity | jq -r '.genesis_hash')"
+          genesis_d="$(curl -fsS http://127.0.0.1:18345/api/v1/network/identity | jq -r '.genesis_hash')"
+          test "$genesis_c" = "$genesis_d"
+
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18344/api/v1/mining/start >/dev/null
+          fork_a_height=0
+          for i in $(seq 1 60); do
+            fork_a_height="$(curl -fsS http://127.0.0.1:18344/chain | jq '.blocks | length - 1')"
+            if [ "$fork_a_height" -ge 1 ]; then break; fi
+            sleep 1
+          done
+          test "$fork_a_height" -eq 1
+          curl -fsS -X POST http://127.0.0.1:18344/api/v1/mining/stop >/dev/null
+
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18345/api/v1/mining/start >/dev/null
+          fork_b_height=0
+          for i in $(seq 1 60); do
+            fork_b_height="$(curl -fsS http://127.0.0.1:18345/chain | jq '.blocks | length - 1')"
+            if [ "$fork_b_height" -ge 2 ]; then break; fi
+            sleep 1
+          done
+          test "$fork_b_height" -eq 2
+          curl -fsS -X POST http://127.0.0.1:18345/api/v1/mining/stop >/dev/null
+
+          fork_a_tip="$(curl -fsS http://127.0.0.1:18344/chain | jq -r '.blocks[-1].hash')"
+          fork_b_tip="$(curl -fsS http://127.0.0.1:18345/chain | jq -r '.blocks[-1].hash')"
+          test "$fork_a_tip" != "$fork_b_tip"
+
+          # Restart node C with node D as its peer; its authenticated initial sync
+          # must replace the shorter, divergent local branch with D's heavier branch.
+          kill "$node_c_pid"
+          wait "$node_c_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
+          node_c_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18344/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18344/health >/dev/null
+          adopted_tip="$(curl -fsS http://127.0.0.1:18344/chain | jq -r '.blocks[-1].hash')"
+          adopted_height="$(curl -fsS http://127.0.0.1:18344/chain | jq '.blocks | length - 1')"
+          test "$adopted_height" -eq "$fork_b_height"
+          test "$adopted_tip" = "$fork_b_tip"
+          echo "PASS: independent-process competing-branch reorg. Node C replaced its divergent height-$fork_a_height tip with node D's heavier height-$fork_b_height chain."
+
+          echo "PASS: initial sync, matching genesis, restart persistence, bidirectional block propagation, matching canonical tip hashes, and two-process competing-branch reorg. Final height: $height_after_reverse."
