@@ -151,6 +151,9 @@ func main() {
 			log.Printf("initial peer sync: %v", e)
 		}
 	}
+	if *peer != "" {
+		node.MaintainPeer(*peer, 15*time.Second)
+	}
 	journal, err := bridgejournal.Open(filepath.Join(*data, "gross-chain-journal.json"), core.NetworkID, c.Blocks[0].Hash)
 	if err != nil {
 		log.Fatalf("open GROSS CHAIN event journal: %v", err)
