@@ -30,7 +30,9 @@ jobs:
           grep -RIniE 'testnet|regtest|signet' --include='*.go' --include='*.json' --include='*.yaml' --include='*.yml' --include='*.toml' --include='*.conf' . || true
           echo "=== Mainnet identity ==="
           grep -nE 'network_id|status|genesis_hash|reserve' network/mainnet-candidate.json
-          grep -n 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
+          grep -n 'networkRuntimeSnapshot' cmd/node/main.go
+          grep -n 'mainnet_verification_required' cmd/node/main.go
+          ! grep -n 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
           echo "=== Launch gate ==="
           cat ops/FINAL_LAUNCH_GATE.md
           echo "=== Source validation ==="

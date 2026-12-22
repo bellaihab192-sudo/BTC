@@ -151,6 +151,35 @@ func main() {
 			log.Printf("initial peer sync: %v", e)
 		}
 	}
+
+	// Derive public network diagnostics from the live canonical node state.
+	// A configured/remembered peer is not proof of a live connection or sync.
+	networkRuntimeSnapshot := func() map[string]any {
+		node.Mu.Lock()
+		defer node.Mu.Unlock()
+		height := len(c.Blocks) - 1
+		tipHash := ""
+		genesisHash := ""
+		chainWork := ""
+		if height >= 0 {
+			tipHash = c.Blocks[height].Hash
+			genesisHash = c.Blocks[0].Hash
+			chainWork = c.ChainWork().String()
+		}
+		return map[string]any{
+			"network_status": "mainnet_verification_required",
+			"network_id": core.NetworkID,
+			"genesis_hash": genesisHash,
+			"height": height,
+			"tip_hash": tipHash,
+			"chain_work": chainWork,
+			"difficulty": c.Difficulty,
+			"peer_registry_count": len(node.Peers),
+			"peer_liveness_verified": false,
+			"sync_verified": false,
+			"activation_eligible": false,
+		}
+	}
 	journal, err := bridgejournal.Open(filepath.Join(*data, "gross-chain-journal.json"), core.NetworkID, c.Blocks[0].Hash)
 	if err != nil {
 		log.Fatalf("open GROSS CHAIN event journal: %v", err)
@@ -787,12 +816,29 @@ func main() {
 	})
 	mux.HandleFunc("/api/v1/network/identity", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
-			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
-			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_genesis_v10_candidate_not_launched",
-		})
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
+		state := networkRuntimeSnapshot()
+		state["chain_id"] = core.NetworkID
+		state["asset_id"] = core.AssetID
+		state["symbol"] = core.Symbol
+		state["address_prefix"] = core.AddressPrefix
+		state["decimals"] = 8
+		state["max_supply_base_units"] = core.MaxSupply
+		state["halving_interval_blocks"] = core.HalvingInterval
+		state["proof_of_work"] = "double_sha256"
+		json.NewEncoder(w).Encode(state)
+	})
+	mux.HandleFunc("/api/v1/node/network-status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
+		json.NewEncoder(w).Encode(networkRuntimeSnapshot())
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"status": "development-node-ok"})
@@ -923,7 +969,7 @@ func main() {
 		mempoolMu.Lock()
 		count := len(mempool)
 		mempoolMu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"count": count, "persistence": "disk", "file": "mempool.json", "validation_on_restart": true, "network_status": "candidate_node"})
+		json.NewEncoder(w).Encode(map[string]any{"count": count, "persistence": "disk", "file": "mempool.json", "validation_on_restart": true, "network_status": networkRuntimeSnapshot()["network_status"]})
 	})
 	// Automatic mining runs in the background after one explicit wallet action.
 	// Only the public payout address is sent; wallet private keys stay in-browser.

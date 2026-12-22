@@ -193,6 +193,36 @@ func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 		t.Fatal("valid peer was not registered")
 	}
 }
+func TestSyncRejectsPeerWithWrongGenesisHandshake(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var hello Message
+		if json.NewDecoder(conn).Decode(&hello) != nil {
+			return
+		}
+		_ = json.NewEncoder(conn).Encode(Message{
+			Type: "handshake_ack", NetworkID: core.NetworkID,
+			GenesisHash: "different-genesis-hash", Protocol: ProtocolVersion, Accepted: true,
+		})
+	}()
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	if err := n.Sync(listener.Addr().String()); err == nil {
+		t.Fatal("expected wrong-genesis handshake to be rejected")
+	}
+	if n.Peers[listener.Addr().String()] {
+		t.Fatal("wrong-genesis peer was registered")
+	}
+}
+
 func TestSyncRejectsPeerWithWrongNetworkHandshake(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

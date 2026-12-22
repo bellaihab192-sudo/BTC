@@ -30,6 +30,8 @@ jobs:
           test -x /tmp/btc-node
       - name: Confirm launch identity remains explicitly non-production
         run: |
-          grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
+          grep -q 'networkRuntimeSnapshot' cmd/node/main.go
+          grep -q 'mainnet_verification_required' cmd/node/main.go
+          ! grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
           grep -q 'mainnet_genesis_v10_candidate_not_launched' network/mainnet-candidate.json
           grep -q 'NO-GO for public mainnet' ops/FINAL_LAUNCH_GATE.md
