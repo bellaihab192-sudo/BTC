@@ -964,12 +964,14 @@ func main() {
 		defer miningMu.Unlock()
 		node.Mu.Lock()
 		height := len(c.Blocks) - 1
+		tipHash := ""
+		if len(c.Blocks) > 0 { tipHash = c.Blocks[len(c.Blocks)-1].Hash }
 		nextReward := core.Reward(uint64(len(c.Blocks)))
 		node.Mu.Unlock()
 		return map[string]any{
 			"network_id": core.NetworkID, "running": miningRunning,
 			"address": miningAddress, "blocks_mined_this_session": miningBlocks,
-			"last_error": miningLastError, "height": height,
+			"last_error": miningLastError, "height": height, "tip_hash": tipHash,
 			"next_reward_base_units": nextReward,
 			"genesis_reserve_ready":  genesisReserveReady(),
 		}
