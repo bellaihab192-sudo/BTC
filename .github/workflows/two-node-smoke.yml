@@ -139,27 +139,29 @@ jobs:
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18344/api/v1/mining/start >/dev/null
           fork_a_mined=0
           for i in $(seq 1 600); do
-            fork_a_mined="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status | jq '.blocks_mined_this_session')"
+            fork_a_mined="$(grep -c 'automatic mining:' /tmp/btc-two-node/fork-a.log || true)"
             if [ "$fork_a_mined" -ge 1 ]; then break; fi
             sleep 0.1
           done
+          test "$fork_a_mined" -ge 1
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18344/api/v1/mining/stop >/dev/null
-          fork_a_height="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status | jq '.height')"
+          fork_a_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
           test "$fork_a_height" -eq 1
 
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18345/api/v1/mining/start >/dev/null
           fork_b_mined=0
           for i in $(seq 1 600); do
-            fork_b_mined="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/api/v1/mining/status | jq '.blocks_mined_this_session')"
+            fork_b_mined="$(grep -c 'automatic mining:' /tmp/btc-two-node/fork-b.log || true)"
             if [ "$fork_b_mined" -ge 2 ]; then break; fi
             sleep 0.1
           done
+          test "$fork_b_mined" -ge 2
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18345/api/v1/mining/stop >/dev/null
-          fork_b_height="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/api/v1/mining/status | jq '.height')"
+          fork_b_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-b/chain.json)"
           test "$fork_b_height" -eq 2
 
-          fork_a_tip="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status | jq -r '.tip_hash')"
-          fork_b_tip="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/api/v1/mining/status | jq -r '.tip_hash')"
+          fork_a_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
+          fork_b_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-b/chain.json)"
           test "$fork_a_tip" != "$fork_b_tip"
 
           # Restart node C with node D as its peer; its authenticated initial sync
@@ -173,8 +175,8 @@ jobs:
             sleep 1
           done
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null
-          adopted_tip="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status | jq -r '.tip_hash')"
-          adopted_height="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status | jq '.height')"
+          adopted_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
+          adopted_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
           test "$adopted_height" -eq "$fork_b_height"
           test "$adopted_tip" = "$fork_b_tip"
           echo "PASS: independent-process competing-branch reorg. Node C replaced its divergent height-$fork_a_height tip with node D's heavier height-$fork_b_height chain."
