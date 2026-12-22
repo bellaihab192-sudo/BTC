@@ -115,15 +115,42 @@ jobs:
           tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
           test "$tip_a" = "$tip_b"
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
-          # Build two independent forks from the same Genesis using two real node processes.
-          mkdir -p /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
-          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 >/tmp/btc-two-node/fork-a.log 2>&1 &
-          node_c_pid=$!
-          for i in $(seq 1 40); do
-            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null
+          # Generate two independently mined, valid forks from the canonical Genesis.
+          # The processes below load these distinct durable chain files and exchange them over P2P.
+          mkdir -p .ci /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
+          cat > .ci/genforks.go <<'GO'
+          package main
+
+          import (
+            "log"
+            "os"
+
+            "bitcoin-core-v3/internal/core"
+            "bitcoin-core-v3/internal/store"
+          )
+
+          func main() {
+            if len(os.Args) != 4 { log.Fatal("usage: genforks <miner-address> <fork-a-dir> <fork-b-dir>") }
+            miner := os.Args[1]
+            a := core.NewGenesis(12)
+            if _, err := a.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if err := store.Save(os.Args[2] + "/chain.json", a); err != nil { log.Fatal(err) }
+            b := core.NewGenesis(12)
+            if _, err := b.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if _, err := b.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if err := store.Save(os.Args[3] + "/chain.json", b); err != nil { log.Fatal(err) }
+          }
+          GO
+          go run ./.ci/genforks.go "$miner_address" /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
+          fork_a_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
+          fork_b_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-b/chain.json)"
+          fork_a_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
+          fork_b_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-b/chain.json)"
+          test "$fork_a_height" -eq 1
+          test "$fork_b_height" -eq 2
+          test "$fork_a_tip" != "$fork_b_tip"
+
+          # Start two distinct node processes against their own persisted forks.
           /tmp/btc-node -data /tmp/btc-two-node/fork-b -listen 127.0.0.1:18343 -rpc 127.0.0.1:18345 >/tmp/btc-two-node/fork-b.log 2>&1 &
           node_d_pid=$!
           for i in $(seq 1 40); do
@@ -131,50 +158,25 @@ jobs:
             sleep 1
           done
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/health >/dev/null
-
-          genesis_c="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/network/identity | jq -r '.genesis_hash')"
-          genesis_d="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/api/v1/network/identity | jq -r '.genesis_hash')"
-          test "$genesis_c" = "$genesis_d"
-
-          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18344/api/v1/mining/start >/dev/null
-          fork_a_mined=0
-          for i in $(seq 1 600); do
-            fork_a_mined="$(grep -c 'automatic mining:' /tmp/btc-two-node/fork-a.log || true)"
-            if [ "$fork_a_mined" -ge 1 ]; then break; fi
-            sleep 0.1
-          done
-          test "$fork_a_mined" -ge 1
-          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18344/api/v1/mining/stop >/dev/null
-          fork_a_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
-          test "$fork_a_height" -eq 1
-
-          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18345/api/v1/mining/start >/dev/null
-          fork_b_mined=0
-          for i in $(seq 1 600); do
-            fork_b_mined="$(grep -c 'automatic mining:' /tmp/btc-two-node/fork-b.log || true)"
-            if [ "$fork_b_mined" -ge 2 ]; then break; fi
-            sleep 0.1
-          done
-          test "$fork_b_mined" -ge 2
-          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18345/api/v1/mining/stop >/dev/null
-          fork_b_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-b/chain.json)"
-          test "$fork_b_height" -eq 2
-
-          fork_a_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
-          fork_b_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-b/chain.json)"
-          test "$fork_a_tip" != "$fork_b_tip"
-
-          # Restart node C with node D as its peer; its authenticated initial sync
-          # must replace the shorter, divergent local branch with D's heavier branch.
-          kill "$node_c_pid"
-          wait "$node_c_pid" || true
-          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 >/tmp/btc-two-node/fork-a.log 2>&1 &
           node_c_pid=$!
           for i in $(seq 1 40); do
             if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null; then break; fi
             sleep 1
           done
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null
+
+          # Restart C with D as its configured peer. Successful initial sync must
+          # validate and adopt D's heavier competing branch, then persist it.
+          kill "$node_c_pid"
+          wait "$node_c_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
+          node_c_pid=$!
+          for i in $(seq 1 40); do
+            if grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log; then break; fi
+            sleep 1
+          done
+          grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log
           adopted_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
           adopted_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
           test "$adopted_height" -eq "$fork_b_height"
