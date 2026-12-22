@@ -156,8 +156,12 @@ func TestSyncDoesNotRegisterPeerWhenItsChainIsRejected(t *testing.T) {
 	if err := n.Sync(listener.Addr().String()); err == nil {
 		t.Fatal("expected Sync to report rejected peer chain")
 	}
-	if n.Peers[listener.Addr().String()] {
+	peerAddr := listener.Addr().String()
+	if n.Peers[peerAddr] {
 		t.Fatal("rejected peer was incorrectly registered")
+	}
+	if _, ok := n.PeerLastSeen[peerAddr]; ok {
+		t.Fatal("rejected peer incorrectly refreshed last-seen timestamp")
 	}
 }
 func TestStatusReportsCanonicalTipAndKnownPeers(t *testing.T) {
@@ -226,8 +230,15 @@ func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	if err := n.Sync(listener.Addr().String()); err != nil {
 		t.Fatalf("valid peer sync failed: %v", err)
 	}
-	if !n.Peers[listener.Addr().String()] {
+	peerAddr := listener.Addr().String()
+	if !n.Peers[peerAddr] {
 		t.Fatal("valid peer was not registered")
+	}
+	if _, ok := n.PeerLastSeen[peerAddr]; !ok {
+		t.Fatal("successful authenticated sync did not record peer last-seen timestamp")
+	}
+	if got := n.Status().ActivePeerCount; got != 1 {
+		t.Fatalf("expected one recently reachable peer after successful sync, got %d", got)
 	}
 }
 func TestSyncRejectsPeerWithWrongNetworkHandshake(t *testing.T) {
