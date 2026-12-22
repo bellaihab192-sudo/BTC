@@ -176,6 +176,27 @@ func TestStatusReportsCanonicalTipAndKnownPeers(t *testing.T) {
 	}
 }
 
+func TestMaintainPeerRetriesSyncAfterStartup(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	addr := probe.Addr().String()
+	_ = probe.Close()
+
+	remote := New(addr, core.NewGenesis(1), nil)
+	if err := remote.Listen(); err != nil { t.Fatal(err) }
+	local := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	local.MaintainPeer(addr, 10*time.Millisecond)
+
+	deadline := time.After(2 * time.Second)
+	for {
+		if local.Status().PeerCount == 1 { break }
+		select {
+		case <-deadline: t.Fatal("periodic peer maintenance did not establish authenticated sync")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	local := core.NewGenesis(1)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
