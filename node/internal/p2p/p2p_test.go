@@ -160,6 +160,22 @@ func TestSyncDoesNotRegisterPeerWhenItsChainIsRejected(t *testing.T) {
 		t.Fatal("rejected peer was incorrectly registered")
 	}
 }
+func TestStatusReportsCanonicalTipAndKnownPeers(t *testing.T) {
+	chain := core.NewGenesis(1)
+	n := New("127.0.0.1:0", chain, nil)
+	n.AddPeer("127.0.0.1:18338")
+	status := n.Status()
+	if status.NetworkID != core.NetworkID || status.GenesisHash != chain.Blocks[0].Hash {
+		t.Fatalf("status identity mismatch: %+v", status)
+	}
+	if status.Height != 0 || status.TipHash != chain.Blocks[0].Hash {
+		t.Fatalf("status tip mismatch: %+v", status)
+	}
+	if status.PeerCount != 1 || len(status.Peers) != 1 || status.Peers[0] != "127.0.0.1:18338" {
+		t.Fatalf("status peers mismatch: %+v", status)
+	}
+}
+
 func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	local := core.NewGenesis(1)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
