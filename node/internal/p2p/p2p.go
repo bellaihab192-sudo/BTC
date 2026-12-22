@@ -256,6 +256,23 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	}
 	return nil
 }
+// MaintainPeer periodically re-authenticates and synchronizes a configured peer.
+// This keeps a node from remaining permanently isolated after a startup race or
+// a temporary network interruption.
+func (n *Node) MaintainPeer(addr string, interval time.Duration) {
+	if !validPeerAddress(addr) { log.Printf("P2P V31 maintenance skipped invalid peer address=%q", addr); return }
+	if interval <= 0 { interval = 15 * time.Second }
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := n.Sync(addr); err != nil {
+				log.Printf("P2P V31 periodic sync failed peer=%s err=%v", addr, err)
+			}
+		}
+	}()
+}
+
 func (n *Node) Sync(addr string) error {
 	// A public TCP proxy can reset connections briefly while its target
 	// container is becoming ready. Retry the complete authenticated exchange.
