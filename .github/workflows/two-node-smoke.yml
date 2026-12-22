@@ -4,6 +4,8 @@ on:
     paths:
       - "node/**"
       - ".github/workflows/two-node-smoke.yml"
+      - ".github/workflows/validate-node-source.yml"
+      - ".github/workflows/audit-legacy-network.yml"
   workflow_dispatch:
 permissions:
   contents: read
