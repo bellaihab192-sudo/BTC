@@ -112,4 +112,20 @@ jobs:
           test "$(printf '%s' "$status_a" | jq -r '.tip_hash')" = "$(printf '%s' "$status_b" | jq -r '.tip_hash')"
           test "$(printf '%s' "$status_a" | jq -r '.chain_work')" = "$(printf '%s' "$status_b" | jq -r '.chain_work')"
           curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
-          echo "PASS: initial sync, matching genesis, restart persistence, and bidirectional peer registration with A-to-B block propagation. Height B: $height_after_gossip."
+
+          # Prove actual block propagation in the reverse direction (B -> A).
+          height_a_before_reverse="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18341/api/v1/mining/start >/dev/null
+          height_a_after_reverse="$height_a_before_reverse"
+          for i in $(seq 1 60); do
+            height_a_after_reverse="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+            if [ "$height_a_after_reverse" -gt "$height_a_before_reverse" ]; then break; fi
+            sleep 1
+          done
+          test "$height_a_after_reverse" -gt "$height_a_before_reverse"
+          status_a="$(curl -fsS http://127.0.0.1:18339/api/v1/node/network-status)"
+          status_b="$(curl -fsS http://127.0.0.1:18341/api/v1/node/network-status)"
+          test "$(printf '%s' "$status_a" | jq -r '.tip_hash')" = "$(printf '%s' "$status_b" | jq -r '.tip_hash')"
+          test "$(printf '%s' "$status_a" | jq -r '.chain_work')" = "$(printf '%s' "$status_b" | jq -r '.chain_work')"
+          curl -fsS -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
+          echo "PASS: initial sync, matching genesis, restart persistence, and actual block propagation A-to-B and B-to-A. Final height: $height_a_after_reverse."
