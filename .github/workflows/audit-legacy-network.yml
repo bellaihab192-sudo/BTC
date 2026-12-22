@@ -1,4 +1,4 @@
-name: Audit canonical network configuration
+name: Audit canonical V31 network configuration
 on:
   push:
     paths:
@@ -19,20 +19,19 @@ jobs:
         with:
           go-version: "1.22.x"
           cache-dependency-path: node/go.mod
-      - name: Resolve and lock the pinned Geth dependency graph
+      - name: Resolve pinned Go dependency graph
         run: go mod tidy
-      - name: Audit canonical source network identity and launch gates
+      - name: Audit canonical V31 source and launch state
         run: |
           set -euo pipefail
           test -f cmd/node/main.go
-          test -f network/mainnet-candidate.json
+          test -f internal/p2p/p2p.go
+          grep -q 'mainnet_verification_required' cmd/node/main.go
+          ! grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
           echo "=== Runtime network identifiers ==="
-          grep -RIniE 'testnet|regtest|signet' --include='*.go' --include='*.json' --include='*.yaml' --include='*.yml' --include='*.toml' --include='*.conf' . || true
-          echo "=== Mainnet identity ==="
-          grep -nE 'network_id|status|genesis_hash|reserve' network/mainnet-candidate.json
-          grep -n 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
-          echo "=== Launch gate ==="
-          cat ops/FINAL_LAUNCH_GATE.md
+          grep -RIniE 'testnet|regtest|signet' --include='*.go' . || true
+          echo "=== V31 status endpoint ==="
+          grep -q '"/api/v1/node/status"' cmd/node/main.go
           echo "=== Source validation ==="
           go test ./cmd/node ./internal/...
           go vet ./cmd/node ./internal/...

@@ -4,6 +4,10 @@ on:
     paths:
       - "node/**"
       - ".github/workflows/two-node-smoke.yml"
+  pull_request:
+    paths:
+      - "node/**"
+      - ".github/workflows/two-node-smoke.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,69 +37,143 @@ jobs:
           test -n "$miner_address"
           /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 >/tmp/btc-two-node/node-a.log 2>&1 &
           node_a_pid=$!
-          trap 'kill "$node_a_pid" "${node_b_pid:-}" 2>/dev/null || true' EXIT
+          trap 'status=$?; kill "$node_a_pid" "${node_b_pid:-}" "${node_c_pid:-}" "${node_d_pid:-}" 2>/dev/null || true; if [ "$status" -ne 0 ]; then for f in /tmp/btc-two-node/*.log; do echo "===== $f ====="; cat "$f"; done; fi; exit "$status"' EXIT
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/health >/dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:18339/health >/dev/null
-          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/health >/dev/null
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start
           height_a=0
           for i in $(seq 1 60); do
-            height_a="$(curl -fsS http://127.0.0.1:18339/chain | jq '.blocks | length - 1')"
+            height_a="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq '.height')"
             if [ "$height_a" -ge 1 ]; then break; fi
             sleep 1
           done
           test "$height_a" -ge 1
-          curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
           /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 -peer 127.0.0.1:18338 >/tmp/btc-two-node/node-b.log 2>&1 &
           node_b_pid=$!
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/health >/dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:18341/health >/dev/null
-          height_b="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/health >/dev/null
+          height_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq '.height')"
           test "$height_b" -ge "$height_a"
-          genesis_a="$(curl -fsS http://127.0.0.1:18339/api/v1/network/identity | jq -r '.genesis_hash')"
-          genesis_b="$(curl -fsS http://127.0.0.1:18341/api/v1/network/identity | jq -r '.genesis_hash')"
+          genesis_a="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/network/identity | jq -r '.genesis_hash')"
+          genesis_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/network/identity | jq -r '.genesis_hash')"
           test "$genesis_a" = "$genesis_b"
           kill "$node_b_pid"
           wait "$node_b_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 >/tmp/btc-two-node/node-b-restart.log 2>&1 &
           node_b_pid=$!
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/health >/dev/null; then break; fi
             sleep 1
           done
-          height_after_restart="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+          height_after_restart="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq '.height')"
           test "$height_after_restart" -eq "$height_b"
           kill "$node_b_pid"
           wait "$node_b_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 -peer 127.0.0.1:18338 >/tmp/btc-two-node/node-b-peer.log 2>&1 &
           node_b_pid=$!
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18341/health >/dev/null; then break; fi
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/health >/dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:18341/health >/dev/null
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/health >/dev/null
           kill "$node_a_pid"
           wait "$node_a_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 -peer 127.0.0.1:18340 >/tmp/btc-two-node/node-a-peer.log 2>&1 &
           node_a_pid=$!
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/health >/dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:18339/health >/dev/null
-          height_before_gossip="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
-          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start >/dev/null
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/health >/dev/null
+          height_before_gossip="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq '.height')"
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18339/api/v1/mining/start >/dev/null
           height_after_gossip="$height_before_gossip"
           for i in $(seq 1 60); do
-            height_after_gossip="$(curl -fsS http://127.0.0.1:18341/chain | jq '.blocks | length - 1')"
+            height_after_gossip="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq '.height')"
             if [ "$height_after_gossip" -gt "$height_before_gossip" ]; then break; fi
             sleep 1
           done
           test "$height_after_gossip" -gt "$height_before_gossip"
-          curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
-          echo "PASS: initial sync, matching genesis, restart persistence, and bidirectional peer registration with A-to-B block propagation. Height B: $height_after_gossip."
+          tip_a="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq -r '.tip_hash')"
+          tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
+          test "$tip_a" = "$tip_b"
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+
+          height_before_reverse="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq '.height')"
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18341/api/v1/mining/start >/dev/null
+          height_after_reverse="$height_before_reverse"
+          for i in $(seq 1 60); do
+            height_after_reverse="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq '.height')"
+            if [ "$height_after_reverse" -gt "$height_before_reverse" ]; then break; fi
+            sleep 1
+          done
+          test "$height_after_reverse" -gt "$height_before_reverse"
+          tip_a="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq -r '.tip_hash')"
+          tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
+          test "$tip_a" = "$tip_b"
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
+          mkdir -p .ci /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
+          cat > .ci/genforks.go <<'GO'
+          package main
+          import (
+            "log"
+            "os"
+            "bitcoin-core-v3/internal/core"
+            "bitcoin-core-v3/internal/store"
+          )
+          func main() {
+            if len(os.Args) != 4 { log.Fatal("usage: genforks <miner-address> <fork-a-dir> <fork-b-dir>") }
+            miner := os.Args[1]
+            a := core.NewGenesis(12)
+            if _, err := a.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if err := store.Save(os.Args[2] + "/chain.json", a); err != nil { log.Fatal(err) }
+            b := core.NewGenesis(12)
+            if _, err := b.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if _, err := b.Mine(miner, nil); err != nil { log.Fatal(err) }
+            if err := store.Save(os.Args[3] + "/chain.json", b); err != nil { log.Fatal(err) }
+          }
+          GO
+          go run ./.ci/genforks.go "$miner_address" /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
+          fork_a_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
+          fork_b_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-b/chain.json)"
+          fork_a_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
+          fork_b_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-b/chain.json)"
+          test "$fork_a_height" -eq 1
+          test "$fork_b_height" -eq 2
+          test "$fork_a_tip" != "$fork_b_tip"
+          /tmp/btc-node -data /tmp/btc-two-node/fork-b -listen 127.0.0.1:18343 -rpc 127.0.0.1:18345 >/tmp/btc-two-node/fork-b.log 2>&1 &
+          node_d_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18345/health >/dev/null
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 >/tmp/btc-two-node/fork-a.log 2>&1 &
+          node_c_pid=$!
+          for i in $(seq 1 40); do
+            if curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null
+          kill "$node_c_pid"
+          wait "$node_c_pid" || true
+          /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
+          node_c_pid=$!
+          for i in $(seq 1 40); do
+            if grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log; then break; fi
+            sleep 1
+          done
+          grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log
+          adopted_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
+          adopted_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
+          test "$adopted_height" -eq "$fork_b_height"
+          test "$adopted_tip" = "$fork_b_tip"
+          echo "PASS: independent-process competing-branch reorg. Node C replaced its divergent height-$fork_a_height tip with node D's heavier height-$fork_b_height chain."
+          echo "PASS: initial sync, matching genesis, restart persistence, bidirectional block propagation, matching canonical tip hashes, and two-process competing-branch reorg. Final height: $height_after_reverse."

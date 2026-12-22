@@ -156,10 +156,51 @@ func TestSyncDoesNotRegisterPeerWhenItsChainIsRejected(t *testing.T) {
 	if err := n.Sync(listener.Addr().String()); err == nil {
 		t.Fatal("expected Sync to report rejected peer chain")
 	}
-	if n.Peers[listener.Addr().String()] {
+	peerAddr := listener.Addr().String()
+	if n.Peers[peerAddr] {
 		t.Fatal("rejected peer was incorrectly registered")
 	}
+	if _, ok := n.PeerLastSeen[peerAddr]; ok {
+		t.Fatal("rejected peer incorrectly refreshed last-seen timestamp")
+	}
 }
+func TestStatusReportsCanonicalTipAndKnownPeers(t *testing.T) {
+	chain := core.NewGenesis(1)
+	n := New("127.0.0.1:0", chain, nil)
+	n.AddPeer("127.0.0.1:18338")
+	status := n.Status()
+	if status.NetworkID != core.NetworkID || status.GenesisHash != chain.Blocks[0].Hash {
+		t.Fatalf("status identity mismatch: %+v", status)
+	}
+	if status.Height != 0 || status.TipHash != chain.Blocks[0].Hash {
+		t.Fatalf("status tip mismatch: %+v", status)
+	}
+	if status.PeerCount != 1 || len(status.Peers) != 1 || status.Peers[0] != "127.0.0.1:18338" {
+		t.Fatalf("status peers mismatch: %+v", status)
+	}
+}
+
+func TestMaintainPeerRetriesSyncAfterStartup(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	addr := probe.Addr().String()
+	_ = probe.Close()
+
+	remote := New(addr, core.NewGenesis(1), nil)
+	if err := remote.Listen(); err != nil { t.Fatal(err) }
+	local := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	local.MaintainPeer(addr, 10*time.Millisecond)
+
+	deadline := time.After(2 * time.Second)
+	for {
+		if local.Status().PeerCount == 1 { break }
+		select {
+		case <-deadline: t.Fatal("periodic peer maintenance did not establish authenticated sync")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	local := core.NewGenesis(1)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -189,8 +230,15 @@ func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	if err := n.Sync(listener.Addr().String()); err != nil {
 		t.Fatalf("valid peer sync failed: %v", err)
 	}
-	if !n.Peers[listener.Addr().String()] {
+	peerAddr := listener.Addr().String()
+	if !n.Peers[peerAddr] {
 		t.Fatal("valid peer was not registered")
+	}
+	if _, ok := n.PeerLastSeen[peerAddr]; !ok {
+		t.Fatal("successful authenticated sync did not record peer last-seen timestamp")
+	}
+	if got := n.Status().ActivePeerCount; got != 1 {
+		t.Fatalf("expected one recently reachable peer after successful sync, got %d", got)
 	}
 }
 func TestSyncRejectsPeerWithWrongNetworkHandshake(t *testing.T) {
@@ -396,5 +444,26 @@ func TestTwoNodesRegisterAndRelayTransactionsBothWays(t *testing.T) {
 		if got.ID != txBA.ID { t.Fatalf("A received %q, want %q", got.ID, txBA.ID) }
 	case <-time.After(2*time.Second):
 		t.Fatal("A did not receive B transaction")
+	}
+}
+
+func TestStatusSeparatesKnownPeersFromFreshAuthenticatedSyncs(t *testing.T) {
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	n.AddPeer("127.0.0.1:18338")
+	n.Mu.Lock()
+	n.PeerLastSeen["127.0.0.1:18338"] = time.Now().Add(-2 * PeerFreshnessWindow)
+	n.Peers["127.0.0.1:18339"] = true
+	n.PeerLastSeen["127.0.0.1:18339"] = time.Now().UTC()
+	n.Mu.Unlock()
+
+	status := n.Status()
+	if status.PeerCount != 2 {
+		t.Fatalf("expected two known peers, got %+v", status)
+	}
+	if status.ActivePeerCount != 1 {
+		t.Fatalf("expected only one fresh peer, got %+v", status)
+	}
+	if _, ok := status.PeerLastSeen["127.0.0.1:18338"]; !ok {
+		t.Fatal("expected last-seen timestamp for stale known peer")
 	}
 }

@@ -151,6 +151,9 @@ func main() {
 			log.Printf("initial peer sync: %v", e)
 		}
 	}
+	if *peer != "" {
+		node.MaintainPeer(*peer, 15*time.Second)
+	}
 	journal, err := bridgejournal.Open(filepath.Join(*data, "gross-chain-journal.json"), core.NetworkID, c.Blocks[0].Hash)
 	if err != nil {
 		log.Fatalf("open GROSS CHAIN event journal: %v", err)
@@ -791,8 +794,14 @@ func main() {
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
 			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_genesis_v10_candidate_not_launched",
+			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_verification_required",
 		})
+	})
+	mux.HandleFunc("/api/v1/node/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(node.Status())
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"status": "development-node-ok"})
@@ -955,12 +964,14 @@ func main() {
 		defer miningMu.Unlock()
 		node.Mu.Lock()
 		height := len(c.Blocks) - 1
+		tipHash := ""
+		if len(c.Blocks) > 0 { tipHash = c.Blocks[len(c.Blocks)-1].Hash }
 		nextReward := core.Reward(uint64(len(c.Blocks)))
 		node.Mu.Unlock()
 		return map[string]any{
 			"network_id": core.NetworkID, "running": miningRunning,
 			"address": miningAddress, "blocks_mined_this_session": miningBlocks,
-			"last_error": miningLastError, "height": height,
+			"last_error": miningLastError, "height": height, "tip_hash": tipHash,
 			"next_reward_base_units": nextReward,
 			"genesis_reserve_ready":  genesisReserveReady(),
 		}

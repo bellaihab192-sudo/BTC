@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"sort"
 	"sync"
 	"time"
 
@@ -17,6 +18,9 @@ const ProtocolVersion = 1
 
 const maxInboundConnections = 64
 const maxPeerMessageBytes = 8 << 20
+
+// PeerFreshnessWindow bounds how long a successful authenticated sync counts as fresh.
+const PeerFreshnessWindow = 45 * time.Second
 
 type Message struct {
 	Type        string            `json:"type"`
@@ -34,6 +38,7 @@ type Node struct {
 	AdvertiseAddr string
 	Chain         *core.Chain
 	Peers         map[string]bool
+	PeerLastSeen  map[string]time.Time
 	Mu            sync.Mutex
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
@@ -42,7 +47,7 @@ type Node struct {
 }
 
 func New(addr string, c *core.Chain, onUpdate func()) *Node {
-	return &Node{Addr: addr, Chain: c, Peers: map[string]bool{}, OnUpdate: onUpdate}
+	return &Node{Addr: addr, Chain: c, Peers: map[string]bool{}, PeerLastSeen: map[string]time.Time{}, OnUpdate: onUpdate}
 }
 
 // adoptCanonicalState replaces every consensus-derived field while preserving
@@ -51,6 +56,39 @@ func adoptCanonicalState(dst, candidate *core.Chain) {
 	*dst = *candidate
 }
 func (n *Node) AddPeer(addr string) { n.Mu.Lock(); n.Peers[addr] = true; n.Mu.Unlock() }
+type Status struct {
+	NetworkID string   `json:"network_id"`
+	GenesisHash string `json:"genesis_hash"`
+	Height int         `json:"height"`
+	TipHash string     `json:"tip_hash"`
+	PeerCount int      `json:"peer_count"` // configured/known peers
+	ActivePeerCount int `json:"active_peer_count"` // peers with a successful authenticated sync within PeerFreshnessWindow
+	PeerLastSeen map[string]time.Time `json:"peer_last_seen"`
+	Peers []string     `json:"peers"`
+	ProtocolVersion int `json:"protocol_version"`
+}
+
+func (n *Node) Status() Status {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	status := Status{NetworkID: core.NetworkID, ProtocolVersion: ProtocolVersion, Peers: make([]string, 0, len(n.Peers)), PeerLastSeen: make(map[string]time.Time, len(n.PeerLastSeen))}
+	if n.Chain != nil && len(n.Chain.Blocks) > 0 {
+		status.GenesisHash = n.Chain.Blocks[0].Hash
+		status.Height = len(n.Chain.Blocks) - 1
+		status.TipHash = n.Chain.Blocks[len(n.Chain.Blocks)-1].Hash
+	}
+	cutoff := time.Now().Add(-PeerFreshnessWindow)
+	for peer := range n.Peers {
+		status.Peers = append(status.Peers, peer)
+		if seen, ok := n.PeerLastSeen[peer]; ok {
+			status.PeerLastSeen[peer] = seen
+			if !seen.Before(cutoff) { status.ActivePeerCount++ }
+		}
+	}
+	sort.Strings(status.Peers)
+	status.PeerCount = len(status.Peers)
+	return status
+}
 
 // SetAdvertiseAddr configures the externally reachable P2P endpoint announced
 // during handshake. It must be the public TCP address, not a bind/proxy source.
@@ -231,6 +269,23 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	}
 	return nil
 }
+// MaintainPeer periodically re-authenticates and synchronizes a configured peer.
+// This keeps a node from remaining permanently isolated after a startup race or
+// a temporary network interruption.
+func (n *Node) MaintainPeer(addr string, interval time.Duration) {
+	if !validPeerAddress(addr) { log.Printf("P2P V31 maintenance skipped invalid peer address=%q", addr); return }
+	if interval <= 0 { interval = 15 * time.Second }
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := n.Sync(addr); err != nil {
+				log.Printf("P2P V31 periodic sync failed peer=%s err=%v", addr, err)
+			}
+		}
+	}()
+}
+
 func (n *Node) Sync(addr string) error {
 	// A public TCP proxy can reset connections briefly while its target
 	// container is becoming ready. Retry the complete authenticated exchange.
@@ -238,8 +293,15 @@ func (n *Node) Sync(addr string) error {
 	var lastErr error
 	for attempt := 0; attempt <= len(delays); attempt++ {
 		if remoteAddr, err := n.syncOnce(addr); err == nil {
-			n.AddPeer(addr)
-			if validPeerAddress(remoteAddr) && remoteAddr != n.advertisedAddress() { n.AddPeer(remoteAddr) }
+			n.Mu.Lock()
+			if n.PeerLastSeen == nil { n.PeerLastSeen = map[string]time.Time{} }
+			n.Peers[addr] = true
+			n.PeerLastSeen[addr] = time.Now().UTC()
+			if validPeerAddress(remoteAddr) && remoteAddr != n.AdvertiseAddr {
+				n.Peers[remoteAddr] = true
+				n.PeerLastSeen[remoteAddr] = time.Now().UTC()
+			}
+			n.Mu.Unlock()
 			n.Mu.Lock()
 			height := len(n.Chain.Blocks) - 1
 			genesis := n.Chain.Blocks[0].Hash
