@@ -62,6 +62,14 @@ jobs:
           genesis_a="$(curl -fsS http://127.0.0.1:18339/api/v1/network/identity | jq -r '.genesis_hash')"
           genesis_b="$(curl -fsS http://127.0.0.1:18341/api/v1/network/identity | jq -r '.genesis_hash')"
           test "$genesis_a" = "$genesis_b"
+          status_a="$(curl -fsS http://127.0.0.1:18339/api/v1/node/network-status)"
+          status_b="$(curl -fsS http://127.0.0.1:18341/api/v1/node/network-status)"
+          tip_a="$(printf '%s' "$status_a" | jq -r '.tip_hash')"
+          tip_b="$(printf '%s' "$status_b" | jq -r '.tip_hash')"
+          work_a="$(printf '%s' "$status_a" | jq -r '.chain_work')"
+          work_b="$(printf '%s' "$status_b" | jq -r '.chain_work')"
+          test -n "$tip_a" && test "$tip_a" = "$tip_b"
+          test -n "$work_a" && test "$work_a" = "$work_b"
           kill "$node_b_pid"
           wait "$node_b_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 >/tmp/btc-two-node/node-b-restart.log 2>&1 &
@@ -99,5 +107,9 @@ jobs:
             sleep 1
           done
           test "$height_after_gossip" -gt "$height_before_gossip"
+          status_a="$(curl -fsS http://127.0.0.1:18339/api/v1/node/network-status)"
+          status_b="$(curl -fsS http://127.0.0.1:18341/api/v1/node/network-status)"
+          test "$(printf '%s' "$status_a" | jq -r '.tip_hash')" = "$(printf '%s' "$status_b" | jq -r '.tip_hash')"
+          test "$(printf '%s' "$status_a" | jq -r '.chain_work')" = "$(printf '%s' "$status_b" | jq -r '.chain_work')"
           curl -fsS -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
           echo "PASS: initial sync, matching genesis, restart persistence, and bidirectional peer registration with A-to-B block propagation. Height B: $height_after_gossip."
