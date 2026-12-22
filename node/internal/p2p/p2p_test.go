@@ -435,3 +435,24 @@ func TestTwoNodesRegisterAndRelayTransactionsBothWays(t *testing.T) {
 		t.Fatal("A did not receive B transaction")
 	}
 }
+
+func TestStatusSeparatesKnownPeersFromFreshAuthenticatedSyncs(t *testing.T) {
+	n := New("127.0.0.1:0", core.NewGenesis(1), nil)
+	n.AddPeer("127.0.0.1:18338")
+	n.Mu.Lock()
+	n.PeerLastSeen["127.0.0.1:18338"] = time.Now().Add(-2 * PeerFreshnessWindow)
+	n.Peers["127.0.0.1:18339"] = true
+	n.PeerLastSeen["127.0.0.1:18339"] = time.Now().UTC()
+	n.Mu.Unlock()
+
+	status := n.Status()
+	if status.PeerCount != 2 {
+		t.Fatalf("expected two known peers, got %+v", status)
+	}
+	if status.ActivePeerCount != 1 {
+		t.Fatalf("expected only one fresh peer, got %+v", status)
+	}
+	if _, ok := status.PeerLastSeen["127.0.0.1:18338"]; !ok {
+		t.Fatal("expected last-seen timestamp for stale known peer")
+	}
+}
