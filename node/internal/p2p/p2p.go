@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"sort"
 	"sync"
 	"time"
 
@@ -51,6 +52,30 @@ func adoptCanonicalState(dst, candidate *core.Chain) {
 	*dst = *candidate
 }
 func (n *Node) AddPeer(addr string) { n.Mu.Lock(); n.Peers[addr] = true; n.Mu.Unlock() }
+type Status struct {
+	NetworkID string   `json:"network_id"`
+	GenesisHash string `json:"genesis_hash"`
+	Height int         `json:"height"`
+	TipHash string     `json:"tip_hash"`
+	PeerCount int      `json:"peer_count"`
+	Peers []string     `json:"peers"`
+	ProtocolVersion int `json:"protocol_version"`
+}
+
+func (n *Node) Status() Status {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	status := Status{NetworkID: core.NetworkID, ProtocolVersion: ProtocolVersion, Peers: make([]string, 0, len(n.Peers))}
+	if n.Chain != nil && len(n.Chain.Blocks) > 0 {
+		status.GenesisHash = n.Chain.Blocks[0].Hash
+		status.Height = len(n.Chain.Blocks) - 1
+		status.TipHash = n.Chain.Blocks[len(n.Chain.Blocks)-1].Hash
+	}
+	for peer := range n.Peers { status.Peers = append(status.Peers, peer) }
+	sort.Strings(status.Peers)
+	status.PeerCount = len(status.Peers)
+	return status
+}
 
 // SetAdvertiseAddr configures the externally reachable P2P endpoint announced
 // during handshake. It must be the public TCP address, not a bind/proxy source.
