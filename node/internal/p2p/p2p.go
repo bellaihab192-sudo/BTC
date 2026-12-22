@@ -297,7 +297,7 @@ func (n *Node) Sync(addr string) error {
 			if n.PeerLastSeen == nil { n.PeerLastSeen = map[string]time.Time{} }
 			n.Peers[addr] = true
 			n.PeerLastSeen[addr] = time.Now().UTC()
-			if validPeerAddress(remoteAddr) && remoteAddr != n.advertisedAddress() {
+			if validPeerAddress(remoteAddr) && remoteAddr != n.AdvertiseAddr {
 				n.Peers[remoteAddr] = true
 				n.PeerLastSeen[remoteAddr] = time.Now().UTC()
 			}
