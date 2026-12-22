@@ -4,6 +4,10 @@ on:
     paths:
       - "node/**"
       - ".github/workflows/two-node-smoke.yml"
+  pull_request:
+    paths:
+      - "node/**"
+      - ".github/workflows/two-node-smoke.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -115,20 +119,15 @@ jobs:
           tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
           test "$tip_a" = "$tip_b"
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
-          # Generate two independently mined, valid forks from the canonical Genesis.
-          # The processes below load these distinct durable chain files and exchange them over P2P.
           mkdir -p .ci /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
           cat > .ci/genforks.go <<'GO'
           package main
-
           import (
             "log"
             "os"
-
             "bitcoin-core-v3/internal/core"
             "bitcoin-core-v3/internal/store"
           )
-
           func main() {
             if len(os.Args) != 4 { log.Fatal("usage: genforks <miner-address> <fork-a-dir> <fork-b-dir>") }
             miner := os.Args[1]
@@ -149,8 +148,6 @@ jobs:
           test "$fork_a_height" -eq 1
           test "$fork_b_height" -eq 2
           test "$fork_a_tip" != "$fork_b_tip"
-
-          # Start two distinct node processes against their own persisted forks.
           /tmp/btc-node -data /tmp/btc-two-node/fork-b -listen 127.0.0.1:18343 -rpc 127.0.0.1:18345 >/tmp/btc-two-node/fork-b.log 2>&1 &
           node_d_pid=$!
           for i in $(seq 1 40); do
@@ -165,9 +162,6 @@ jobs:
             sleep 1
           done
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/health >/dev/null
-
-          # Restart C with D as its configured peer. Successful initial sync must
-          # validate and adopt D's heavier competing branch, then persist it.
           kill "$node_c_pid"
           wait "$node_c_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
@@ -182,5 +176,4 @@ jobs:
           test "$adopted_height" -eq "$fork_b_height"
           test "$adopted_tip" = "$fork_b_tip"
           echo "PASS: independent-process competing-branch reorg. Node C replaced its divergent height-$fork_a_height tip with node D's heavier height-$fork_b_height chain."
-
           echo "PASS: initial sync, matching genesis, restart persistence, bidirectional block propagation, matching canonical tip hashes, and two-process competing-branch reorg. Final height: $height_after_reverse."
