@@ -33,7 +33,7 @@ jobs:
           test -n "$miner_address"
           /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 >/tmp/btc-two-node/node-a.log 2>&1 &
           node_a_pid=$!
-          trap 'kill "$node_a_pid" "${node_b_pid:-}" "${node_c_pid:-}" "${node_d_pid:-}" 2>/dev/null || true' EXIT
+          trap 'status=$?; kill "$node_a_pid" "${node_b_pid:-}" "${node_c_pid:-}" "${node_d_pid:-}" 2>/dev/null || true; if [ "$status" -ne 0 ]; then for f in /tmp/btc-two-node/*.log; do echo "===== $f ====="; cat "$f"; done; fi; exit "$status"' EXIT
           for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:18339/health >/dev/null; then break; fi
             sleep 1
