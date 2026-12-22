@@ -791,8 +791,14 @@ func main() {
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
 			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_genesis_v10_candidate_not_launched",
+			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_verification_required",
 		})
+	})
+	mux.HandleFunc("/api/v1/node/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(node.Status())
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"status": "development-node-ok"})
