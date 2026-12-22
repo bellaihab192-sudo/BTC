@@ -137,24 +137,26 @@ jobs:
           test "$genesis_c" = "$genesis_d"
 
           curl -fsS -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18344/api/v1/mining/start >/dev/null
-          fork_a_height=0
-          for i in $(seq 1 60); do
-            fork_a_height="$(curl -fsS http://127.0.0.1:18344/chain | jq '.blocks | length - 1')"
-            if [ "$fork_a_height" -ge 1 ]; then break; fi
-            sleep 1
+          fork_a_mined=0
+          for i in $(seq 1 600); do
+            fork_a_mined="$(curl -fsS http://127.0.0.1:18344/api/v1/mining/status | jq '.blocks_mined_this_session')"
+            if [ "$fork_a_mined" -ge 1 ]; then break; fi
+            sleep 0.1
           done
-          test "$fork_a_height" -eq 1
           curl -fsS -X POST http://127.0.0.1:18344/api/v1/mining/stop >/dev/null
+          fork_a_height="$(curl -fsS http://127.0.0.1:18344/chain | jq '.blocks | length - 1')"
+          test "$fork_a_height" -eq 1
 
           curl -fsS -X POST -H 'Content-Type: application/json' -d "{\\"address\\":\\"$miner_address\\"}" http://127.0.0.1:18345/api/v1/mining/start >/dev/null
-          fork_b_height=0
-          for i in $(seq 1 60); do
-            fork_b_height="$(curl -fsS http://127.0.0.1:18345/chain | jq '.blocks | length - 1')"
-            if [ "$fork_b_height" -ge 2 ]; then break; fi
-            sleep 1
+          fork_b_mined=0
+          for i in $(seq 1 600); do
+            fork_b_mined="$(curl -fsS http://127.0.0.1:18345/api/v1/mining/status | jq '.blocks_mined_this_session')"
+            if [ "$fork_b_mined" -ge 2 ]; then break; fi
+            sleep 0.1
           done
-          test "$fork_b_height" -eq 2
           curl -fsS -X POST http://127.0.0.1:18345/api/v1/mining/stop >/dev/null
+          fork_b_height="$(curl -fsS http://127.0.0.1:18345/chain | jq '.blocks | length - 1')"
+          test "$fork_b_height" -eq 2
 
           fork_a_tip="$(curl -fsS http://127.0.0.1:18344/chain | jq -r '.blocks[-1].hash')"
           fork_b_tip="$(curl -fsS http://127.0.0.1:18345/chain | jq -r '.blocks[-1].hash')"
