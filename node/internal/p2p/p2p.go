@@ -33,12 +33,18 @@ type Message struct {
 	Chain       *core.Chain       `json:"chain,omitempty"`
 	Tx          *core.Transaction `json:"tx,omitempty"`
 }
+type PeerTip struct {
+	Height int
+	TipHash string
+}
+
 type Node struct {
 	Addr          string
 	AdvertiseAddr string
 	Chain         *core.Chain
 	Peers         map[string]bool
 	PeerLastSeen  map[string]time.Time
+	PeerTips      map[string]PeerTip
 	Mu            sync.Mutex
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
@@ -47,7 +53,7 @@ type Node struct {
 }
 
 func New(addr string, c *core.Chain, onUpdate func()) *Node {
-	return &Node{Addr: addr, Chain: c, Peers: map[string]bool{}, PeerLastSeen: map[string]time.Time{}, OnUpdate: onUpdate}
+	return &Node{Addr: addr, Chain: c, Peers: map[string]bool{}, PeerLastSeen: map[string]time.Time{}, PeerTips: map[string]PeerTip{}, OnUpdate: onUpdate}
 }
 
 // adoptCanonicalState replaces every consensus-derived field while preserving
@@ -63,6 +69,7 @@ type Status struct {
 	TipHash string     `json:"tip_hash"`
 	PeerCount int      `json:"peer_count"` // configured/known peers
 	ActivePeerCount int `json:"active_peer_count"` // peers with a successful authenticated sync within PeerFreshnessWindow
+	SynchronizedPeerCount int `json:"synchronized_peer_count"` // fresh peers whose last synced canonical tip matches this node
 	PeerLastSeen map[string]time.Time `json:"peer_last_seen"`
 	Peers []string     `json:"peers"`
 	ProtocolVersion int `json:"protocol_version"`
@@ -82,7 +89,12 @@ func (n *Node) Status() Status {
 		status.Peers = append(status.Peers, peer)
 		if seen, ok := n.PeerLastSeen[peer]; ok {
 			status.PeerLastSeen[peer] = seen
-			if !seen.Before(cutoff) { status.ActivePeerCount++ }
+			if !seen.Before(cutoff) {
+				status.ActivePeerCount++
+				if tip, ok := n.PeerTips[peer]; ok && tip.Height == status.Height && tip.TipHash != "" && tip.TipHash == status.TipHash {
+					status.SynchronizedPeerCount++
+				}
+			}
 		}
 	}
 	sort.Strings(status.Peers)
@@ -300,6 +312,9 @@ func (n *Node) Sync(addr string) error {
 			if validPeerAddress(remoteAddr) && remoteAddr != n.AdvertiseAddr {
 				n.Peers[remoteAddr] = true
 				n.PeerLastSeen[remoteAddr] = time.Now().UTC()
+				if tip, ok := n.PeerTips[addr]; ok {
+					n.PeerTips[remoteAddr] = tip
+				}
 			}
 			n.Mu.Unlock()
 			n.Mu.Lock()
@@ -356,7 +371,15 @@ func (n *Node) syncOnce(addr string) (string, error) {
 	if m.Type != "chain" || m.Chain == nil {
 		return "", errors.New("invalid peer response")
 	}
-	return ack.PeerAddress, n.acceptChain(m.Chain)
+	if err := n.acceptChain(m.Chain); err != nil {
+		return "", err
+	}
+	remoteTip := PeerTip{Height: len(m.Chain.Blocks) - 1, TipHash: m.Chain.Blocks[len(m.Chain.Blocks)-1].Hash}
+	n.Mu.Lock()
+	if n.PeerTips == nil { n.PeerTips = map[string]PeerTip{} }
+	n.PeerTips[addr] = remoteTip
+	n.Mu.Unlock()
+	return ack.PeerAddress, nil
 }
 func (n *Node) Broadcast() {
 	n.Mu.Lock()

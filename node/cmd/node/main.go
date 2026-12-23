@@ -100,6 +100,21 @@ func allowWithdrawalRequest(remoteAddr string) bool {
 	return true
 }
 
+
+// networkStatusForNode only reports Mainnet active when the running chain has
+// the exact deterministic Genesis for this network and a fresh peer has
+// completed synchronization to the same canonical tip.
+func networkStatusForNode(status p2p.Status, expectedGenesisHash string) string {
+	if expectedGenesisHash == "" ||
+		status.GenesisHash != expectedGenesisHash ||
+		status.TipHash == "" ||
+		status.ActivePeerCount < 1 ||
+		status.SynchronizedPeerCount < 1 {
+		return "mainnet_verification_required"
+	}
+	return "mainnet_active"
+}
+
 func main() {
 	data := flag.String("data", "./data", "node data directory")
 	listen := flag.String("listen", "0.0.0.0:8338", "P2P listen address")
@@ -790,11 +805,15 @@ func main() {
 	})
 	mux.HandleFunc("/api/v1/network/identity", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		status := node.Status()
+		expectedGenesisHash := core.NewGenesis(c.Difficulty).Blocks[0].Hash
+		networkStatus := networkStatusForNode(status, expectedGenesisHash)
 		json.NewEncoder(w).Encode(map[string]any{
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
 			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": "mainnet_verification_required",
+			"genesis_hash": status.GenesisHash, "network_status": networkStatus,
+			"active_peer_count": status.ActivePeerCount, "synchronized_peer_count": status.SynchronizedPeerCount,
 		})
 	})
 	mux.HandleFunc("/api/v1/node/status", func(w http.ResponseWriter, r *http.Request) {
