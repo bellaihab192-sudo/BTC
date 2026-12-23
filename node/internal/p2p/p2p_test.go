@@ -474,3 +474,28 @@ func TestStatusSeparatesKnownPeersFromFreshAuthenticatedSyncs(t *testing.T) {
 		t.Fatal("expected last-seen timestamp for stale known peer")
 	}
 }
+
+
+func TestStatusRejectsFreshPeerWithMismatchedTipAndStaleMatchingTip(t *testing.T) {
+	chain := core.NewGenesis(1)
+	peer := "127.0.0.1:18340"
+	n := New("127.0.0.1:0", chain, nil)
+	n.Mu.Lock()
+	n.Peers[peer] = true
+	n.PeerLastSeen[peer] = time.Now().UTC()
+	n.PeerTips[peer] = PeerTip{Height: 0, TipHash: "different-canonical-tip"}
+	n.Mu.Unlock()
+
+	if status := n.Status(); status.ActivePeerCount != 1 || status.SynchronizedPeerCount != 0 {
+		t.Fatalf("fresh peer with a mismatched tip must not count as synchronized: %+v", status)
+	}
+
+	n.Mu.Lock()
+	n.PeerTips[peer] = PeerTip{Height: 0, TipHash: chain.Blocks[0].Hash}
+	n.PeerLastSeen[peer] = time.Now().Add(-2 * PeerFreshnessWindow)
+	n.Mu.Unlock()
+
+	if status := n.Status(); status.ActivePeerCount != 0 || status.SynchronizedPeerCount != 0 {
+		t.Fatalf("stale peer with a matching historical tip must not count as synchronized: %+v", status)
+	}
+}
