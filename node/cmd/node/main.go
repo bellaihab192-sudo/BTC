@@ -1147,8 +1147,7 @@ func main() {
 				r.URL.Path == "/api/v1/mining/status")
 			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
 			publicWithdrawalRead := r.Method == http.MethodGet && r.URL.Path == "/api/v1/withdrawal/networks"
-			publicWithdrawalIntent := (r.Method == http.MethodPost || r.Method == http.MethodGet) && r.URL.Path == "/api/v1/withdrawal/intents"
-			if publicWalletRead || publicSignedWalletSend || publicWithdrawalRead || publicWithdrawalIntent ||
+			if publicWalletRead || publicSignedWalletSend || publicWithdrawalRead ||
 				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
 				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
