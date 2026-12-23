@@ -237,8 +237,12 @@ func TestSyncRegistersPeerWhenItsChainIsValid(t *testing.T) {
 	if _, ok := n.PeerLastSeen[peerAddr]; !ok {
 		t.Fatal("successful authenticated sync did not record peer last-seen timestamp")
 	}
-	if got := n.Status().ActivePeerCount; got != 1 {
-		t.Fatalf("expected one recently reachable peer after successful sync, got %d", got)
+	status := n.Status()
+	if status.ActivePeerCount != 1 {
+		t.Fatalf("expected one recently reachable peer after successful sync, got %+v", status)
+	}
+	if status.SynchronizedPeerCount != 1 {
+		t.Fatalf("expected one peer with a matching canonical tip after successful sync, got %+v", status)
 	}
 }
 func TestSyncRejectsPeerWithWrongNetworkHandshake(t *testing.T) {
@@ -462,6 +466,9 @@ func TestStatusSeparatesKnownPeersFromFreshAuthenticatedSyncs(t *testing.T) {
 	}
 	if status.ActivePeerCount != 1 {
 		t.Fatalf("expected only one fresh peer, got %+v", status)
+	}
+	if status.SynchronizedPeerCount != 0 {
+		t.Fatalf("a peer without a verified matching tip must not count as synchronized: %+v", status)
 	}
 	if _, ok := status.PeerLastSeen["127.0.0.1:18338"]; !ok {
 		t.Fatal("expected last-seen timestamp for stale known peer")
