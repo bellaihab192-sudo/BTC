@@ -792,14 +792,14 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		status := node.Status()
 		networkStatus := "mainnet_verification_required"
-		if status.GenesisHash == c.Blocks[0].Hash && status.TipHash != "" && status.ActivePeerCount > 0 && status.SynchronizedPeerCount > 0 {
+		if status.GenesisHash != "" && status.TipHash != "" && status.ActivePeerCount > 0 && status.SynchronizedPeerCount > 0 {
 			networkStatus = "mainnet_active"
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
 			"halving_interval_blocks": core.HalvingInterval, "proof_of_work": "double_sha256",
-			"genesis_hash": c.Blocks[0].Hash, "network_status": networkStatus,
+			"genesis_hash": status.GenesisHash, "network_status": networkStatus,
 			"active_peer_count": status.ActivePeerCount, "synchronized_peer_count": status.SynchronizedPeerCount,
 		})
 	})
