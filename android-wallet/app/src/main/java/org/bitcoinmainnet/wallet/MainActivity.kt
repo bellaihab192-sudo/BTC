@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -148,9 +147,10 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     require(identity.optString("address_prefix") == "btc") { "Unexpected Mainnet address prefix." }
 
     val encoded = URLEncoder.encode(address, Charsets.UTF_8.name())
-    // These are the read-only routes currently registered by V31 main.go.
-    val balance = JSONObject(get("$normalized/balance?address=$encoded"))
+    // These exact read-only routes are registered by V31 cmd/node/main.go.
+    val balance = JSONObject(get("$normalized/api/v1/wallet/balance?address=$encoded"))
     val history = JSONObject(get("$normalized/api/v1/wallet/history?address=$encoded"))
+    require(balance.optString("network_id") == "btc-mainnet-v10") { "Balance endpoint returned a different network." }
     require(history.optString("network_id") == "btc-mainnet-v10") { "History endpoint returned a different network." }
 
     val txs = history.optJSONArray("transactions")
@@ -166,8 +166,8 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
 
     WalletSnapshot(
         networkStatus = identity.optString("network_status", "unknown"),
-        height = history.optLong("height", -1),
-        confirmed = btc(balance.optLong("balance_satoshi", 0)),
+        height = balance.optLong("height", history.optLong("height", -1)),
+        confirmed = btc(balance.optLong("confirmed_balance_satoshi", balance.optLong("balance_satoshi", 0))),
         history = items
     )
 }
