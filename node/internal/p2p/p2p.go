@@ -48,6 +48,12 @@ type Node struct {
 	Mu            sync.Mutex
 	OnUpdate      func()
 	OnTransaction func(core.Transaction) error
+	// OnCanonicalBranch runs after a peer branch has passed native consensus
+	// validation but before it replaces the in-memory canonical chain. When
+	// configured, it must durably commit any paired consensus state (for
+	// example BTC/EVM) and return an error to veto adoption. It must not mutate
+	// either supplied chain or call back into Node while the chain lock is held.
+	OnCanonicalBranch func(oldChain, candidate *core.Chain, orphaned, attached []core.Transaction) error
 	OnReorg       func(orphaned, attached []core.Transaction)
 	inboundSlots  chan struct{}
 }
@@ -268,6 +274,12 @@ func (n *Node) acceptChain(remote *core.Chain) error {
 	for _, block := range candidate.Blocks[common:] {
 		if len(block.Transactions) > 1 {
 			attached = append(attached, block.Transactions[1:]...)
+		}
+	}
+	if n.OnCanonicalBranch != nil {
+		if err := n.OnCanonicalBranch(old, candidate, orphaned, attached); err != nil {
+			n.Mu.Unlock()
+			return errors.New("canonical branch commit rejected: " + err.Error())
 		}
 	}
 	adoptCanonicalState(n.Chain, candidate)
