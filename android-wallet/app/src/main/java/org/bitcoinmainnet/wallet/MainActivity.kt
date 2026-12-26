@@ -48,9 +48,6 @@ private data class WalletSnapshot(
     val networkStatus: String,
     val height: Long,
     val confirmed: String,
-    val spendable: String,
-    val pendingReceived: String,
-    val pendingSpent: String,
     val history: List<String>
 )
 
@@ -98,7 +95,7 @@ private fun WalletScreen() {
                                     message = "Reading Mainnet node…"
                                     try {
                                         snapshot = loadWallet(nodeUrl, address)
-                                        message = "Node data loaded. Balances are read-only."
+                                        message = "Node data loaded. This screen is read-only."
                                     } catch (e: Exception) {
                                         snapshot = null
                                         message = e.message ?: "Unable to read node data."
@@ -121,18 +118,6 @@ private fun WalletScreen() {
                             Spacer(Modifier.height(4.dp))
                             Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
                             Text(data.confirmed + " BTC", style = MaterialTheme.typography.headlineSmall)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Spendable")
-                                Text(data.spendable + " BTC", fontWeight = FontWeight.SemiBold)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Pending received")
-                                Text(data.pendingReceived + " BTC")
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Pending spent")
-                                Text(data.pendingSpent + " BTC")
-                            }
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
@@ -163,9 +148,12 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     require(identity.optString("address_prefix") == "btc") { "Unexpected Mainnet address prefix." }
 
     val encoded = URLEncoder.encode(address, Charsets.UTF_8.name())
-    val balance = JSONObject(get("$normalized/api/v1/wallet/balance?address=$encoded"))
-    require(balance.optString("network_id") == "btc-mainnet-v10") { "Balance endpoint returned a different network." }
+    // These are the read-only routes currently registered by V31 main.go.
+    val balance = JSONObject(get("$normalized/balance?address=$encoded"))
+    val nodeStatus = JSONObject(get("$normalized/api/v1/node/status"))
     val history = JSONObject(get("$normalized/api/v1/wallet/history?address=$encoded"))
+    require(history.optString("network_id") == "btc-mainnet-v10") { "History endpoint returned a different network." }
+
     val txs = history.optJSONArray("transactions")
     val items = mutableListOf<String>()
     if (txs != null) {
@@ -179,11 +167,8 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
 
     WalletSnapshot(
         networkStatus = identity.optString("network_status", "unknown"),
-        height = balance.optLong("height", identity.optLong("height", 0)),
-        confirmed = btc(balance.optLong("confirmed_balance_satoshi", balance.optLong("balance_satoshi", 0))),
-        spendable = btc(balance.optLong("spendable_balance_satoshi", 0)),
-        pendingReceived = btc(balance.optLong("pending_received_satoshi", 0)),
-        pendingSpent = btc(balance.optLong("pending_spent_satoshi", 0)),
+        height = nodeStatus.optLong("height", -1),
+        confirmed = btc(balance.optLong("balance_satoshi", 0)),
         history = items
     )
 }
