@@ -19,6 +19,25 @@ Do not reuse plaintext JSON persistence in the Android app. Do not silently chan
 - Never upload seed phrases, private keys, signing material, or decrypted key blobs to the node, API, analytics, crash reporting, or cloud backup.
 - Disable Android Auto Backup for all wallet secrets and use explicit encrypted export/recovery flows only after the recovery format is specified.
 
+## Verified V31 signing contract (source inspection)
+
+The current consensus implementation is in `node/internal/core/types.go`:
+- `NetworkID` is exactly `btc-mainnet-v10`; `AddressPrefix` is `btc`.
+- `Address(pub)` is `btc` followed by the lowercase hex SHA-256 digest of the raw 32-byte Ed25519 public key.
+- `Transaction.signingBytes(input)` copies the transaction, clears every input signature, clears public keys on all inputs except the one being signed, clears the transaction ID, and JSON-marshals the wrapper object `{"tx":...,"input":N}`.
+- Go's JSON field names, struct field order, omission rules, integer formatting, and escaping are consensus compatibility requirements. The signed message is the complete JSON byte sequence, not a digest chosen by the mobile app.
+- `SignInput` writes the raw Ed25519 public key and signature as lowercase hex, then refreshes the transaction ID using double SHA-256 of the transaction JSON with its ID field empty.
+
+A deterministic vector is pinned in `node/internal/core/wallet_signing_vectors_test.go`:
+- Seed bytes: `00 01 02 ... 1f` (test fixture only; never use this seed for funds).
+- Public key: `03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8`.
+- Address: `btc56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c`.
+- Transaction: one input referencing txid `11` repeated 32 bytes, output index 1; one output of 123456789 base units to the derived address.
+- Expected Ed25519 signature: `c7c187907c37b641f6989f3367ec8e3e7b3c7b6bc72cd84bcd0bddbdf8d6ee5b829f0ac8987ac0ddd589611a5e2ebdaea53ec0aebd99cc9510a9bf89306dd609`.
+- Expected transaction ID after `SignInput`: `ad42dc26ab9753054e3cb4ede0cd17075ea17e165cc9f1ee699d1ef5d3d6b89c`.
+
+This vector is a first interoperability fixture, not a substitute for broader multi-input, malformed-signature, altered-output, and Go-JSON-compatibility tests. The seed is public test data and must never be used to create a real wallet.
+
 ## V31 compatibility gates
 Before implementing transaction broadcast, record and test:
 1. Mainnet chain/network identifier and address prefix/checksum rules from V31 source.
