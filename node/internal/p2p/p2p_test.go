@@ -503,10 +503,10 @@ func TestStatusRejectsFreshPeerWithMismatchedTipAndStaleMatchingTip(t *testing.T
 
 func TestCanonicalBranchCommitHookRunsBeforeAdoption(t *testing.T) {
 	local := core.NewGenesis(1)
-	if _, err := local.Mine("local", nil); err != nil { t.Fatal(err) }
+	if _, err := local.Mine("btc0000000000000000000000000000000000000000000000000000000000000000", nil); err != nil { t.Fatal(err) }
 	remote := core.NewGenesis(1)
-	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
-	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btc0000000000000000000000000000000000000000000000000000000000000001", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btc0000000000000000000000000000000000000000000000000000000000000001", nil); err != nil { t.Fatal(err) }
 	n := New("127.0.0.1:0", local, nil)
 	called := false
 	n.OnCanonicalBranch = func(oldChain, candidate *core.Chain, orphaned, attached []core.Transaction) error {
@@ -526,11 +526,11 @@ func TestCanonicalBranchCommitHookRunsBeforeAdoption(t *testing.T) {
 
 func TestCanonicalBranchCommitHookCanVetoWithoutChangingCanonicalChain(t *testing.T) {
 	local := core.NewGenesis(1)
-	if _, err := local.Mine("local", nil); err != nil { t.Fatal(err) }
+	if _, err := local.Mine("btc0000000000000000000000000000000000000000000000000000000000000000", nil); err != nil { t.Fatal(err) }
 	originalTip := local.Blocks[len(local.Blocks)-1].Hash
 	remote := core.NewGenesis(1)
-	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
-	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btc0000000000000000000000000000000000000000000000000000000000000001", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("btc0000000000000000000000000000000000000000000000000000000000000001", nil); err != nil { t.Fatal(err) }
 	n := New("127.0.0.1:0", local, nil)
 	n.OnCanonicalBranch = func(oldChain, candidate *core.Chain, orphaned, attached []core.Transaction) error {
 		return errors.New("paired BTC/EVM journal refused publication")
