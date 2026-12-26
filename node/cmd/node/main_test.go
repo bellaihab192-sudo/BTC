@@ -50,3 +50,23 @@ func TestNetworkStatusRejectsMissingTipOrSynchronizedPeer(t *testing.T) {
 		})
 	}
 }
+
+
+func TestBitcoinMainnetBroadcastDisabledByDefault(t *testing.T) {
+	t.Setenv("BITCOIN_MAINNET_BROADCAST_ENABLED", "")
+	if bitcoinMainnetBroadcastEnabled() {
+		t.Fatal("Bitcoin Mainnet broadcast must remain disabled by default")
+	}
+}
+
+func TestBitcoinMainnetBroadcastRequiresExplicitTrue(t *testing.T) {
+	for _, value := range []string{"false", "1", "yes", "TRUE "} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("BITCOIN_MAINNET_BROADCAST_ENABLED", value)
+			want := value == "TRUE "
+			if got := bitcoinMainnetBroadcastEnabled(); got != want {
+				t.Fatalf("broadcast gate for %q = %t, want %t", value, got, want)
+			}
+		})
+	}
+}
