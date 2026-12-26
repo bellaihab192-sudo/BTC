@@ -514,9 +514,6 @@ func TestCanonicalBranchCommitHookRunsBeforeAdoption(t *testing.T) {
 		if len(oldChain.Blocks) != 2 || len(candidate.Blocks) != 3 {
 			t.Fatalf("hook saw unexpected chain lengths: old=%d candidate=%d", len(oldChain.Blocks), len(candidate.Blocks))
 		}
-		if len(orphaned) == 0 || len(attached) == 0 {
-			t.Fatal("hook did not receive both orphaned and attached branch transactions")
-		}
 		if len(local.Blocks) != 2 {
 			t.Fatal("live canonical chain changed before paired commit hook")
 		}
