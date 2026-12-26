@@ -499,3 +499,49 @@ func TestStatusRejectsFreshPeerWithMismatchedTipAndStaleMatchingTip(t *testing.T
 		t.Fatalf("stale peer with a matching historical tip must not count as synchronized: %+v", status)
 	}
 }
+
+
+func TestCanonicalBranchCommitHookRunsBeforeAdoption(t *testing.T) {
+	local := core.NewGenesis(1)
+	if _, err := local.Mine("local", nil); err != nil { t.Fatal(err) }
+	remote := core.NewGenesis(1)
+	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	n := New("127.0.0.1:0", local, nil)
+	called := false
+	n.OnCanonicalBranch = func(oldChain, candidate *core.Chain, orphaned, attached []core.Transaction) error {
+		called = true
+		if len(oldChain.Blocks) != 2 || len(candidate.Blocks) != 3 {
+			t.Fatalf("hook saw unexpected chain lengths: old=%d candidate=%d", len(oldChain.Blocks), len(candidate.Blocks))
+		}
+		if len(orphaned) == 0 || len(attached) == 0 {
+			t.Fatal("hook did not receive both orphaned and attached branch transactions")
+		}
+		if len(local.Blocks) != 2 {
+			t.Fatal("live canonical chain changed before paired commit hook")
+		}
+		return nil
+	}
+	if err := n.acceptChain(remote); err != nil { t.Fatalf("accept chain: %v", err) }
+	if !called { t.Fatal("canonical branch commit hook was not called") }
+	if len(local.Blocks) != 3 { t.Fatalf("expected adopted height 2, got %d blocks", len(local.Blocks)) }
+}
+
+func TestCanonicalBranchCommitHookCanVetoWithoutChangingCanonicalChain(t *testing.T) {
+	local := core.NewGenesis(1)
+	if _, err := local.Mine("local", nil); err != nil { t.Fatal(err) }
+	originalTip := local.Blocks[len(local.Blocks)-1].Hash
+	remote := core.NewGenesis(1)
+	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	if _, err := remote.Mine("remote", nil); err != nil { t.Fatal(err) }
+	n := New("127.0.0.1:0", local, nil)
+	n.OnCanonicalBranch = func(oldChain, candidate *core.Chain, orphaned, attached []core.Transaction) error {
+		return errors.New("paired BTC/EVM journal refused publication")
+	}
+	if err := n.acceptChain(remote); err == nil {
+		t.Fatal("expected paired canonical commit rejection")
+	}
+	if len(local.Blocks) != 2 || local.Blocks[len(local.Blocks)-1].Hash != originalTip {
+		t.Fatal("canonical BTC chain changed after paired commit rejection")
+	}
+}
