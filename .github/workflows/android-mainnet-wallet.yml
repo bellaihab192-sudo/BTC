@@ -31,6 +31,13 @@ jobs:
       - name: Build read-only Mainnet debug APK
         working-directory: android-wallet
         run: gradle --no-daemon assembleDebug
+      - name: Run Android Keystore instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: gradle --no-daemon connectedDebugAndroidTest
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
