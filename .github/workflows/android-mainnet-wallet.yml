@@ -37,6 +37,7 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_2
+          working-directory: android-wallet
           script: gradle --no-daemon connectedDebugAndroidTest
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
