@@ -47,6 +47,10 @@ private data class WalletSnapshot(
     val networkStatus: String,
     val height: Long,
     val confirmed: String,
+    val spendable: String,
+    val projected: String,
+    val pendingReceived: String,
+    val pendingSpent: String,
     val history: List<String>
 )
 
@@ -117,6 +121,10 @@ private fun WalletScreen() {
                             Spacer(Modifier.height(4.dp))
                             Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
                             Text(data.confirmed + " BTC", style = MaterialTheme.typography.headlineSmall)
+                            Text("Spendable now: " + data.spendable + " BTC")
+                            Text("Projected after pending: " + data.projected + " BTC")
+                            Text("Pending received: " + data.pendingReceived + " BTC")
+                            Text("Pending spent: " + data.pendingSpent + " BTC")
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
@@ -168,6 +176,10 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
         networkStatus = identity.optString("network_status", "unknown"),
         height = balance.optLong("height", history.optLong("height", -1)),
         confirmed = btc(balance.optLong("confirmed_balance_satoshi", balance.optLong("balance_satoshi", 0))),
+        spendable = btc(balance.optLong("spendable_balance_satoshi", 0)),
+        projected = btc(balance.optLong("projected_balance_satoshi", balance.optLong("confirmed_balance_satoshi", 0))),
+        pendingReceived = btc(balance.optLong("pending_received_satoshi", 0)),
+        pendingSpent = btc(balance.optLong("pending_spent_satoshi", 0)),
         history = items
     )
 }
