@@ -1,6 +1,11 @@
 name: V31 wallet signing vectors
 
 on:
+  push:
+    branches: [feature/android-mainnet-wallet-foundation]
+    paths:
+      - "node/internal/core/**"
+      - ".github/workflows/wallet-signing-vectors.yml"
   pull_request:
     branches: [main]
     paths:
