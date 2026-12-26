@@ -1,0 +1,24 @@
+# Bitcoin Mainnet Android wallet — read-only milestone
+
+This is a native Kotlin/Jetpack Compose Android client for the V31 network identity and existing read-only wallet APIs.
+
+## Current functionality
+- HTTPS node URL entry (cleartext HTTP is rejected by the app).
+- Mainnet identity check: requires `btc-mainnet-v10` and address prefix `btc`.
+- Reads confirmed, spendable, pending-received and pending-spent balances from `/api/v1/wallet/balance`.
+- Reads recent activity from `/api/v1/wallet/history`.
+- Uses the node's existing eight-decimal base-unit convention.
+
+## Deliberate safety limits
+This milestone does not create/import keys, store seed phrases, sign, construct, submit, or broadcast transactions. It does not expose send/swap/trading controls. Never enter a seed phrase or private key. No key material is sent to the node.
+
+The node API currently returns the balance UTXO set and mempool-derived pending values. The app only renders aggregate balance fields and transaction identifiers; it does not treat pending receipts as confirmed.
+
+## Build
+From this directory with JDK 17 and Gradle 8.9:
+`gradle assembleDebug`
+
+Output:
+`app/build/outputs/apk/debug/app-debug.apk`
+
+The GitHub Actions workflow builds this debug artifact. A debug APK is not a production release. A release requires a separately controlled signing key, reproducible release build, device tests, and a later secure signer implementation.
