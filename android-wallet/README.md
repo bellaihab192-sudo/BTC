@@ -5,14 +5,14 @@ This is a native Kotlin/Jetpack Compose Android client for the V31 network ident
 ## Current functionality
 - HTTPS node URL entry (cleartext HTTP is rejected by the app).
 - Mainnet identity check: requires `btc-mainnet-v10` and address prefix `btc`.
-- Reads confirmed, spendable, pending-received and pending-spent balances from `/api/v1/wallet/balance`.
+- Reads and displays confirmed, spendable, projected, pending-received and pending-spent balances from `/api/v1/wallet/balance`.
 - Reads recent activity from `/api/v1/wallet/history`.
 - Uses the node's existing eight-decimal base-unit convention.
 
 ## Deliberate safety limits
 This milestone does not create/import keys, store seed phrases, sign, construct, submit, or broadcast transactions. It does not expose send/swap/trading controls. Never enter a seed phrase or private key. No key material is sent to the node.
 
-The node API currently returns the balance UTXO set and mempool-derived pending values. The app only renders aggregate balance fields and transaction identifiers; it does not treat pending receipts as confirmed.
+The node API currently returns the balance UTXO set and mempool-derived pending values. The app renders aggregate balance fields and transaction identifiers; pending receipts remain separate from confirmed funds, and spendable balance excludes reserved inputs and immature coinbase outputs.
 
 ## Build
 From this directory with JDK 17 and Gradle 8.9:
