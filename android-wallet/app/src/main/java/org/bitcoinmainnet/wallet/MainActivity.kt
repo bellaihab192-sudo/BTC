@@ -150,7 +150,6 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     val encoded = URLEncoder.encode(address, Charsets.UTF_8.name())
     // These are the read-only routes currently registered by V31 main.go.
     val balance = JSONObject(get("$normalized/balance?address=$encoded"))
-    val nodeStatus = JSONObject(get("$normalized/api/v1/node/status"))
     val history = JSONObject(get("$normalized/api/v1/wallet/history?address=$encoded"))
     require(history.optString("network_id") == "btc-mainnet-v10") { "History endpoint returned a different network." }
 
@@ -167,7 +166,7 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
 
     WalletSnapshot(
         networkStatus = identity.optString("network_status", "unknown"),
-        height = nodeStatus.optLong("height", -1),
+        height = history.optLong("height", -1),
         confirmed = btc(balance.optLong("balance_satoshi", 0)),
         history = items
     )
