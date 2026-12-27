@@ -54,4 +54,17 @@ class V31SigningPreimageTest {
         assert(json.contains("\\u003c\\u0026\\u003e"))
         assertThrows(IllegalArgumentException::class.java) { V31SigningPreimage.forInput(tx, 1) }
     }
+    @Test fun rejectsOutpointIndexOverflowAndMalformedOutputAddress() {
+        val tooLargeIndex = V31SigningPreimage.Transaction(
+            inputs = listOf(V31SigningPreimage.Input(V31SigningPreimage.Outpoint("4".repeat(64), 0x1_0000_0000L))),
+            outputs = listOf(V31SigningPreimage.Output(1, "btc" + "a".repeat(64)))
+        )
+        val badAddress = V31SigningPreimage.Transaction(
+            inputs = listOf(V31SigningPreimage.Input(V31SigningPreimage.Outpoint("5".repeat(64), 0))),
+            outputs = listOf(V31SigningPreimage.Output(1, "BTC" + "a".repeat(64)))
+        )
+        assertThrows(IllegalArgumentException::class.java) { V31SigningPreimage.forInput(tooLargeIndex, 0) }
+        assertThrows(IllegalArgumentException::class.java) { V31SigningPreimage.forInput(badAddress, 0) }
+    }
+
 }
