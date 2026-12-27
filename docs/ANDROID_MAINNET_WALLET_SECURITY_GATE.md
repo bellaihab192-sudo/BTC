@@ -105,24 +105,24 @@ Still blocked / not implemented:
 - A protocol-approved mnemonic, seed derivation, or portable recovery/import format.
 - Physical-device compatibility and hardware-backed-key attestation.
 - A production V31 transaction builder and transaction review/approval UI wired to the Keystore signer.
-- Live balance, UTXO, and transaction-history synchronization.
+- Live balance, UTXO, and transaction-history synchronization against a deployed Mainnet node; the client implementation exists but is not yet live-verified.
 - Signed release APK, independent security review, and Mainnet broadcast.
 
-The current artifact is a debug APK only. It is not an official release and must not be used to store funds or submit Mainnet transactions. Broadcast remains disabled.
+The Android Gradle project is present, but a successful APK build/artifact has not yet been verified for the latest commit. No APK is approved for installation as an official release or for storing funds. Broadcast remains disabled.
 
 
 ## Read-only Android Mainnet synchronization (PR #89 follow-up)
 
 The Android client now has a read-only HTTPS repository for the existing V31 node endpoints:
-- `GET /api/v1/network/identity` — validates the exact `btc-mainnet-v10` network identifier before accepting wallet data.
+- `GET /api/v1/network/identity` — validates the exact `btc-mainnet-v10` network identifier, requires `network_status=mainnet_active`, and requires a non-empty genesis hash. V31 reports `mainnet_active` only when its deterministic genesis matches and at least one peer is active and synchronized.
 - `GET /api/v1/wallet/balance?address=...` — reads confirmed balance, projected balance, pending received/spent amounts, spendable balance, chain height, and the full address UTXO set.
 - `GET /api/v1/wallet/history?address=...` — reads confirmed and local-mempool wallet history.
 
 The app displays confirmed balance separately from the node's projected balance; unconfirmed net change is calculated as projected minus confirmed. It displays pending received and pending spent separately, lists up to eight UTXOs and history entries, and shows the node height. The API client only issues HTTP GET requests and has no signing, transaction submission, or broadcast method. The Android manifest declares Internet permission.
 
 Security and operational limits:
-- The app requires an HTTPS node URL; it rejects HTTP URLs and URLs containing embedded credentials.
-- Network identity is checked on all three responses. A mismatch or failed request produces an error state, never a fabricated zero balance.
+- The app requires a clean HTTPS origin with a host; it rejects HTTP, malformed authorities, embedded credentials, query strings, and fragments.
+- The identity endpoint must report the expected chain ID and active Mainnet status. Balance and history must both report the expected network ID and exactly the requested wallet address. A mismatch or failed request produces an error state, never a fabricated zero balance.
 - The API currently reports the node's local mempool, not a globally complete view of every peer's mempool. Therefore unconfirmed figures are local-node observations, not a network-wide guarantee.
 - The wallet history endpoint is sourced from the node's canonical chain plus its local mempool; it is not an external indexer.
 - No live node URL has been configured or verified from this repository change. The user must supply the deployed Mainnet HTTPS endpoint to perform a live read.
