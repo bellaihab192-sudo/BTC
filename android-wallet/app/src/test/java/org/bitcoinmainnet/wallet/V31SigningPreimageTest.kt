@@ -68,4 +68,27 @@ class V31SigningPreimageTest {
         assertThrows(IllegalArgumentException::class.java) { V31SigningPreimage.forInput(badAddress, 0) }
     }
 
+    @Test fun computesTheExistingGoGoldenTransactionId() {
+        val tx = V31SigningPreimage.Transaction(
+            inputs = listOf(
+                V31SigningPreimage.Input(
+                    V31SigningPreimage.Outpoint("1".repeat(64), 1),
+                    publicKey = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+                    signature = "c7c187907c37b641f6989f3367ec8e3e7b3c7b6bc72cd84bcd0bddbdf8d6ee5b829f0ac8987ac0ddd589611a5e2ebdaea53ec0aebd99cc9510a9bf89306dd609"
+                )
+            ),
+            outputs = listOf(
+                V31SigningPreimage.Output(
+                    123456789,
+                    "btc56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c"
+                )
+            ),
+            id = "must-be-blanked"
+        )
+        assertEquals(
+            "ad42dc26ab9753054e3cb4ede0cd17075ea17e165cc9f1ee699d1ef5d3d6b89c",
+            V31SigningPreimage.transactionId(tx)
+        )
+    }
+
 }
