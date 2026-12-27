@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -28,10 +29,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val scroll = ScrollView(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 48, 40, 40)
         }
+        scroll.addView(layout, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         layout.addView(TextView(this).apply {
             text = "Bitcoin Mainnet Wallet"
             textSize = 25f
@@ -98,7 +101,7 @@ class MainActivity : Activity() {
             text = "This app only reads network identity, wallet balance, UTXOs and transaction history. It has no transaction submission or broadcast action. Recovery and reviewed transaction signing are not yet available."
             textSize = 13f
         })
-        setContentView(layout)
+        setContentView(scroll)
 
         // Restore an existing public identity only; never silently create a key.
         try {
