@@ -3,6 +3,7 @@ package org.bitcoinmainnet.wallet
 import org.bitcoinmainnet.wallet.security.V31SigningPreimage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class V31SigningPreimageTest {
@@ -47,11 +48,11 @@ class V31SigningPreimageTest {
 
     @Test fun mirrorsGoStringEscapingAndRejectsBadInputIndex() {
         val tx = V31SigningPreimage.Transaction(
-            inputs = listOf(V31SigningPreimage.Input(V31SigningPreimage.Outpoint("3".repeat(64), 0))),
-            outputs = listOf(V31SigningPreimage.Output(1, "btc" + "a".repeat(64) + "<&>"))
+            inputs = listOf(V31SigningPreimage.Input(V31SigningPreimage.Outpoint("3".repeat(64), 0), publicKey = "<&>")),
+            outputs = listOf(V31SigningPreimage.Output(1, "btc" + "a".repeat(64)))
         )
         val json = V31SigningPreimage.forInput(tx, 0).toString(Charsets.UTF_8)
-        assert(json.contains("\\u003c\\u0026\\u003e"))
+        assertTrue(json.contains("\\u003c\\u0026\\u003e"))
         assertThrows(IllegalArgumentException::class.java) { V31SigningPreimage.forInput(tx, 1) }
     }
     @Test fun rejectsOutpointIndexOverflowAndMalformedOutputAddress() {
