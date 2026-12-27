@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# Share one CI lane between push and pull_request events for the same branch.
+# This prevents duplicate emulator boots for a single wallet commit.
+concurrency:
+  group: android-mainnet-wallet-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android-debug-build:
     timeout-minutes: 30
