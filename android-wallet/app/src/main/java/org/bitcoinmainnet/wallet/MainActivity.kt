@@ -5,21 +5,32 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val signer by lazy { AndroidKeystoreEd25519Signer() }
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var receiveAddress: String? = null
+    private lateinit var status: TextView
+    private lateinit var apiUrl: EditText
+    private lateinit var walletReadout: TextView
+    private lateinit var refreshButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 56, 40, 40)
+            setPadding(40, 48, 40, 40)
         }
         layout.addView(TextView(this).apply {
             text = "Bitcoin Mainnet Wallet"
@@ -29,7 +40,7 @@ class MainActivity : Activity() {
             text = "Network: btc-mainnet-v10"
             textSize = 16f
         })
-        val status = TextView(this).apply {
+        status = TextView(this).apply {
             text = "No wallet key created on this device."
             textSize = 15f
         }
@@ -45,7 +56,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Receive address copied", Toast.LENGTH_SHORT).show()
             }
         }
-
         val create = Button(this).apply {
             text = "Create device-protected wallet"
             setOnClickListener {
@@ -61,20 +71,88 @@ class MainActivity : Activity() {
         }
         layout.addView(create, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         layout.addView(copyAddress, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
         layout.addView(TextView(this).apply {
-            text = "Receive-address display and clipboard copy only. No balance lookup or payment confirmation is provided. Mainnet transaction broadcast is disabled; recovery and reviewed transaction signing are not yet available."
+            text = "Read-only Mainnet node URL (HTTPS)"
             textSize = 14f
+        })
+        apiUrl = EditText(this).apply {
+            hint = "https://your-mainnet-node.example"
+            singleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        layout.addView(apiUrl, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        refreshButton = Button(this).apply {
+            text = "Refresh Mainnet balance, UTXOs and history"
+            isEnabled = false
+            setOnClickListener { refreshWallet() }
+        }
+        layout.addView(refreshButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        walletReadout = TextView(this).apply {
+            text = "No Mainnet data loaded. Enter the HTTPS node URL and refresh after creating/loading the wallet."
+            textSize = 14f
+        }
+        layout.addView(walletReadout)
+
+        layout.addView(TextView(this).apply {
+            text = "This app only reads network identity, wallet balance, UTXOs and transaction history. It has no transaction submission or broadcast action. Recovery and reviewed transaction signing are not yet available."
+            textSize = 13f
         })
         setContentView(layout)
 
-        // Restore the public identity from the device Keystore after app relaunch.
-        // This loads an existing key only; it never silently creates one.
+        // Restore an existing public identity only; never silently create a key.
         try {
             if (signer.hasIdentity()) showIdentity(signer.loadIdentity(), status, copyAddress)
         } catch (error: Exception) {
             status.text = "Existing wallet key cannot be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
         }
     }
+
+    private fun refreshWallet() {
+        val address = receiveAddress ?: return
+        val url = apiUrl.text.toString().trim()
+        refreshButton.isEnabled = false
+        walletReadout.text = "Reading V31 Mainnet…"
+        executor.execute {
+            try {
+                val snapshot = MainnetReadOnlyApi(url).readWallet(address)
+                val balance = snapshot.balance
+                val confirmed = balance.optLong("confirmed_balance_satoshi")
+                val projected = balance.optLong("projected_balance_satoshi", confirmed)
+                val unconfirmed = projected - confirmed
+                val utxos = balance.optJSONArray("utxos") ?: JSONArray()
+                val spendable = balance.optLong("spendable_balance_satoshi")
+                val pendingReceived = balance.optLong("pending_received_satoshi")
+                val pendingSpent = balance.optLong("pending_spent_satoshi")
+                val transactions = snapshot.history.optJSONArray("transactions") ?: JSONArray()
+                val height = balance.optLong("height")
+                val report = buildString {
+                    append("Verified network: ${snapshot.identity.optString("chain_id")}\n")
+                    append("Confirmed: ${btc(confirmed)} BTC\n")
+                    append("Unconfirmed net change: ${btc(unconfirmed)} BTC\n")
+                    append("Projected total: ${btc(projected)} BTC\n")
+                    append("Pending received: ${btc(pendingReceived)} BTC\n")
+                    append("Pending spent: ${btc(pendingSpent)} BTC\n")
+                    append("Spendable (node-reported): ${btc(spendable)} BTC\n")
+                    append("UTXOs: ${utxos.length()} (includes node-reported full set)\n")
+                    append("Transactions in history: ${transactions.length()}\n")
+                    append("Mainnet height: $height\n")
+                    append("\nRead-only connection successful. No transaction was signed or broadcast.")
+                }
+                mainHandler.post {
+                    walletReadout.text = report
+                    refreshButton.isEnabled = true
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    walletReadout.text = "Mainnet read failed: ${error.message ?: "connection error"}. No balance is being assumed."
+                    refreshButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun btc(satoshi: Long): String = String.format(java.util.Locale.US, "%.8f", satoshi / 100_000_000.0)
 
     private fun showIdentity(
         identity: AndroidKeystoreEd25519Signer.Identity,
@@ -83,6 +161,12 @@ class MainActivity : Activity() {
     ) {
         receiveAddress = identity.address
         copyAddress.isEnabled = true
+        refreshButton.isEnabled = true
         status.text = "Wallet key available in Android Keystore.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nRecovery export is not implemented. Do not uninstall the app or reset this device if you need this key."
+    }
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
     }
 }
