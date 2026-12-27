@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:allowBackup="false"\n        android:usesCleartextTraffic="false"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:label="Bitcoin Mainnet Wallet"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
