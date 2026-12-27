@@ -41,7 +41,7 @@ jobs:
           if-no-files-found: error
 
   android-keystore-instrumentation:
-    runs-on: ubuntu-24.04
+    runs-on: macos-14
     timeout-minutes: 45
     env:
       ANDROID_I_WANT_MY_TCG: "yes"
@@ -59,11 +59,11 @@ jobs:
         with:
           api-level: 35
           target: google_apis
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_2
           emulator-boot-timeout: 1200
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu auto -noaudio -no-boot-anim -camera-back none -no-snapshot -wipe-data
           script: cd android-wallet && gradle --no-daemon :app:connectedDebugAndroidTest
 
   android-release-signed:
