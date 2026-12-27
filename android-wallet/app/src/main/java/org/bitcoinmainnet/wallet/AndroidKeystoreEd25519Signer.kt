@@ -25,17 +25,32 @@ class AndroidKeystoreEd25519Signer(
 
     fun createOrLoadIdentity(): Identity {
         val store = keyStore()
-        if (!store.containsAlias(alias)) {
-            val generator = KeyPairGenerator.getInstance("Ed25519", "AndroidKeyStore")
-            generator.initialize(
-                KeyGenParameterSpec.Builder(
-                    alias,
-                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                ).setDigests(KeyProperties.DIGEST_NONE).build()
-            )
-            generator.generateKeyPair()
+        val existedBeforeCall = store.containsAlias(alias)
+        if (!existedBeforeCall) {
+            try {
+                val generator = KeyPairGenerator.getInstance("Ed25519", "AndroidKeyStore")
+                generator.initialize(
+                    KeyGenParameterSpec.Builder(
+                        alias,
+                        KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                    ).setDigests(KeyProperties.DIGEST_NONE).build()
+                )
+                generator.generateKeyPair()
+                // Validate the generated certificate immediately. Some providers may
+                // incorrectly return a different key algorithm for this request.
+                return identityFrom(keyStore())
+            } catch (error: Exception) {
+                // Remove only a key created by this call if the provider generated an
+                // unusable/non-Ed25519 entry. Never delete an identity that predated it.
+                runCatching {
+                    val afterFailure = keyStore()
+                    if (afterFailure.containsAlias(alias)) afterFailure.deleteEntry(alias)
+                }
+                throw error
+            }
         }
-        return identityFrom(keyStore())
+        // Existing identities are never replaced or deleted on a load/validation error.
+        return identityFrom(store)
     }
 
     private fun identityFrom(store: KeyStore): Identity {
