@@ -7,10 +7,7 @@ import java.security.KeyStore
 import java.security.Signature
 import java.security.MessageDigest
 
-/**
- * Non-exportable Ed25519 key boundary. This deliberately exposes no private-key
- * bytes and fails closed when the device/provider cannot meet the V31 contract.
- */
+/** Non-exportable Ed25519 key boundary; fails closed when unsupported. */
 class AndroidKeystoreEd25519Signer(
     private val alias: String = "btc-mainnet-v31-wallet-key"
 ) {
@@ -18,7 +15,6 @@ class AndroidKeystoreEd25519Signer(
 
     fun hasIdentity(): Boolean = keyStore().containsAlias(alias)
 
-    /** Loads the existing device identity without creating a new key. */
     fun loadIdentity(): Identity {
         val store = keyStore()
         if (!store.containsAlias(alias)) {
@@ -47,16 +43,11 @@ class AndroidKeystoreEd25519Signer(
             ?: throw IllegalStateException("Keystore certificate is unavailable")
         val encoded = certificate.publicKey.encoded
             ?: throw IllegalStateException("Keystore public key encoding is unavailable")
-        val prefix = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
-        if (encoded.size != prefix.size + 32 || !encoded.copyOfRange(0, prefix.size).contentEquals(prefix)) {
-            throw IllegalStateException("Unexpected Ed25519 public-key encoding")
-        }
-        val rawPublicKey = encoded.copyOfRange(prefix.size, encoded.size)
+        val rawPublicKey = extractEd25519RawPublicKey(encoded)
         val digest = MessageDigest.getInstance("SHA-256").digest(rawPublicKey)
         return Identity(rawPublicKey.toHex(), "btc" + digest.toHex())
     }
 
-    /** Signs exactly the caller-supplied V31 preimage bytes; no digest rewriting. */
     fun signV31Preimage(preimage: ByteArray): ByteArray {
         val store = keyStore()
         val privateKey = store.getKey(alias, null)
@@ -79,6 +70,31 @@ class AndroidKeystoreEd25519Signer(
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    private fun ByteArray.toHex(): String =
-        joinToString("") { "%02x".format(it) }
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    companion object {
+        private val ED25519_OID = byteArrayOf(0x06, 0x03, 0x2b, 0x65, 0x70)
+
+        /** Accept raw 32-byte keys and X.509 SPKI Ed25519 BIT STRING encodings. */
+        internal fun extractEd25519RawPublicKey(encoded: ByteArray): ByteArray {
+            if (encoded.size == 32) return encoded.copyOf()
+            val oidAt = encoded.indices.firstOrNull { start ->
+                start + ED25519_OID.size <= encoded.size &&
+                    encoded.copyOfRange(start, start + ED25519_OID.size).contentEquals(ED25519_OID)
+            } ?: throw IllegalStateException(
+                "Unsupported Ed25519 public-key encoding (" + encoded.size + " bytes; algorithm OID missing)"
+            )
+            for (index in oidAt + ED25519_OID.size until encoded.size - 34) {
+                if (encoded[index] == 0x03.toByte() &&
+                    encoded[index + 1] == 0x21.toByte() &&
+                    encoded[index + 2] == 0x00.toByte()
+                ) {
+                    return encoded.copyOfRange(index + 3, index + 35)
+                }
+            }
+            throw IllegalStateException(
+                "Unsupported Ed25519 public-key encoding (" + encoded.size + " bytes; expected 32-byte key BIT STRING)"
+            )
+        }
+    }
 }
