@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,12 +31,13 @@ class AndroidKeystoreEd25519InstrumentedTest {
                     )
                 }.generateKeyPair()
             } catch (unsupported: Exception) {
-                // Device/provider capability is not universal. Unsupported devices must not
-                // silently fall back to exportable software keys.
-                assertTrue("Unsupported Keystore must not leave an alias behind", !store.containsAlias(alias))
-                return
+                throw AssertionError(
+                    "Android Keystore must support Ed25519 for this wallet; software-key fallback is forbidden",
+                    unsupported
+                )
             }
 
+            assertNull("Private key material must remain non-exportable", pair.private.encoded)
             val signer = Signature.getInstance("Ed25519")
             signer.initSign(pair.private)
             signer.update(message)
@@ -65,9 +67,10 @@ class AndroidKeystoreEd25519InstrumentedTest {
             val created = try {
                 signer.createOrLoadIdentity()
             } catch (unsupported: Exception) {
-                // The primary capability test reports provider support. Do not use a fallback.
-                assertFalse("Unsupported provider must not leave a key alias", signer.hasIdentity())
-                return
+                throw AssertionError(
+                    "Wallet identity creation requires Android Keystore Ed25519; no software fallback is permitted",
+                    unsupported
+                )
             }
             assertTrue(signer.hasIdentity())
             assertEquals(created, signer.loadIdentity())
