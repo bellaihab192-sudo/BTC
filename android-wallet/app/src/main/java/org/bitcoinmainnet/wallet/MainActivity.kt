@@ -73,6 +73,10 @@ private fun WalletScreen() {
     var snapshot by remember { mutableStateOf<WalletSnapshot?>(null) }
     var message by remember { mutableStateOf("Connect to your Bitcoin Mainnet V31 node.") }
     var loading by remember { mutableStateOf(false) }
+    var recipient by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var fee by remember { mutableStateOf("0.00001000") }
+    var draftReview by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     MaterialTheme {
@@ -143,6 +147,32 @@ private fun WalletScreen() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Transaction draft calculator", fontWeight = FontWeight.SemiBold)
+                            Text("Estimate only. This does not build, sign, or broadcast a transaction.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(value = recipient, onValueChange = { recipient = it.trim(); draftReview = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Recipient BTC Mainnet address") }, singleLine = true)
+                            OutlinedTextField(value = amount, onValueChange = { amount = it; draftReview = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Amount (BTC)") }, singleLine = true)
+                            OutlinedTextField(value = fee, onValueChange = { fee = it; draftReview = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Fee estimate (BTC)") }, singleLine = true)
+                            Button(onClick = {
+                                try {
+                                    require(recipient.matches(Regex("^btc[0-9a-fA-F]{64}$"))) { "Enter a valid V31 BTC address." }
+                                    val amountSats = BigDecimal(amount).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+                                    val feeSats = BigDecimal(fee).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+                                    require(amountSats > 0) { "Amount must be greater than zero." }
+                                    require(feeSats >= 0) { "Fee cannot be negative." }
+                                    val spendableSats = BigDecimal(data.spendable).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+                                    require(amountSats <= Long.MAX_VALUE - feeSats) { "Amount plus fee is too large." }
+                                    require(amountSats + feeSats <= spendableSats) { "Amount plus fee exceeds current spendable balance." }
+                                    val change = spendableSats - amountSats - feeSats
+                                    draftReview = "Recipient: $recipient\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nEstimated remainder if all spendable funds were selected: " + btc(change) + " BTC\nThis is a balance estimate, not a selected-UTXO transaction."
+                                } catch (e: Exception) {
+                                    draftReview = "Cannot prepare estimate: " + (e.message ?: "invalid amount or fee")
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Review estimate") }
+                            draftReview?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Recent activity", fontWeight = FontWeight.SemiBold)
                             if (data.history.isEmpty()) Text("No transactions returned for this address.")
                             data.history.forEach { tx ->
@@ -183,7 +213,7 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     require(history.optString("network_id") == "btc-mainnet-v10") { "History endpoint returned a different network." }
 
     val txs = history.optJSONArray("transactions")
-    val items = mutableListOf<String>()
+    val items = mutableListOf<WalletHistoryItem>()
     if (txs != null) {
         for (i in 0 until minOf(txs.length(), 12)) {
             val tx = txs.optJSONObject(i) ?: continue
