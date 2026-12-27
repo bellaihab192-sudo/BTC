@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-mainnet-wallet
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
