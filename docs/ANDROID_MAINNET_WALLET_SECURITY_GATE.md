@@ -83,6 +83,12 @@ Important limitations:
 - The V31 serializer/transaction builder is not yet wired into this signer, and no send/broadcast action is exposed.
 - The build JVM golden-vector test does not replace Android instrumentation tests against real Keystore providers.
 
+## Instrumentation coverage
+
+An Android instrumentation test now attempts Ed25519 key generation in the Android Keystore, signs the exact supplied byte array, verifies the signature, and confirms a modified preimage is rejected. If the Android provider does not support Ed25519, the test verifies that no fallback key alias is left behind. The CI workflow runs this test on an Android emulator.
+
+Passing an emulator test is not hardware-backed-key attestation and does not replace testing on the user's physical phone. The app remains device-bound and has no recovery phrase export/import.
+
 ## Current state
 
 The native Android Gradle project is now present on PR #89. CI has successfully:
