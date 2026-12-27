@@ -73,13 +73,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
     fun readWallet(address: String): WalletSnapshot {
         require(address.matches(Regex("^btc[0-9a-f]{64}$"))) { "Invalid V31 Mainnet address" }
         val identity = get("/api/v1/network/identity")
-        require(identity.optString("chain_id") == "btc-mainnet-v10") {
-            "Connected node is not the expected V31 Mainnet"
-        }
-        require(identity.optString("network_status") == "mainnet_active" &&
-            identity.optString("genesis_hash").isNotBlank()) {
-            "Node has not passed live Mainnet identity and peer-readiness checks"
-        }
+        validateIdentity(identity)
         val encoded = URLEncoder.encode(address, "UTF-8")
         val balance = get("/api/v1/wallet/balance?address=$encoded")
         val history = get("/api/v1/wallet/history?address=$encoded")
@@ -90,6 +84,23 @@ class MainnetReadOnlyApi(baseUrl: String) {
             "Wallet response network or address identity mismatch"
         }
         return WalletSnapshot(identity, balance, history)
+    }
+
+    internal fun validateIdentity(identity: JSONObject) {
+        require(identity.optString("chain_id") == "btc-mainnet-v10" &&
+            identity.optString("symbol") == "BTC" &&
+            identity.optInt("decimals", -1) == 8 &&
+            identity.optString("proof_of_work") == "double_sha256") {
+            "Connected node identity does not match the V31 Bitcoin Mainnet profile"
+        }
+        require(identity.optString("network_status") == "mainnet_active") {
+            "Node has not passed live Mainnet readiness checks"
+        }
+        require(identity.optString("genesis_hash").matches(Regex("^[0-9a-fA-F]{64}$")) &&
+            identity.optInt("active_peer_count") >= 1 &&
+            identity.optInt("synchronized_peer_count") >= 1) {
+            "Node genesis or synchronized peer evidence is incomplete"
+        }
     }
 
     private companion object {
