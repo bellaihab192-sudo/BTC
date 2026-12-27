@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.HttpURLConnection
@@ -53,7 +54,16 @@ private data class WalletSnapshot(
     val pendingSpent: String,
     val pendingReservedUtxos: Int,
     val coinbaseMaturity: Int,
+    val spendableUtxos: List<WalletUtxo>,
     val history: List<WalletHistoryItem>
+)
+
+private data class WalletUtxo(
+    val txid: String,
+    val index: Long,
+    val valueSats: Long,
+    val coinbase: Boolean,
+    val height: Long
 )
 
 private data class WalletHistoryItem(
@@ -159,11 +169,21 @@ private fun WalletScreen() {
                                     val feeSats = BigDecimal(fee).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
                                     require(amountSats > 0) { "Amount must be greater than zero." }
                                     require(feeSats >= 0) { "Fee cannot be negative." }
-                                    val spendableSats = BigDecimal(data.spendable).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
                                     require(amountSats <= Long.MAX_VALUE - feeSats) { "Amount plus fee is too large." }
-                                    require(amountSats + feeSats <= spendableSats) { "Amount plus fee exceeds current spendable balance." }
-                                    val change = spendableSats - amountSats - feeSats
-                                    draftReview = "Recipient: $recipient\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nEstimated remainder if all spendable funds were selected: " + btc(change) + " BTC\nThis is a balance estimate, not a selected-UTXO transaction."
+                                    val required = amountSats + feeSats
+                                    val selected = mutableListOf<WalletUtxo>()
+                                    var selectedTotal = 0L
+                                    for (utxo in data.spendableUtxos.sortedBy { it.valueSats }) {
+                                        if (utxo.coinbase && (data.height + 1 < utxo.height || data.height + 1 - utxo.height < data.coinbaseMaturity)) continue
+                                        require(utxo.valueSats > 0 && selectedTotal <= Long.MAX_VALUE - utxo.valueSats) { "Invalid UTXO amount." }
+                                        selected += utxo
+                                        selectedTotal += utxo.valueSats
+                                        if (selectedTotal >= required) break
+                                    }
+                                    require(selectedTotal >= required) { "Available mature, unreserved UTXOs do not cover amount plus fee." }
+                                    val change = selectedTotal - required
+                                    val outpoints = selected.joinToString("\n") { it.txid + ":" + it.index + " = " + btc(it.valueSats) + " BTC" }
+                                    draftReview = "Recipient: " + recipient + "\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nSelected inputs (" + selected.size + "):\n" + outpoints + "\nSelected total: " + btc(selectedTotal) + " BTC\nEstimated change: " + btc(change) + " BTC\nThis is a local selection preview only; no transaction is constructed or signed."
                                 } catch (e: Exception) {
                                     draftReview = "Cannot prepare estimate: " + (e.message ?: "invalid amount or fee")
                                 }
@@ -212,6 +232,23 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     require(balance.optString("network_id") == "btc-mainnet-v10") { "Balance endpoint returned a different network." }
     require(history.optString("network_id") == "btc-mainnet-v10") { "History endpoint returned a different network." }
 
+    val utxoArray = balance.optJSONArray("spendable_utxos") ?: JSONArray()
+    val utxos = mutableListOf<WalletUtxo>()
+    for (i in 0 until utxoArray.length()) {
+        val item = utxoArray.optJSONObject(i) ?: continue
+        val outpoint = item.optJSONObject("outpoint") ?: continue
+        val output = item.optJSONObject("output") ?: continue
+        if (output.optString("liquidity_pool_id").isNotEmpty() ||
+            output.optString("amm_reserve_pool_id").isNotEmpty() ||
+            output.optString("lp_token_pool_id").isNotEmpty()) continue
+        utxos += WalletUtxo(
+            txid = outpoint.optString("txid"),
+            index = outpoint.optLong("index", -1),
+            valueSats = output.optLong("value", 0),
+            coinbase = item.optBoolean("coinbase", false),
+            height = item.optLong("height", 0)
+        )
+    }
     val txs = history.optJSONArray("transactions")
     val items = mutableListOf<WalletHistoryItem>()
     if (txs != null) {
@@ -239,6 +276,7 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
         pendingSpent = btc(balance.optLong("pending_spent_satoshi", 0)),
         pendingReservedUtxos = balance.optInt("pending_reserved_utxos", 0),
         coinbaseMaturity = balance.optInt("coinbase_maturity", 100),
+        spendableUtxos = utxos,
         history = items
     )
 }
