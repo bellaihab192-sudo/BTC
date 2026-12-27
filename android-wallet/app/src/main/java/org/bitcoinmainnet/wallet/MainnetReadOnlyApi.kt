@@ -96,7 +96,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
         require(identity.optString("network_status") == "mainnet_active") {
             "Node has not passed live Mainnet readiness checks"
         }
-        require(identity.optString("genesis_hash").matches(Regex("^[0-9a-fA-F]{64}$")) &&
+        require(identity.optString("genesis_hash").equals(EXPECTED_V31_GENESIS_HASH, ignoreCase = true) &&
             identity.optInt("active_peer_count") >= 1 &&
             identity.optInt("synchronized_peer_count") >= 1) {
             "Node genesis or synchronized peer evidence is incomplete"
@@ -105,6 +105,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+        const val EXPECTED_V31_GENESIS_HASH = "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31"
     }
 
     data class WalletSnapshot(
