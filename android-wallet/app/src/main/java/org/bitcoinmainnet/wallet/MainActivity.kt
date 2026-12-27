@@ -51,10 +51,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 isEnabled = false
                 try {
-                    val identity = signer.createOrLoadIdentity()
-                    receiveAddress = identity.address
-                    copyAddress.isEnabled = true
-                    status.text = "Wallet key available in Android Keystore.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nRecovery export is not implemented. Do not uninstall the app or reset this device if you need this key."
+                    showIdentity(signer.createOrLoadIdentity(), status, copyAddress)
                 } catch (error: Exception) {
                     status.text = "Wallet unavailable: ${error.message ?: "Ed25519 Android Keystore unsupported"}. Signing remains disabled."
                 } finally {
@@ -69,5 +66,23 @@ class MainActivity : Activity() {
             textSize = 14f
         })
         setContentView(layout)
+
+        // Restore the public identity from the device Keystore after app relaunch.
+        // This loads an existing key only; it never silently creates one.
+        try {
+            if (signer.hasIdentity()) showIdentity(signer.loadIdentity(), status, copyAddress)
+        } catch (error: Exception) {
+            status.text = "Existing wallet key cannot be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
+        }
+    }
+
+    private fun showIdentity(
+        identity: AndroidKeystoreEd25519Signer.Identity,
+        status: TextView,
+        copyAddress: Button
+    ) {
+        receiveAddress = identity.address
+        copyAddress.isEnabled = true
+        status.text = "Wallet key available in Android Keystore.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nRecovery export is not implemented. Do not uninstall the app or reset this device if you need this key."
     }
 }
