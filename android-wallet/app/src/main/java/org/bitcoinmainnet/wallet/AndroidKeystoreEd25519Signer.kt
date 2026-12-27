@@ -5,7 +5,6 @@ import android.security.keystore.KeyProperties
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
-import java.security.cert.Certificate
 import java.security.MessageDigest
 
 /**
@@ -16,6 +15,17 @@ class AndroidKeystoreEd25519Signer(
     private val alias: String = "btc-mainnet-v31-wallet-key"
 ) {
     data class Identity(val publicKeyHex: String, val address: String)
+
+    fun hasIdentity(): Boolean = keyStore().containsAlias(alias)
+
+    /** Loads the existing device identity without creating a new key. */
+    fun loadIdentity(): Identity {
+        val store = keyStore()
+        if (!store.containsAlias(alias)) {
+            throw IllegalStateException("Wallet key has not been created on this device")
+        }
+        return identityFrom(store)
+    }
 
     fun createOrLoadIdentity(): Identity {
         val store = keyStore()
@@ -29,7 +39,11 @@ class AndroidKeystoreEd25519Signer(
             )
             generator.generateKeyPair()
         }
-        val certificate: Certificate = store.getCertificate(alias)
+        return identityFrom(keyStore())
+    }
+
+    private fun identityFrom(store: KeyStore): Identity {
+        val certificate = store.getCertificate(alias)
             ?: throw IllegalStateException("Keystore certificate is unavailable")
         val encoded = certificate.publicKey.encoded
             ?: throw IllegalStateException("Keystore public key encoding is unavailable")
@@ -38,9 +52,8 @@ class AndroidKeystoreEd25519Signer(
             throw IllegalStateException("Unexpected Ed25519 public-key encoding")
         }
         val rawPublicKey = encoded.copyOfRange(prefix.size, encoded.size)
-        val publicHex = rawPublicKey.toHex()
         val digest = MessageDigest.getInstance("SHA-256").digest(rawPublicKey)
-        return Identity(publicHex, "btc" + digest.toHex())
+        return Identity(rawPublicKey.toHex(), "btc" + digest.toHex())
     }
 
     /** Signs exactly the caller-supplied V31 preimage bytes; no digest rewriting. */
