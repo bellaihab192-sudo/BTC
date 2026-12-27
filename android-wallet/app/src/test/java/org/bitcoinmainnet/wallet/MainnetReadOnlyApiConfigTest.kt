@@ -38,6 +38,61 @@ class MainnetReadOnlyApiConfigTest {
         }
     }
 
+    @Test fun acceptsOnlyActiveV31BitcoinMainnetIdentity() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val valid = org.json.JSONObject().apply {
+            put("chain_id", "btc-mainnet-v10")
+            put("symbol", "BTC")
+            put("decimals", 8)
+            put("proof_of_work", "double_sha256")
+            put("network_status", "mainnet_active")
+            put("genesis_hash", "a".repeat(64))
+            put("active_peer_count", 1)
+            put("synchronized_peer_count", 1)
+        }
+        api.validateIdentity(valid)
+    }
+
+    @Test fun rejectsMainnetIdentityWithoutSynchronizedPeerEvidence() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val invalid = org.json.JSONObject().apply {
+            put("chain_id", "btc-mainnet-v10")
+            put("symbol", "BTC")
+            put("decimals", 8)
+            put("proof_of_work", "double_sha256")
+            put("network_status", "mainnet_active")
+            put("genesis_hash", "a".repeat(64))
+            put("active_peer_count", 1)
+            put("synchronized_peer_count", 0)
+        }
+        try {
+            api.validateIdentity(invalid)
+            fail("A node without a synchronized peer must not be accepted as active")
+        } catch (_: IllegalArgumentException) {
+            // Expected: readiness requires at least one synchronized peer.
+        }
+    }
+
+    @Test fun rejectsWrongGenesisHashFormat() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val invalid = org.json.JSONObject().apply {
+            put("chain_id", "btc-mainnet-v10")
+            put("symbol", "BTC")
+            put("decimals", 8)
+            put("proof_of_work", "double_sha256")
+            put("network_status", "mainnet_active")
+            put("genesis_hash", "not-a-genesis-hash")
+            put("active_peer_count", 1)
+            put("synchronized_peer_count", 1)
+        }
+        try {
+            api.validateIdentity(invalid)
+            fail("Malformed genesis hashes must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: genesis hash must be 32-byte hexadecimal.
+        }
+    }
+
     @Test fun rejectsBaseUrlWithPath() {
         try {
             MainnetReadOnlyApi("https://node.example/api")
