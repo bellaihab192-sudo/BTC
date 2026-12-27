@@ -22,8 +22,9 @@ class MainnetReadOnlyApi(baseUrl: String) {
         }
         require(parsed.scheme.equals("https", ignoreCase = true) &&
             !parsed.host.isNullOrBlank() && parsed.userInfo == null &&
+            (parsed.rawPath.isNullOrEmpty() || parsed.rawPath == "/") &&
             parsed.query == null && parsed.fragment == null) {
-            "Mainnet node URL must be a clean HTTPS origin without credentials, query, or fragment"
+            "Mainnet node URL must be a clean HTTPS origin without credentials, path, query, or fragment"
         }
         base = normalized
     }
@@ -38,9 +39,22 @@ class MainnetReadOnlyApi(baseUrl: String) {
         connection.setRequestProperty("Cache-Control", "no-store")
         return try {
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IllegalStateException("Mainnet API returned HTTP $code")
+            if (code !in 200..299) {
+                connection.errorStream?.close()
+                throw IllegalStateException("Mainnet API returned HTTP $code")
+            }
+            val contentType = connection.contentType.orEmpty()
+            if (!contentType.lowercase().startsWith("application/json")) {
+                throw IllegalStateException("Mainnet API did not return JSON")
+            }
+            val stream = connection.inputStream
+            val body = stream.use { input ->
+                val bytes = input.readNBytes(MAX_RESPONSE_BYTES + 1)
+                if (bytes.size > MAX_RESPONSE_BYTES) {
+                    throw IllegalStateException("Mainnet API response exceeds the 8 MiB safety limit")
+                }
+                bytes.toString(Charsets.UTF_8)
+            }
             JSONObject(body)
         } finally {
             connection.disconnect()
@@ -67,6 +81,10 @@ class MainnetReadOnlyApi(baseUrl: String) {
             "Wallet response network or address identity mismatch"
         }
         return WalletSnapshot(identity, balance, history)
+    }
+
+    private companion object {
+        const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
     }
 
     data class WalletSnapshot(
