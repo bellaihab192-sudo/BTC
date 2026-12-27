@@ -30,7 +30,7 @@ jobs:
           gradle-version: "8.9"
       - name: Build read-only Mainnet debug APK
         working-directory: android-wallet
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug testDebugUnitTest
       - name: Run Android Keystore instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
