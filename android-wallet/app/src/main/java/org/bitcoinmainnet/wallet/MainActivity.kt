@@ -26,6 +26,12 @@ class MainActivity : Activity() {
     private lateinit var apiUrl: EditText
     private lateinit var walletReadout: TextView
     private lateinit var refreshButton: Button
+    private val refreshTicker = object : Runnable {
+        override fun run() {
+            if (receiveAddress != null && refreshButton.isEnabled) refreshWallet()
+            mainHandler.postDelayed(this, REFRESH_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +119,17 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(refreshTicker)
+        mainHandler.postDelayed(refreshTicker, REFRESH_INTERVAL_MS)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(refreshTicker)
+        super.onPause()
+    }
+
     private fun refreshWallet() {
         val address = receiveAddress ?: return
         val url = apiUrl.text.toString().trim()
@@ -178,6 +195,10 @@ class MainActivity : Activity() {
     }
 
     private fun btc(satoshi: Long): String = String.format(java.util.Locale.US, "%.8f", satoshi / 100_000_000.0)
+
+    private companion object {
+        const val REFRESH_INTERVAL_MS = 30_000L
+    }
 
     private fun showIdentity(
         identity: AndroidKeystoreEd25519Signer.Identity,
