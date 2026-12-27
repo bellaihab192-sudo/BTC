@@ -134,8 +134,22 @@ class MainActivity : Activity() {
                     append("Pending received: ${btc(pendingReceived)} BTC\n")
                     append("Pending spent: ${btc(pendingSpent)} BTC\n")
                     append("Spendable (node-reported): ${btc(spendable)} BTC\n")
-                    append("UTXOs: ${utxos.length()} (includes node-reported full set)\n")
+                    append("UTXOs: ${utxos.length()} (full node-reported set)\n")
+                    for (i in 0 until minOf(utxos.length(), 8)) {
+                        val item = utxos.optJSONObject(i) ?: continue
+                        val outpoint = item.optJSONObject("outpoint")
+                        val output = item.optJSONObject("output")
+                        append("  • ${outpoint?.optString("txid")?.take(12)}…:${outpoint?.optInt("index")} ")
+                        append("${btc(output?.optLong("value") ?: 0L)} BTC")
+                        if (item.optBoolean("coinbase")) append(" (coinbase, height ${item.optLong("height")})")
+                        append("\n")
+                    }
                     append("Transactions in history: ${transactions.length()}\n")
+                    for (i in 0 until minOf(transactions.length(), 8)) {
+                        val tx = transactions.optJSONObject(i) ?: continue
+                        append("  • ${tx.optString("id", tx.optString("txid", "transaction"))} ")
+                        append("${tx.optString("status", "recorded")}\n")
+                    }
                     append("Mainnet height: $height\n")
                     append("\nRead-only connection successful. No transaction was signed or broadcast.")
                 }
