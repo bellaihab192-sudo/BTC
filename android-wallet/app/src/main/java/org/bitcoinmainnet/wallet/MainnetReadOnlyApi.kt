@@ -103,7 +103,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         const val EXPECTED_V31_GENESIS_HASH = "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31"
     }
