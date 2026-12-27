@@ -43,7 +43,7 @@ jobs:
   android-keystore-instrumentation:
     # Pin the emulator job to the stable 24.04 image; ubuntu-latest moved to
     # 26.04, where this emulator failed to register as an ADB device.
-    runs-on: ubuntu-24.04
+    runs-on: macos-14
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
         with:
           api-level: 35
           target: google_apis
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_2
           emulator-boot-timeout: 600
           disable-animations: true
