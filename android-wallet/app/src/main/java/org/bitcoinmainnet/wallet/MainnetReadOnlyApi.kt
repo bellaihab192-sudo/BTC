@@ -23,7 +23,8 @@ class MainnetReadOnlyApi(baseUrl: String) {
 
     private fun get(path: String): JSONObject {
         val connection = URL(base + path).openConnection() as HttpURLConnection
-        connection.instanceFollowRedirects = false\n        connection.requestMethod = "GET"
+        connection.instanceFollowRedirects = false
+        connection.requestMethod = "GET"
         connection.connectTimeout = 10_000
         connection.readTimeout = 15_000
         connection.setRequestProperty("Accept", "application/json")
