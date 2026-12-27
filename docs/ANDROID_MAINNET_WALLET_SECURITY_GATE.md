@@ -91,13 +91,21 @@ Passing an emulator test is not hardware-backed-key attestation and does not rep
 
 ## Current state
 
-The native Android Gradle project is now present on PR #89. CI has successfully:
-- Built the Android debug APK.
-- Run the V31 address derivation unit test.
-- Run the V31 Go signing-vector suite.
-- Run the two-node sync and persistence smoke test.
-- Verified source provenance.
+The native Android Gradle project is present on Draft PR #89. The latest implementation also restores an already-created public wallet identity from Android Keystore when the app launches. The restore path checks for an existing alias and loads it without silently creating a replacement key. The receive address can be copied to the Android clipboard.
 
-A JVM-side cross-language test is being added to reproduce the Go Ed25519 signature and transaction-ID golden vector. This is an interoperability test on the build JVM; it does not establish that Android Keystore can create or sign with Ed25519 on every device.
+The Android instrumentation suite now covers:
+- Ed25519 key generation/sign/verify using Android Keystore when the provider supports it.
+- Rejection of a modified signing preimage.
+- Unsupported-provider behavior without an exportable-key fallback or leftover alias.
+- Loading an existing identity after creation, checking that the derived identity is unchanged, and verifying the signer's local verification path.
 
-The current APK is a debug artifact only. Wallet key creation/import, a defined recovery format, Android-device Keystore instrumentation, secure persistence, transaction construction/review, and broadcast are not implemented. Do not use this APK to store funds or submit Mainnet transactions.
+CI runs the JVM V31 address test, assembles a debug APK, and runs Android Keystore instrumentation on an emulator. Each latest-commit run must complete successfully before its result is treated as validation. Emulator success is not hardware-backed-key attestation and does not replace physical-device testing.
+
+Still blocked / not implemented:
+- A protocol-approved mnemonic, seed derivation, or portable recovery/import format.
+- Physical-device compatibility and hardware-backed-key attestation.
+- A production V31 transaction builder and transaction review/approval UI wired to the Keystore signer.
+- Live balance, UTXO, and transaction-history synchronization.
+- Signed release APK, independent security review, and Mainnet broadcast.
+
+The current artifact is a debug APK only. It is not an official release and must not be used to store funds or submit Mainnet transactions. Broadcast remains disabled.
