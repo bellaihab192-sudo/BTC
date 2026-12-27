@@ -64,7 +64,10 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu auto -noaudio -no-boot-anim -camera-back none -no-snapshot -wipe-data
-          script: cd android-wallet && gradle --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            set -euo pipefail
+            cd android-wallet
+            gradle --no-daemon :app:connectedDebugAndroidTest
 
   android-release-signed:
     needs: [android-debug-build, android-keystore-instrumentation]
