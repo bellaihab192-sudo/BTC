@@ -46,7 +46,7 @@ class MainnetReadOnlyApiConfigTest {
             put("decimals", 8)
             put("proof_of_work", "double_sha256")
             put("network_status", "mainnet_active")
-            put("genesis_hash", "a".repeat(64))
+            put("genesis_hash", MainnetReadOnlyApi.EXPECTED_V31_GENESIS_HASH)
             put("active_peer_count", 1)
             put("synchronized_peer_count", 1)
         }
@@ -73,7 +73,7 @@ class MainnetReadOnlyApiConfigTest {
         }
     }
 
-    @Test fun rejectsWrongGenesisHashFormat() {
+    @Test fun rejectsWrongGenesisHash() {
         val api = MainnetReadOnlyApi("https://node.example")
         val invalid = org.json.JSONObject().apply {
             put("chain_id", "btc-mainnet-v10")
@@ -81,13 +81,13 @@ class MainnetReadOnlyApiConfigTest {
             put("decimals", 8)
             put("proof_of_work", "double_sha256")
             put("network_status", "mainnet_active")
-            put("genesis_hash", "not-a-genesis-hash")
+            put("genesis_hash", "a".repeat(64))
             put("active_peer_count", 1)
             put("synchronized_peer_count", 1)
         }
         try {
             api.validateIdentity(invalid)
-            fail("Malformed genesis hashes must be rejected")
+            fail("A different 32-byte genesis hash must be rejected")
         } catch (_: IllegalArgumentException) {
             // Expected: genesis hash must be 32-byte hexadecimal.
         }
