@@ -26,4 +26,24 @@ class MainnetReadOnlyApiConfigTest {
             // Expected: secrets must not be placed in URL strings.
         }
     }
+
+    @Test fun rejectsQueryAndFragmentInNodeBaseUrl() {
+        for (url in listOf("https://node.example?token=secret", "https://node.example/#wallet")) {
+            try {
+                MainnetReadOnlyApi(url)
+                fail("Query and fragment components must not be accepted in the API base URL")
+            } catch (_: IllegalArgumentException) {
+                // Expected: API paths must be appended to a clean origin.
+            }
+        }
+    }
+
+    @Test fun rejectsMalformedHttpsAuthority() {
+        try {
+            MainnetReadOnlyApi("https://")
+            fail("An HTTPS scheme without a host is not a valid node URL")
+        } catch (_: IllegalArgumentException) {
+            // Expected: a real host is required.
+        }
+    }
 }
