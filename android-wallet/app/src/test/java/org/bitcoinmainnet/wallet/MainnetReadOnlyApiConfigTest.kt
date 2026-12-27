@@ -110,4 +110,75 @@ class MainnetReadOnlyApiConfigTest {
             // Expected: a real host is required.
         }
     }
+
+    @Test fun acceptsCompleteWalletReadPayloadsForExactAddress() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val address = "btc" + "1".repeat(64)
+        val balance = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", address)
+            put("confirmed_balance_satoshi", 100L)
+            put("projected_balance_satoshi", 125L)
+            put("spendable_balance_satoshi", 100L)
+            put("pending_spent_satoshi", 0L)
+            put("pending_received_satoshi", 25L)
+            put("height", 12)
+            put("utxos", org.json.JSONArray())
+        }
+        val history = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", address)
+            put("transactions", org.json.JSONArray())
+        }
+        api.validateWalletPayloads(balance, history, address)
+    }
+
+    @Test fun rejectsMissingBalanceFieldsInsteadOfDisplayingZero() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val address = "btc" + "1".repeat(64)
+        val balance = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", address)
+            put("utxos", org.json.JSONArray())
+        }
+        val history = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", address)
+            put("transactions", org.json.JSONArray())
+        }
+        try {
+            api.validateWalletPayloads(balance, history, address)
+            fail("An incomplete response must not be interpreted as a zero balance")
+        } catch (_: IllegalArgumentException) {
+            // Expected: every displayed balance field must be present and numeric.
+        }
+    }
+
+    @Test fun rejectsWalletPayloadForDifferentAddress() {
+        val api = MainnetReadOnlyApi("https://node.example")
+        val address = "btc" + "1".repeat(64)
+        val balance = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", "btc" + "2".repeat(64))
+            put("confirmed_balance_satoshi", 0L)
+            put("projected_balance_satoshi", 0L)
+            put("spendable_balance_satoshi", 0L)
+            put("pending_spent_satoshi", 0L)
+            put("pending_received_satoshi", 0L)
+            put("height", 1)
+            put("utxos", org.json.JSONArray())
+        }
+        val history = org.json.JSONObject().apply {
+            put("network_id", "btc-mainnet-v10")
+            put("address", address)
+            put("transactions", org.json.JSONArray())
+        }
+        try {
+            api.validateWalletPayloads(balance, history, address)
+            fail("A response for another address must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: data from another wallet must never be displayed.
+        }
+    }
+
 }
