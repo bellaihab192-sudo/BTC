@@ -41,8 +41,19 @@ class AndroidKeystoreEd25519Signer(
     private fun identityFrom(store: KeyStore): Identity {
         val certificate = store.getCertificate(alias)
             ?: throw IllegalStateException("Keystore certificate is unavailable")
-        val encoded = certificate.publicKey.encoded
-            ?: throw IllegalStateException("Keystore public key encoding is unavailable")
+        val publicKey = certificate.publicKey
+        val algorithm = publicKey.algorithm
+        if (algorithm != "Ed25519" && algorithm != "EdDSA") {
+            // Some Android Keystore providers/emulators may return an EC key for an
+            // Ed25519 request. Never reinterpret that key as Ed25519 or sign with it.
+            throw IllegalStateException(
+                "Android Keystore returned $algorithm instead of Ed25519. " +
+                    "This device/provider cannot create a V31-compatible wallet key; " +
+                    "the existing key was left untouched and signing remains disabled."
+            )
+        }
+        val encoded = publicKey.encoded
+            ?: throw IllegalStateException("Ed25519 public-key encoding is unavailable")
         val rawPublicKey = extractEd25519RawPublicKey(encoded)
         val digest = MessageDigest.getInstance("SHA-256").digest(rawPublicKey)
         return Identity(rawPublicKey.toHex(), "btc" + digest.toHex())
