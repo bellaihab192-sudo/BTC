@@ -16,8 +16,8 @@ android {
         applicationId = "org.bitcoinmainnet.wallet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.2.0-mainnet-foundation"
+        versionCode = 2
+        versionName = "0.3.0-mainnet-v31"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
