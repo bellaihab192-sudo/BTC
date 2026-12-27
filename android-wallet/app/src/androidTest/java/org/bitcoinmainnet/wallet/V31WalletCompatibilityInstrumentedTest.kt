@@ -2,6 +2,7 @@ package org.bitcoinmainnet.wallet
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.bitcoinmainnet.wallet.security.V31WalletCompatibility
+import org.bitcoinmainnet.wallet.security.V31SigningPreimage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,7 +24,21 @@ class V31WalletCompatibilityInstrumentedTest {
     fun verifiesTheV31ConsensusGoldenSignature() {
         val publicKey = hex("03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8")
         val signature = hex("c7c187907c37b641f6989f3367ec8e3e7b3c7b6bc72cd84bcd0bddbdf8d6ee5b829f0ac8987ac0ddd589611a5e2ebdaea53ec0aebd99cc9510a9bf89306dd609")
-        val signingPreimage = """{"tx":{"inputs":[{"previous":{"txid":"1111111111111111111111111111111111111111111111111111111111111111","index":1},"public_key":"03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8","signature":""}],"outputs":[{"value":123456789,"address":"btc56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c"}],"id":""},"input":0}""".toByteArray(Charsets.UTF_8)
+        val tx = V31SigningPreimage.Transaction(
+            inputs = listOf(
+                V31SigningPreimage.Input(
+                    V31SigningPreimage.Outpoint("1".repeat(64), 1),
+                    publicKey = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
+                )
+            ),
+            outputs = listOf(
+                V31SigningPreimage.Output(
+                    123456789,
+                    "btc56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c"
+                )
+            )
+        )
+        val signingPreimage = V31SigningPreimage.forInput(tx, 0)
 
         assertTrue(V31WalletCompatibility.verifyEd25519(publicKey, signingPreimage, signature))
         assertFalse(V31WalletCompatibility.verifyEd25519(publicKey, signingPreimage + byteArrayOf(0), signature))
