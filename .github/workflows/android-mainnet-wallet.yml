@@ -68,6 +68,7 @@ jobs:
 
   android-release-signed:
     if: github.event_name == 'workflow_dispatch'
+    environment: android-release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
