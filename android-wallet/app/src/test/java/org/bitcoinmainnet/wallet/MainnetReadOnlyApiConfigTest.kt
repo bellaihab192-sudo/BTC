@@ -38,6 +38,15 @@ class MainnetReadOnlyApiConfigTest {
         }
     }
 
+    @Test fun rejectsBaseUrlWithPath() {
+        try {
+            MainnetReadOnlyApi("https://node.example/api")
+            fail("The node URL must be an origin; API paths are added by the client")
+        } catch (_: IllegalArgumentException) {
+            // Expected: avoid silently duplicating or redirecting API paths.
+        }
+    }
+
     @Test fun rejectsMalformedHttpsAuthority() {
         try {
             MainnetReadOnlyApi("https://")
