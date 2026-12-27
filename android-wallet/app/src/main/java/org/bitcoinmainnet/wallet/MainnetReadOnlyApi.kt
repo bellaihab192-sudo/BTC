@@ -46,12 +46,18 @@ class MainnetReadOnlyApi(baseUrl: String) {
         require(identity.optString("chain_id") == "btc-mainnet-v10") {
             "Connected node is not the expected V31 Mainnet"
         }
+        require(identity.optString("network_status") == "mainnet_active" &&
+            identity.optString("genesis_hash").isNotBlank()) {
+            "Node has not passed live Mainnet identity and peer-readiness checks"
+        }
         val encoded = URLEncoder.encode(address, "UTF-8")
         val balance = get("/api/v1/wallet/balance?address=$encoded")
         val history = get("/api/v1/wallet/history?address=$encoded")
         require(balance.optString("network_id") == "btc-mainnet-v10" &&
-            history.optString("network_id") == "btc-mainnet-v10") {
-            "Wallet response network identity mismatch"
+            history.optString("network_id") == "btc-mainnet-v10" &&
+            balance.optString("address") == address &&
+            history.optString("address") == address) {
+            "Wallet response network or address identity mismatch"
         }
         return WalletSnapshot(identity, balance, history)
     }
