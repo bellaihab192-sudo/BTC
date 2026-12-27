@@ -4,6 +4,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +51,30 @@ class AndroidKeystoreEd25519InstrumentedTest {
             negative.initVerify(pair.public)
             negative.update(altered)
             assertTrue("Modified transaction preimage must not verify", !negative.verify(signed))
+        } finally {
+            store.deleteEntry(alias)
+        }
+    }
+
+    @Test fun identityCanBeLoadedAfterCreationWithoutGeneratingAnotherKey() {
+        val alias = "btc-v31-restore-${System.currentTimeMillis()}"
+        val signer = AndroidKeystoreEd25519Signer(alias)
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            assertFalse("Fresh alias must not appear as an existing identity", signer.hasIdentity())
+            val created = try {
+                signer.createOrLoadIdentity()
+            } catch (unsupported: Exception) {
+                // The primary capability test reports provider support. Do not use a fallback.
+                assertFalse("Unsupported provider must not leave a key alias", signer.hasIdentity())
+                return
+            }
+            assertTrue(signer.hasIdentity())
+            assertEquals(created, signer.loadIdentity())
+            val challenge = "V31 identity restore challenge".toByteArray(Charsets.UTF_8)
+            val signature = signer.signV31Preimage(challenge)
+            assertTrue(signer.verifyV31Preimage(challenge, signature))
+            assertFalse(signer.verifyV31Preimage(challenge + byteArrayOf(0), signature))
         } finally {
             store.deleteEntry(alias)
         }
