@@ -157,7 +157,7 @@ private fun WalletScreen() {
                             OutlinedTextField(value = fee, onValueChange = { fee = it; draftReview = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Fee estimate (BTC)") }, singleLine = true)
                             Button(onClick = {
                                 try {
-                                    require(recipient.matches(Regex("^btc[0-9a-fA-F]{64}$"))) { "Enter a valid V31 BTC address." }
+                                    require(recipient.matches(Regex("^btc[0-9a-f]{64}$"))) { "Enter a valid V31 BTC address." }
                                     val amountSats = BigDecimal(amount).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
                                     val feeSats = BigDecimal(fee).movePointRight(8).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
                                     require(amountSats > 0) { "Amount must be greater than zero." }
@@ -202,7 +202,7 @@ private fun WalletScreen() {
 private suspend fun loadWallet(base: String, address: String): WalletSnapshot = withContext(Dispatchers.IO) {
     val normalized = base.trim().trimEnd('/')
     require(normalized.startsWith("https://", ignoreCase = true)) { "Use an HTTPS node URL. Insecure HTTP is blocked." }
-    require(address.matches(Regex("^btc[0-9a-fA-F]{64}$"))) { "Address must be btc followed by 64 hexadecimal characters." }
+    require(address.matches(Regex("^btc[0-9a-f]{64}$"))) { "Address must be btc followed by 64 hexadecimal characters." }
 
     val identity = JSONObject(get("$normalized/api/v1/network/identity"))
     require(identity.optString("chain_id") == "btc-mainnet-v10") { "Wrong network: node is not btc-mainnet-v10." }
