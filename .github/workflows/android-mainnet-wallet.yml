@@ -43,8 +43,11 @@ jobs:
   android-keystore-instrumentation:
     # Pin the emulator job to the stable 24.04 image; ubuntu-latest moved to
     # 26.04, where this emulator failed to register as an ADB device.
-    runs-on: macos-14
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The hosted Linux VM has no KVM; explicitly allow the emulator's TCG software CPU mode.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -59,9 +62,9 @@ jobs:
         with:
           api-level: 35
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 1200
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
