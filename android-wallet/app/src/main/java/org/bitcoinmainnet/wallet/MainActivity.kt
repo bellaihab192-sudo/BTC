@@ -58,13 +58,6 @@ private data class WalletSnapshot(
     val history: List<WalletHistoryItem>
 )
 
-private data class WalletUtxo(
-    val txid: String,
-    val index: Long,
-    val valueSats: Long,
-    val coinbase: Boolean,
-    val height: Long
-)
 
 private data class WalletHistoryItem(
     val txid: String,
@@ -171,19 +164,9 @@ private fun WalletScreen() {
                                     require(feeSats >= 0) { "Fee cannot be negative." }
                                     require(amountSats <= Long.MAX_VALUE - feeSats) { "Amount plus fee is too large." }
                                     val required = amountSats + feeSats
-                                    val selected = mutableListOf<WalletUtxo>()
-                                    var selectedTotal = 0L
-                                    for (utxo in data.spendableUtxos.sortedBy { it.valueSats }) {
-                                        if (utxo.coinbase && (data.height + 1 < utxo.height || data.height + 1 - utxo.height < data.coinbaseMaturity)) continue
-                                        require(utxo.valueSats > 0 && selectedTotal <= Long.MAX_VALUE - utxo.valueSats) { "Invalid UTXO amount." }
-                                        selected += utxo
-                                        selectedTotal += utxo.valueSats
-                                        if (selectedTotal >= required) break
-                                    }
-                                    require(selectedTotal >= required) { "Available mature, unreserved UTXOs do not cover amount plus fee." }
-                                    val change = selectedTotal - required
-                                    val outpoints = selected.joinToString("\n") { it.txid + ":" + it.index + " = " + btc(it.valueSats) + " BTC" }
-                                    draftReview = "Recipient: " + recipient + "\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nSelected inputs (" + selected.size + "):\n" + outpoints + "\nSelected total: " + btc(selectedTotal) + " BTC\nEstimated change: " + btc(change) + " BTC\nThis is a local selection preview only; no transaction is constructed or signed."
+                                    val selection = WalletUtxoSelector.select(data.spendableUtxos, data.height, data.coinbaseMaturity, required)
+                                    val outpoints = selection.inputs.joinToString("\n") { it.txid + ":" + it.index + " = " + btc(it.valueSats) + " BTC" }
+                                    draftReview = "Recipient: " + recipient + "\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nSelected inputs (" + selection.inputs.size + "):\n" + outpoints + "\nSelected total: " + btc(selection.totalSats) + " BTC\nEstimated change: " + btc(selection.changeSats) + " BTC\nThis is a local selection preview only; no transaction is constructed or signed."
                                 } catch (e: Exception) {
                                     draftReview = "Cannot prepare estimate: " + (e.message ?: "invalid amount or fee")
                                 }
