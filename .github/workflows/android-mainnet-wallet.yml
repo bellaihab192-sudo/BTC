@@ -1,0 +1,51 @@
+name: Android Mainnet wallet build
+
+on:
+  push:
+    branches: [feature/android-mainnet-readonly-app]
+    paths:
+      - "android-wallet/**"
+      - ".github/workflows/android-mainnet-wallet.yml"
+  pull_request:
+    branches: [feature/android-mainnet-wallet-foundation]
+    paths:
+      - "android-wallet/**"
+      - ".github/workflows/android-mainnet-wallet.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build read-only Mainnet debug APK
+        working-directory: android-wallet
+        run: gradle --no-daemon assembleDebug testDebugUnitTest
+      - name: Run Android Keystore instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          working-directory: android-wallet
+          script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitcoin-mainnet-wallet-debug
+          path: android-wallet/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
