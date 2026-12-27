@@ -41,7 +41,9 @@ jobs:
           if-no-files-found: error
 
   android-keystore-instrumentation:
-    runs-on: ubuntu-latest
+    # Pin the emulator job to the stable 24.04 image; ubuntu-latest moved to
+    # 26.04, where this emulator failed to register as an ADB device.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
