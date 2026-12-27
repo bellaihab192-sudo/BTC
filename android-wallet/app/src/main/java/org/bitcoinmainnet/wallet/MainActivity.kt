@@ -164,7 +164,7 @@ private fun WalletScreen() {
                                     require(feeSats >= 0) { "Fee cannot be negative." }
                                     require(amountSats <= Long.MAX_VALUE - feeSats) { "Amount plus fee is too large." }
                                     val required = amountSats + feeSats
-                                    val selection = WalletUtxoSelector.select(data.spendableUtxos, data.height, data.coinbaseMaturity, required)
+                                    val selection = WalletUtxoSelector.select(data.spendableUtxos, data.height, data.coinbaseMaturity, required, address)
                                     val outpoints = selection.inputs.joinToString("\n") { it.txid + ":" + it.index + " = " + btc(it.valueSats) + " BTC" }
                                     draftReview = "Recipient: " + recipient + "\nAmount: " + btc(amountSats) + " BTC\nEstimated fee: " + btc(feeSats) + " BTC\nSelected inputs (" + selection.inputs.size + "):\n" + outpoints + "\nSelected total: " + btc(selection.totalSats) + " BTC\nEstimated change: " + btc(selection.changeSats) + " BTC\nThis is a local selection preview only; no transaction is constructed or signed."
                                 } catch (e: Exception) {
@@ -218,18 +218,22 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     val utxoArray = balance.optJSONArray("spendable_utxos") ?: JSONArray()
     val utxos = mutableListOf<WalletUtxo>()
     for (i in 0 until utxoArray.length()) {
-        val item = utxoArray.optJSONObject(i) ?: continue
-        val outpoint = item.optJSONObject("outpoint") ?: continue
-        val output = item.optJSONObject("output") ?: continue
-        if (output.optString("liquidity_pool_id").isNotEmpty() ||
-            output.optString("amm_reserve_pool_id").isNotEmpty() ||
-            output.optString("lp_token_pool_id").isNotEmpty()) continue
+        val item = utxoArray.optJSONObject(i) ?: error("Malformed spendable UTXO entry.")
+        val outpoint = item.optJSONObject("outpoint") ?: error("UTXO is missing its outpoint.")
+        val output = item.optJSONObject("output") ?: error("UTXO is missing its output.")
+        require(output.optString("address") == address) { "Node returned a UTXO for another wallet address." }
+        require(output.optString("asset_id").let { it.isEmpty() || it == "btc:native" }) { "Node returned a non-native asset UTXO." }
+        require(output.optString("liquidity_pool_id").isEmpty() &&
+            output.optString("amm_reserve_pool_id").isEmpty() &&
+            output.optString("lp_token_pool_id").isEmpty()) { "Node returned a liquidity-reserved UTXO." }
         utxos += WalletUtxo(
             txid = outpoint.optString("txid"),
             index = outpoint.optLong("index", -1),
             valueSats = output.optLong("value", 0),
             coinbase = item.optBoolean("coinbase", false),
-            height = item.optLong("height", 0)
+            height = item.optLong("height", 0),
+            address = output.optString("address"),
+            assetId = output.optString("asset_id")
         )
     }
     val txs = history.optJSONArray("transactions")
