@@ -9,6 +9,12 @@ This is a native Kotlin/Jetpack Compose Android client for the V31 network ident
 - Reads recent activity from `/api/v1/wallet/history`.
 - Uses the node's existing eight-decimal base-unit convention.
 
+## V31 cryptographic compatibility (verification only)
+- `V31WalletCompatibility` derives the V31 address as `btc` plus lowercase hex SHA-256 of the raw 32-byte Ed25519 public key.
+- It verifies the pinned V31 Ed25519 golden signature against the exact Go JSON signing preimage in an Android instrumentation test, and rejects modified messages and malformed key/signature lengths.
+- Verification depends on an Android security provider exposing Ed25519 through JCA. Unsupported providers fail closed; this helper does not generate keys or sign.
+- The Go-side `V31 wallet signing vectors` CI workflow has passed for the preceding source revision; the Android instrumentation run for this new compatibility test is pending.
+
 ## Deliberate safety limits
 This milestone does not create/import keys, store seed phrases, sign, construct, submit, or broadcast transactions. It does not expose send/swap/trading controls. Never enter a seed phrase or private key. No key material is sent to the node.
 
