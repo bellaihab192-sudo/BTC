@@ -74,4 +74,14 @@ Keep broadcast disabled by default. Enable only after security review, cross-lan
 - No claim of production readiness until the release APK is built, signed, inspected, and tested on a physical device.
 
 ## Current state
-This branch adds the implementation/security contract only. The repository currently has Go wallet code and web wallet pages; an Android Gradle project and verified APK have not yet been established.
+
+The native Android Gradle project is now present on PR #89. CI has successfully:
+- Built the Android debug APK.
+- Run the V31 address derivation unit test.
+- Run the V31 Go signing-vector suite.
+- Run the two-node sync and persistence smoke test.
+- Verified source provenance.
+
+A JVM-side cross-language test is being added to reproduce the Go Ed25519 signature and transaction-ID golden vector. This is an interoperability test on the build JVM; it does not establish that Android Keystore can create or sign with Ed25519 on every device.
+
+The current APK is a debug artifact only. Wallet key creation/import, a defined recovery format, Android-device Keystore instrumentation, secure persistence, transaction construction/review, and broadcast are not implemented. Do not use this APK to store funds or submit Mainnet transactions.
