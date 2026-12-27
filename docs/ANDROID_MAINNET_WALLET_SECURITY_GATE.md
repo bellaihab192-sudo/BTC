@@ -73,6 +73,16 @@ Keep broadcast disabled by default. Enable only after security review, cross-lan
 - Broadcast remains disabled unless an explicit release gate is approved.
 - No claim of production readiness until the release APK is built, signed, inspected, and tested on a physical device.
 
+## Android device-key implementation (in progress)
+
+The Android app now has an explicit user-triggered device-key creation path backed by an Android Keystore Ed25519 key pair. The private key is never returned by the signer API; the app derives the V31 address from the raw 32-byte Ed25519 public key and exposes only public identity data. Signing accepts the exact preimage bytes supplied by the transaction layer and has a separate local verification method.
+
+Important limitations:
+- This path is device-bound, not a recovery phrase or portable backup. Uninstalling/resetting the device may make the key unrecoverable. The UI warns the user.
+- Android Keystore Ed25519 availability and hardware-backed status vary by device/provider. Unsupported devices fail closed; hardware backing is not yet attested or claimed.
+- The V31 serializer/transaction builder is not yet wired into this signer, and no send/broadcast action is exposed.
+- The build JVM golden-vector test does not replace Android instrumentation tests against real Keystore providers.
+
 ## Current state
 
 The native Android Gradle project is now present on PR #89. CI has successfully:
