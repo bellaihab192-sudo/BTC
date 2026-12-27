@@ -67,7 +67,12 @@ jobs:
           script: cd android-wallet && gradle --no-daemon :app:connectedDebugAndroidTest
 
   android-release-signed:
-    if: github.event_name == 'workflow_dispatch'
+    needs: [android-debug-build, android-keystore-instrumentation]
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/feature/android-mainnet-wallet-app')) &&
+      needs.android-debug-build.result == 'success' &&
+      needs.android-keystore-instrumentation.result == 'success'
     environment: android-release
     runs-on: ubuntu-latest
     steps:
