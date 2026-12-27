@@ -31,6 +31,10 @@ class AndroidKeystoreEd25519InstrumentedTest {
                     )
                 }.generateKeyPair()
             } catch (unsupported: Exception) {
+                assertFalse(
+                    "A failed new Ed25519 request must not leave an unusable Keystore alias",
+                    store.containsAlias(alias)
+                )
                 throw AssertionError(
                     "Android Keystore must support Ed25519 for this wallet; software-key fallback is forbidden",
                     unsupported
