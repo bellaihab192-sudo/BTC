@@ -32,6 +32,14 @@ object V31SigningPreimage {
 
     fun forInput(tx: Transaction, inputIndex: Int): ByteArray {
         require(inputIndex in tx.inputs.indices) { "V31 signing input index out of range." }
+        tx.inputs.forEach { input ->
+            require(input.previous.txid.matches(Regex("^[0-9a-f]{64}$"))) { "V31 outpoint txid must be 32-byte lowercase hex." }
+            require(input.previous.index in 0L..0xffff_ffffL) { "V31 outpoint index exceeds uint32." }
+        }
+        tx.outputs.forEach { output ->
+            require(output.value > 0) { "V31 output value must be positive." }
+            require(output.address.matches(Regex("^btc[0-9a-f]{64}$"))) { "V31 output address is not canonical." }
+        }
         val normalized = tx.copy(
             inputs = tx.inputs.mapIndexed { index, input ->
                 input.copy(
