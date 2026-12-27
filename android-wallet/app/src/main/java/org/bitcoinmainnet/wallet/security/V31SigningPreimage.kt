@@ -59,6 +59,15 @@ object V31SigningPreimage {
         return json.toByteArray(Charsets.UTF_8)
     }
 
+    /** Computes the V31 transaction ID: double-SHA256 of Go-compatible transaction JSON with id blank. */
+    fun transactionId(tx: Transaction): String {
+        val json = buildString { appendTransaction(this, tx.copy(id = "")) }
+            .toByteArray(Charsets.UTF_8)
+        val first = java.security.MessageDigest.getInstance("SHA-256").digest(json)
+        val second = java.security.MessageDigest.getInstance("SHA-256").digest(first)
+        return second.joinToString("") { "%02x".format(it) }
+    }
+
     private fun appendTransaction(out: StringBuilder, tx: Transaction) {
         out.append("{\"inputs\":[")
         tx.inputs.forEachIndexed { i, input ->
