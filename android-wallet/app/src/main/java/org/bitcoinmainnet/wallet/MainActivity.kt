@@ -46,7 +46,7 @@ class MainActivity : Activity() {
             textSize = 25f
         })
         layout.addView(TextView(this).apply {
-            text = "Network: btc-mainnet-v10"
+            text = "Network: Bitcoin Mainnet V31 (read-only)"
             textSize = 16f
         })
         status = TextView(this).apply {
