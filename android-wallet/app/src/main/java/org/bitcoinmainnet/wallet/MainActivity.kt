@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         })
         apiUrl = EditText(this).apply {
             // Previously supplied Railway Mainnet observer host; wallet endpoints still require live verification.
-            setText("https://btc-production-3bb8cb3b.up.railway.app")
+            setText("https://btc-mainnet-node-mainnet.up.railway.app")
             hint = "https://your-mainnet-node.example"
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
