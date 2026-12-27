@@ -51,7 +51,19 @@ private data class WalletSnapshot(
     val projected: String,
     val pendingReceived: String,
     val pendingSpent: String,
-    val history: List<String>
+    val pendingReservedUtxos: Int,
+    val coinbaseMaturity: Int,
+    val history: List<WalletHistoryItem>
+)
+
+private data class WalletHistoryItem(
+    val txid: String,
+    val status: String,
+    val height: Long,
+    val confirmations: Long,
+    val sent: String,
+    val received: String,
+    val fee: String
 )
 
 @androidx.compose.runtime.Composable
@@ -125,13 +137,22 @@ private fun WalletScreen() {
                             Text("Projected after pending: " + data.projected + " BTC")
                             Text("Pending received: " + data.pendingReceived + " BTC")
                             Text("Pending spent: " + data.pendingSpent + " BTC")
+                            Text("Inputs reserved by pending transactions: " + data.pendingReservedUtxos)
+                            Text("Coinbase maturity: " + data.coinbaseMaturity + " blocks")
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Recent activity", fontWeight = FontWeight.SemiBold)
                             if (data.history.isEmpty()) Text("No transactions returned for this address.")
-                            data.history.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            data.history.forEach { tx ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(tx.status.uppercase() + " · " + tx.txid, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    if (tx.height > 0) Text("Block " + tx.height + " · " + tx.confirmations + " confirmations", style = MaterialTheme.typography.bodySmall)
+                                    Text("Received " + tx.received + " BTC · Sent " + tx.sent + " BTC · Fee " + tx.fee + " BTC", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
                         }
                     }
                 }
@@ -166,9 +187,15 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
     if (txs != null) {
         for (i in 0 until minOf(txs.length(), 12)) {
             val tx = txs.optJSONObject(i) ?: continue
-            val id = tx.optString("txid", tx.optString("id", "transaction"))
-            val status = tx.optString("status", "recorded")
-            items += "$status · $id"
+            items += WalletHistoryItem(
+                txid = tx.optString("txid", "unknown"),
+                status = tx.optString("status", "unknown"),
+                height = tx.optLong("height", 0),
+                confirmations = tx.optLong("confirmations", 0),
+                sent = btc(tx.optLong("sent_satoshi", 0)),
+                received = btc(tx.optLong("received_satoshi", 0)),
+                fee = btc(tx.optLong("fee_satoshi", 0))
+            )
         }
     }
 
@@ -180,6 +207,8 @@ private suspend fun loadWallet(base: String, address: String): WalletSnapshot = 
         projected = btc(balance.optLong("projected_balance_satoshi", balance.optLong("confirmed_balance_satoshi", 0))),
         pendingReceived = btc(balance.optLong("pending_received_satoshi", 0)),
         pendingSpent = btc(balance.optLong("pending_spent_satoshi", 0)),
+        pendingReservedUtxos = balance.optInt("pending_reserved_utxos", 0),
+        coinbaseMaturity = balance.optInt("coinbase_maturity", 100),
         history = items
     )
 }
