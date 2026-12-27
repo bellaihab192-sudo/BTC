@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URI
+import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 
 /**
@@ -49,11 +50,19 @@ class MainnetReadOnlyApi(baseUrl: String) {
             }
             val stream = connection.inputStream
             val body = stream.use { input ->
-                val bytes = input.readNBytes(MAX_RESPONSE_BYTES + 1)
-                if (bytes.size > MAX_RESPONSE_BYTES) {
-                    throw IllegalStateException("Mainnet API response exceeds the 8 MiB safety limit")
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_RESPONSE_BYTES) {
+                        throw IllegalStateException("Mainnet API response exceeds the 8 MiB safety limit")
+                    }
+                    output.write(buffer, 0, count)
                 }
-                bytes.toString(Charsets.UTF_8)
+                output.toByteArray().toString(Charsets.UTF_8)
             }
             JSONObject(body)
         } finally {
