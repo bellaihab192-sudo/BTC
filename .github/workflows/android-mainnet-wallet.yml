@@ -13,6 +13,10 @@ on:
       - ".github/workflows/android-mainnet-wallet.yml"
   workflow_dispatch:
 
+concurrency:
+  group: android-mainnet-wallet-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
