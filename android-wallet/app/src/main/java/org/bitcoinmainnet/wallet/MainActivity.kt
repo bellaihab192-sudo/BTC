@@ -69,12 +69,24 @@ class MainActivity : Activity() {
             text = "Create device-protected wallet"
             setOnClickListener {
                 isEnabled = false
-                try {
-                    showIdentity(signer.createOrLoadIdentity(), status, copyAddress)
-                } catch (error: Exception) {
-                    status.text = "Wallet unavailable: ${error.message ?: "Ed25519 Android Keystore unsupported"}. Signing remains disabled."
-                } finally {
-                    isEnabled = true
+                status.text = "Creating device-protected wallet…"
+                executor.execute {
+                    try {
+                        val identity = signer.createOrLoadIdentity()
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                showIdentity(identity, status, copyAddress)
+                                isEnabled = true
+                            }
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                status.text = "Wallet unavailable: ${error.message ?: "Ed25519 Android Keystore unsupported"}. Signing remains disabled."
+                                isEnabled = true
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -111,11 +123,25 @@ class MainActivity : Activity() {
         })
         setContentView(scroll)
 
-        // Restore an existing public identity only; never silently create a key.
-        try {
-            if (signer.hasIdentity()) showIdentity(signer.loadIdentity(), status, copyAddress)
-        } catch (error: Exception) {
-            status.text = "Existing wallet key cannot be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
+        // Restore an existing public identity off the UI thread; never silently create a key.
+        create.isEnabled = false
+        executor.execute {
+            try {
+                val identity = if (signer.hasIdentity()) signer.loadIdentity() else null
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        if (identity != null) showIdentity(identity, status, copyAddress)
+                        create.isEnabled = true
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Existing wallet key cannot be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
+                        create.isEnabled = true
+                    }
+                }
+            }
         }
     }
 
