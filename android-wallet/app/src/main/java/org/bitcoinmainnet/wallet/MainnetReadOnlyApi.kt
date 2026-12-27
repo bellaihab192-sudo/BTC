@@ -1,5 +1,6 @@
 package org.bitcoinmainnet.wallet
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -77,12 +78,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
         val encoded = URLEncoder.encode(address, "UTF-8")
         val balance = get("/api/v1/wallet/balance?address=$encoded")
         val history = get("/api/v1/wallet/history?address=$encoded")
-        require(balance.optString("network_id") == "btc-mainnet-v10" &&
-            history.optString("network_id") == "btc-mainnet-v10" &&
-            balance.optString("address") == address &&
-            history.optString("address") == address) {
-            "Wallet response network or address identity mismatch"
-        }
+        validateWalletPayloads(balance, history, address)
         return WalletSnapshot(identity, balance, history)
     }
 
@@ -100,6 +96,35 @@ class MainnetReadOnlyApi(baseUrl: String) {
             identity.optInt("active_peer_count") >= 1 &&
             identity.optInt("synchronized_peer_count") >= 1) {
             "Node genesis or synchronized peer evidence is incomplete"
+        }
+    }
+
+    internal fun validateWalletPayloads(balance: JSONObject, history: JSONObject, address: String) {
+        require(balance.optString("network_id") == "btc-mainnet-v10" &&
+            history.optString("network_id") == "btc-mainnet-v10" &&
+            balance.optString("address") == address &&
+            history.optString("address") == address) {
+            "Wallet response network or address identity mismatch"
+        }
+        val requiredAmounts = listOf(
+            "confirmed_balance_satoshi",
+            "projected_balance_satoshi",
+            "spendable_balance_satoshi",
+            "pending_spent_satoshi",
+            "pending_received_satoshi",
+            "height"
+        )
+        for (field in requiredAmounts) {
+            val raw = balance.opt(field)
+            require(raw is Number && raw.toLong() >= 0L) {
+                "Wallet balance response is missing a valid non-negative $field"
+            }
+        }
+        require(balance.opt("utxos") is JSONArray) {
+            "Wallet balance response is missing the UTXO array"
+        }
+        require(history.opt("transactions") is JSONArray) {
+            "Wallet history response is missing the transactions array"
         }
     }
 
