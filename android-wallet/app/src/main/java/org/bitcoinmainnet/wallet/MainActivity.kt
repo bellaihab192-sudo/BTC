@@ -150,8 +150,14 @@ class MainActivity : Activity() {
                     append("Transactions in history: ${transactions.length()}\n")
                     for (i in 0 until minOf(transactions.length(), 8)) {
                         val tx = transactions.optJSONObject(i) ?: continue
-                        append("  • ${tx.optString("id", tx.optString("txid", "transaction"))} ")
-                        append("${tx.optString("status", "recorded")}\n")
+                        val txid = tx.optString("txid", "transaction")
+                        append("  • ${txid.take(16)}… ${tx.optString("status", "recorded")}")
+                        val confirmations = tx.optLong("confirmations")
+                        if (confirmations > 0) append(" ($confirmations conf.)")
+                        append("\n")
+                        append("    Sent ${btc(tx.optLong("sent_satoshi"))} BTC · ")
+                        append("Received ${btc(tx.optLong("received_satoshi"))} BTC · ")
+                        append("Fee ${btc(tx.optLong("fee_satoshi"))} BTC\n")
                     }
                     append("Mainnet height: $height\n")
                     append("\nRead-only connection successful. No transaction was signed or broadcast.")
