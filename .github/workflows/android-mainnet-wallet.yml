@@ -72,9 +72,10 @@ jobs:
             timeout --signal=TERM --kill-after=30s 18m gradle --no-daemon --console=plain --stacktrace :app:connectedDebugAndroidTest
       - name: Capture emulator diagnostics on failure
         if: failure()
+        timeout-minutes: 2
         run: |
-          adb devices -l || true
-          adb logcat -d -t 2500 || true
+          timeout --signal=TERM --kill-after=5s 10s adb devices -l || true
+          timeout --signal=TERM --kill-after=5s 60s adb logcat -d -t 2500 || true
 
   android-release-signed:
     needs: [android-debug-build, android-keystore-instrumentation]
