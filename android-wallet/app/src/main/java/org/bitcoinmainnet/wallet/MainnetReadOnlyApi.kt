@@ -3,6 +3,7 @@ package org.bitcoinmainnet.wallet
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URI
 import java.net.URLEncoder
 
 /**
@@ -14,10 +15,16 @@ class MainnetReadOnlyApi(baseUrl: String) {
 
     init {
         val normalized = baseUrl.trim().trimEnd('/')
-        require(normalized.startsWith("https://")) {
-            "Mainnet wallet API requires HTTPS"
+        val parsed = try {
+            URI(normalized)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("Invalid Mainnet node URL", error)
         }
-        require(!normalized.contains("@")) { "Credentials in API URLs are not allowed" }
+        require(parsed.scheme.equals("https", ignoreCase = true) &&
+            !parsed.host.isNullOrBlank() && parsed.userInfo == null &&
+            parsed.query == null && parsed.fragment == null) {
+            "Mainnet node URL must be a clean HTTPS origin without credentials, query, or fragment"
+        }
         base = normalized
     }
 
