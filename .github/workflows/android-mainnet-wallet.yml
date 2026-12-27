@@ -42,7 +42,7 @@ jobs:
 
   android-keystore-instrumentation:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       ANDROID_I_WANT_MY_TCG: "yes"
     steps:
@@ -55,6 +55,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Run Android Keystore instrumentation test on emulator
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -67,7 +68,13 @@ jobs:
           script: |
             set -euo pipefail
             cd android-wallet
-            gradle --no-daemon :app:connectedDebugAndroidTest
+            adb devices -l
+            timeout --signal=TERM --kill-after=30s 18m gradle --no-daemon --console=plain --stacktrace :app:connectedDebugAndroidTest
+      - name: Capture emulator diagnostics on failure
+        if: failure()
+        run: |
+          adb devices -l || true
+          adb logcat -d -t 2500 || true
 
   android-release-signed:
     needs: [android-debug-build, android-keystore-instrumentation]
