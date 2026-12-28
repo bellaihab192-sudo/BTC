@@ -113,8 +113,17 @@ internal class BitcoinCoreMainnetRpc(
             val confirmations = item.optLong("confirmations", -1L)
             require(confirmations >= 0L) { "Bitcoin Core returned invalid UTXO confirmations" }
             val address = item.optString("address")
-            require(address.isNotBlank() && addresses.contains(address)) {
+            val requestedAddress = addresses.any { requested ->
+                requested == address ||
+                    (requested.startsWith("bc1", ignoreCase = true) &&
+                        address.startsWith("bc1", ignoreCase = true) &&
+                        requested.equals(address, ignoreCase = true))
+            }
+            require(address.isNotBlank() && requestedAddress) {
                 "Bitcoin Core returned a UTXO for an address outside the requested set"
+            }
+            require(confirmations >= minimumConfirmations.toLong()) {
+                "Bitcoin Core returned a UTXO below the requested confirmation threshold"
             }
             val scriptPubKey = item.optString("scriptPubKey")
             require(scriptPubKey.isNotEmpty() && scriptPubKey.length % 2 == 0 &&
