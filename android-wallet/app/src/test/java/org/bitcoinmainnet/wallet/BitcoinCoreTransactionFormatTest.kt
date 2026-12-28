@@ -21,6 +21,22 @@ class BitcoinCoreTransactionFormatTest {
     }
 
     @Test
+    fun acceptsWitnessTransactionWithAtLeastOneWitnessStackItem() {
+        val witness = "01000000000101" + "00".repeat(32) +
+            "ffffffff00ffffffff" + "01" + "0100000000000000" +
+            "00" + "010100" + "00000000"
+        BitcoinCoreTransactionFormat.requireWellFormed(bytes(witness))
+    }
+
+    @Test
+    fun rejectsSuperfluousWitnessRecordWhenAllInputStacksAreEmpty() {
+        val superfluousWitness = "01000000000101" + "00".repeat(32) +
+            "ffffffff00ffffffff" + "01" + "0100000000000000" +
+            "00" + "00" + "00000000"
+        expectRejected(superfluousWitness)
+    }
+
+    @Test
     fun rejectsTruncatedTransaction() {
         expectRejected(minimalLegacy.dropLast(2))
     }
