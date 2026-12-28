@@ -552,7 +552,7 @@ class MainActivity : Activity() {
             addView(amountInput, matchParams())
         }
         AlertDialog.Builder(this)
-            .setTitle("إرسال BTC على V31 على الشبكة الرئيسية")
+            .setTitle("إرسال BTC عبر V31 Mainnet")
             .setMessage("هذا المسار مخصص حصراً لشبكة V31 المستقلة. عناوين Bitcoin Core (1... و3... وbc1...) لا تُرسل عبر هذا المسار. لن يتم الإرسال قبل عرض التفاصيل وتأكيدك.")
             .setView(form)
             .setNegativeButton("إلغاء", null)
