@@ -29,6 +29,8 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import java.util.concurrent.Executors
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
     private val signer by lazy { AndroidKeystoreEd25519Signer() }
@@ -39,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var apiUrl: EditText
     private lateinit var walletReadout: TextView
+    private lateinit var miningReadout: TextView
+    private lateinit var miningRefreshButton: Button
     private lateinit var refreshButton: Button
     private lateinit var createWalletButton: Button
     private lateinit var importWalletButton: Button
@@ -46,6 +50,7 @@ class MainActivity : Activity() {
     private val refreshTicker = object : Runnable {
         override fun run() {
             if (receiveAddress != null && refreshButton.isEnabled) refreshWallet()
+            if (miningReadoutReady()) refreshMiningStatus()
             mainHandler.postDelayed(this, REFRESH_INTERVAL_MS)
         }
     }
@@ -194,6 +199,22 @@ class MainActivity : Activity() {
         }
         nodeCard.addView(walletReadout, matchParams())
         layout.addView(nodeCard, marginParams(bottom = 16))
+
+        val miningCard = panel()
+        miningCard.addView(label("⛏ تعدين Bitcoin Mainnet", 19f, Color.WHITE, true))
+        miningCard.addView(label("متابعة عامل التعدين ومكافآت الكتل من عقدة V31 الرسمية.", 12f, Color.rgb(169, 190, 218), false).apply {
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        miningReadout = label("جارٍ قراءة حالة التعدين...", 13f, Color.rgb(202, 218, 239), false).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = gradient(intArrayOf(Color.rgb(10, 19, 34), Color.rgb(13, 27, 45)), 14)
+        }
+        miningCard.addView(miningReadout, matchParams(bottom = 10))
+        miningRefreshButton = actionButton("تحديث حالة التعدين")
+        miningRefreshButton.setOnClickListener { refreshMiningStatus() }
+        miningCard.addView(miningRefreshButton, matchParams(bottom = 8))
+        miningCard.addView(label("بدء التعدين وإيقافه من الهاتف غير متاحين بعد: العقدة تحمي أوامر التعدين بمفتاح RPC عام الصلاحيات. لن أضع هذا المفتاح داخل التطبيق. يلزم اعتماد صلاحية تعدين محدودة ومستقلة قبل تفعيل التحكم.", 11f, Color.rgb(255, 195, 112), false))
+        layout.addView(miningCard, marginParams(bottom = 16))
 
         layout.addView(label("حماية الأصول أولاً", 14f, Color.rgb(255, 198, 116), true).apply {
             setPadding(dp(4), dp(6), dp(4), dp(4))
@@ -388,6 +409,69 @@ class MainActivity : Activity() {
     override fun onPause() {
         mainHandler.removeCallbacks(refreshTicker)
         super.onPause()
+    }
+
+
+    private fun miningReadoutReady(): Boolean = ::miningReadout.isInitialized
+
+    private fun refreshMiningStatus() {
+        if (!::miningReadout.isInitialized) return
+        val base = apiUrl.text.toString().trim().trimEnd('/')
+        if (!base.startsWith("https://")) {
+            miningReadout.text = "يلزم عنوان عقدة HTTPS صالح لقراءة حالة التعدين."
+            return
+        }
+        miningRefreshButton.isEnabled = false
+        miningReadout.text = "جارٍ جلب حالة التعدين من Bitcoin Mainnet..."
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$base/api/v1/mining/status").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText().take(16_384) }
+                if (code !in 200..299) throw IllegalStateException("HTTP $code: ${body.take(300)}")
+                val data = org.json.JSONObject(body)
+                val running = data.optBoolean("running")
+                val ready = data.optBoolean("genesis_reserve_ready")
+                val blocks = data.optLong("blocks_mined_this_session")
+                val height = data.optLong("height")
+                val reward = data.optLong("next_reward_base_units")
+                val address = data.optString("address", "")
+                val error = data.optString("last_error", "")
+                val report = buildString {
+                    append(if (running) "الحالة: عامل التعدين يعمل على العقدة\n" else "الحالة: عامل التعدين متوقف\n")
+                    append("ارتفاع السلسلة: $height\n")
+                    append("كتل مستخرجة في الجلسة الحالية: $blocks\n")
+                    append("مكافأة الكتلة التالية: ${btc(reward)} BTC\n")
+                    append("عنوان استلام مكافأة التعدين: ${if (address.isBlank() || address == "null") "غير محدد" else address}\n")
+                    append("جاهزية احتياطي Genesis: ${if (ready) "مؤكد من العقدة" else "غير متحقق — التعدين مقفل"}")
+                    if (error.isNotBlank() && error != "null") append("\nآخر خطأ: $error")
+                    if (!ready) append("\nلم يتم السماح بالتعدين لأن شرط احتياطي Genesis لم يثبت.")
+                }
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        miningReadout.text = report
+                        miningRefreshButton.isEnabled = true
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        miningReadout.text = "تعذر التحقق من التعدين: ${error.message ?: "خطأ اتصال"}. لا يتم افتراض أن التعدين يعمل."
+                        miningRefreshButton.isEnabled = true
+                    }
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     private fun refreshWallet() {
