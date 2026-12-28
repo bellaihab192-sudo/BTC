@@ -8,6 +8,7 @@ import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Native-wallet authenticated client for the official account API.
@@ -71,6 +72,36 @@ internal class WalletSessionClient(
     }
 
     fun currentUser(): JSONObject = get("/api/account/me")
+
+    /** Creates a durable request only; server-side approval and fee setting are still required. */
+    fun createBitcoinMainnetWithdrawalRequest(
+        destination: String,
+        amountSats: String,
+        idempotencyKey: String = UUID.randomUUID().toString()
+    ): JSONObject {
+        require(MainnetDestinationValidator.validate(
+            MainnetDestinationValidator.Network.BITCOIN_CORE, destination
+        )) { "Destination is not a valid Bitcoin Core Mainnet address" }
+        require(amountSats.matches(Regex("^[1-9][0-9]{0,14}$"))) {
+            "Amount must be a positive integer number of satoshis"
+        }
+        require(idempotencyKey.matches(UUID_PATTERN)) { "Invalid withdrawal idempotency key" }
+        val result = post("/api/account/bitcoin-mainnet/withdrawal/request",
+            JSONObject()
+                .put("destination", destination)
+                .put("amountSats", amountSats)
+                .put("idempotencyKey", idempotencyKey))
+        require(result.optString("network") == "bitcoin-mainnet" &&
+            result.optString("destination") == destination &&
+            result.optString("amountSats") == amountSats &&
+            result.optBoolean("approvalRequired") &&
+            result.optBoolean("signingEnabled", true).not() &&
+            result.optBoolean("broadcastEnabled", true).not() &&
+            result.optString("status") in setOf("requested", "reviewing", "approved")) {
+            "Bitcoin Mainnet withdrawal request response failed validation"
+        }
+        return result
+    }
 
     /** Requests a server-priced quote for an already-created and approved withdrawal request. */
     fun quoteBitcoinMainnetWithdrawal(
