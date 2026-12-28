@@ -71,9 +71,9 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu auto -noaudio -no-boot-anim -camera-back none -no-snapshot -wipe-data
-          working-directory: android-wallet
           script: |
             set -euo pipefail
+            cd android-wallet
             adb devices -l
             timeout --signal=TERM --kill-after=30s 18m gradle --no-daemon --console=plain --stacktrace :app:connectedDebugAndroidTest
       - name: Capture emulator diagnostics on failure
