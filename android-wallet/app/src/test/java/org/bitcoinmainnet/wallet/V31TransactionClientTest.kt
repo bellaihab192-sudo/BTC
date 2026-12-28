@@ -148,4 +148,23 @@ class V31TransactionClientTest {
         }
         assertTrue(rejected)
     }
+
+    @Test
+    fun rejectsBitcoinCoreMainnetBase58AddressesInsteadOfRoutingThemThroughV31() {
+        val client = V31TransactionClient("https://node.example") { ByteArray(64) }
+        for (externalBitcoinAddress in listOf(
+            "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+            "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+        )) {
+            var rejected = false
+            try {
+                client.build(balance(), sender, publicKey, externalBitcoinAddress, "0.00000500")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("External Bitcoin Core address must never enter the V31 transaction path", rejected)
+        }
+    }
+
+
 }
