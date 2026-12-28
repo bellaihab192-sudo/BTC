@@ -1,0 +1,112 @@
+package org.bitcoinmainnet.wallet
+
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.Locale
+
+/**
+ * Bitcoin Core Mainnet RPC protocol boundary.
+ *
+ * The transport must be configured by the application for the user's trusted
+ * Bitcoin Core node over an authenticated private/HTTPS channel. This class
+ * never receives private keys and only broadcasts an already-signed raw tx.
+ */
+internal class BitcoinCoreMainnetRpc(
+    private val transport: RpcTransport
+) {
+    fun verifyMainnet(): NodeStatus {
+        val result = call("getblockchaininfo", emptyList())
+        val chain = result.optString("chain")
+        val genesis = result.optString("chainwork") // presence check below is independent
+        require(chain == "main") { "Selected Bitcoin Core node is not on Bitcoin Mainnet" }
+        val blocks = result.optLong("blocks", -1L)
+        val bestBlockHash = result.optString("bestblockhash")
+        require(blocks >= 0 && bestBlockHash.matches(Regex("^[0-9a-f]{64}$"))) {
+            "Bitcoin Core returned incomplete chain status"
+        }
+        // Core's mainnet genesis block is a stable network identity anchor.
+        val genesisHash = call("getblockhash", listOf(0))
+        require(genesisHash == MAINNET_GENESIS_HASH) {
+            "Bitcoin Core genesis hash does not match Bitcoin Mainnet"
+        }
+        return NodeStatus(chain, blocks, bestBlockHash)
+    }
+
+    /**
+     * Broadcasts only canonical hex bytes supplied by the local signer.
+     * A node-returned txid must match the locally calculated Bitcoin txid.
+     */
+    fun broadcastSignedTransaction(rawTransactionHex: String): BroadcastResult {
+        require(rawTransactionHex.isNotEmpty() &&
+            rawTransactionHex.length <= MAX_RAW_TRANSACTION_HEX &&
+            rawTransactionHex.length % 2 == 0 &&
+            rawTransactionHex.matches(Regex("^[0-9a-fA-F]+$"))) {
+            "Signed Bitcoin transaction hex is malformed or too large"
+        }
+        val raw = hexToBytes(rawTransactionHex)
+        try {
+            require(raw.size >= 10) { "Signed Bitcoin transaction is too short" }
+            val expectedTxid = bitcoinTxid(raw)
+            val returnedTxid = call("sendrawtransaction", listOf(rawTransactionHex.lowercase(Locale.ROOT)))
+            require(returnedTxid == expectedTxid) {
+                "Bitcoin Core returned a transaction ID that does not match the signed bytes"
+            }
+            return BroadcastResult(expectedTxid, "accepted_by_bitcoin_core")
+        } finally {
+            raw.fill(0)
+        }
+    }
+
+    private fun call(method: String, params: List<Any>): String {
+        val request = JSONObject()
+            .put("jsonrpc", "1.0")
+            .put("id", "android-mainnet-wallet")
+            .put("method", method)
+            .put("params", org.json.JSONArray(params))
+        val response = JSONObject(transport.execute(request.toString()))
+        require(response.optString("id") == "android-mainnet-wallet") {
+            "Bitcoin Core RPC response identifier mismatch"
+        }
+        val error = response.opt("error")
+        require(error == null || error == JSONObject.NULL) {
+            "Bitcoin Core RPC error: ${error.toString().take(240)}"
+        }
+        val result = response.opt("result")
+        require(result != null && result != JSONObject.NULL) {
+            "Bitcoin Core RPC returned an empty result"
+        }
+        return when (result) {
+            is JSONObject -> result.toString()
+            else -> result.toString()
+        }.let { encoded ->
+            if (method == "getblockchaininfo") encoded else {
+                if (result is JSONObject) encoded else encoded.trim('"')
+            }
+        }
+    }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { index ->
+            hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+
+    private fun bitcoinTxid(raw: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val first = digest.digest(raw)
+        val second = digest.digest(first)
+        return second.reversedArray().joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun interface RpcTransport {
+        /** Sends one JSON-RPC request to the configured Bitcoin Core node. */
+        fun execute(requestJson: String): String
+    }
+
+    data class NodeStatus(val chain: String, val height: Long, val bestBlockHash: String)
+    data class BroadcastResult(val txid: String, val status: String)
+
+    companion object {
+        const val MAINNET_GENESIS_HASH = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+        private const val MAX_RAW_TRANSACTION_HEX = 800_000
+    }
+}
