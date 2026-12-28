@@ -9,7 +9,18 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
+import android.view.Gravity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -41,110 +52,154 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val scroll = ScrollView(this)
+        window.statusBarColor = Color.rgb(7, 14, 29)
+        window.navigationBarColor = Color.rgb(7, 14, 29)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(7, 14, 29))
+            clipToPadding = false
+            isFillViewport = true
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 48, 40, 40)
+            setPadding(dp(20), dp(22), dp(20), dp(36))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         scroll.addView(layout, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        layout.addView(TextView(this).apply {
-            text = "Bitcoin Mainnet Wallet"
-            textSize = 25f
-        })
-        layout.addView(TextView(this).apply {
-            text = "Network: Bitcoin Mainnet V31 (read-only)"
-            textSize = 16f
-        })
-        status = TextView(this).apply {
-            text = "No wallet key created on this device."
-            textSize = 15f
-        }
-        layout.addView(status)
 
-        copyAddressButton = Button(this).apply {
-            text = "Copy receive address"
-            isEnabled = false
-            setOnClickListener {
-                val address = receiveAddress ?: return@setOnClickListener
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Bitcoin Mainnet receive address", address))
-                Toast.makeText(this@MainActivity, "Receive address copied", Toast.LENGTH_SHORT).show()
-            }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = gradient(intArrayOf(Color.rgb(22, 43, 76), Color.rgb(10, 22, 43)), 26)
+            elevation = dp(14).toFloat()
+            rotationX = -2.2f
+            cameraDistance = 12000f
         }
-        createWalletButton = Button(this).apply {
-            text = "Create device-protected wallet"
-            setOnClickListener {
-                if (importer.hasImportedWallet(this@MainActivity)) {
-                    status.text = "An imported V31 wallet already exists. A second wallet will not be created."
-                    return@setOnClickListener
-                }
-                isEnabled = false
-                status.text = "Creating device-protected wallet…"
-                executor.execute {
-                    try {
-                        val identity = signer.createOrLoadIdentity(this@MainActivity)
-                        mainHandler.post {
-                            if (!isFinishing && !isDestroyed) {
-                                showIdentity(identity, status, copyAddressButton)
-                                isEnabled = true
-                            }
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        heroText.addView(label("BITCOIN MAINNET", 12f, Color.rgb(116, 190, 255), true))
+        heroText.addView(label("محفظتك الرقمية", 25f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(5)) })
+        heroText.addView(label("V31 · الشبكة الرئيسية", 13f, Color.rgb(176, 197, 224), false))
+        hero.addView(heroText)
+        hero.addView(ThreeDCoinView(this), LinearLayout.LayoutParams(dp(112), dp(112)))
+        layout.addView(hero, marginParams(bottom = 18))
+
+        val networkPill = label("●  MAINNET متصل عند الطلب · قراءة فقط حالياً", 12f, Color.rgb(142, 220, 190), true).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = gradient(intArrayOf(Color.rgb(17, 55, 55), Color.rgb(14, 38, 49)), 18)
+        }
+        layout.addView(networkPill, marginParams(bottom = 14))
+
+        val walletCard = panel()
+        walletCard.addView(label("المحفظة", 18f, Color.WHITE, true))
+        status = label("لم يتم إنشاء محفظة أو استيرادها بعد.", 14f, Color.rgb(197, 211, 232), false).apply { setPadding(0, dp(10), 0, dp(12)) }
+        walletCard.addView(status)
+        createWalletButton = actionButton("إنشاء محفظة آمنة")
+        createWalletButton.setOnClickListener {
+            if (importer.hasImportedWallet(this@MainActivity)) {
+                status.text = "توجد محفظة مستوردة بالفعل. لن يتم إنشاء محفظة بديلة."
+                return@setOnClickListener
+            }
+            isEnabled = false
+            status.text = "جارٍ إنشاء المحفظة وحماية المفتاح..."
+            executor.execute {
+                try {
+                    val identity = signer.createOrLoadIdentity(this@MainActivity)
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            showIdentity(identity, status, copyAddressButton)
+                            isEnabled = true
                         }
-                    } catch (error: Exception) {
-                        mainHandler.post {
-                            if (!isFinishing && !isDestroyed) {
-                                status.text = "Wallet unavailable: ${error.message ?: "Ed25519 Android Keystore unsupported"}. Signing remains disabled."
-                                isEnabled = true
-                            }
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            status.text = "تعذر إنشاء المحفظة: ${error.message ?: "مخزن مفاتيح Android غير مدعوم"}. التوقيع متوقف."
+                            isEnabled = true
                         }
                     }
                 }
             }
         }
-        layout.addView(createWalletButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        importWalletButton = Button(this).apply {
-            text = "Import existing V31 wallet file"
+        walletCard.addView(createWalletButton, matchParams(bottom = 9))
+        importWalletButton = actionButton("استيراد محفظة موجودة")
+        importWalletButton.setOnClickListener {
+            if (receiveAddress != null || signer.hasIdentity(this@MainActivity) || importer.hasImportedWallet(this@MainActivity)) {
+                status.text = "توجد محفظة على هذا الجهاز. لن تتم الكتابة فوقها."
+                return@setOnClickListener
+            }
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+            startActivityForResult(picker, REQUEST_IMPORT_WALLET)
+        }
+        walletCard.addView(importWalletButton, matchParams(bottom = 9))
+        copyAddressButton = actionButton("نسخ عنوان الاستقبال").apply {
+            isEnabled = false
             setOnClickListener {
-                if (receiveAddress != null || signer.hasIdentity(this@MainActivity) || importer.hasImportedWallet(this@MainActivity)) {
-                    status.text = "A wallet already exists on this device. Import cannot overwrite it."
-                    return@setOnClickListener
-                }
-                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/json"
-                }
-                startActivityForResult(picker, REQUEST_IMPORT_WALLET)
+                val address = receiveAddress ?: return@setOnClickListener
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Bitcoin Mainnet receive address", address))
+                Toast.makeText(this@MainActivity, "تم نسخ عنوان الاستقبال", Toast.LENGTH_SHORT).show()
             }
         }
-        layout.addView(importWalletButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        layout.addView(copyAddressButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        walletCard.addView(copyAddressButton, matchParams())
+        layout.addView(walletCard, marginParams(bottom = 16))
 
-        layout.addView(TextView(this).apply {
-            text = "Read-only Mainnet node URL (HTTPS)"
-            textSize = 14f
-        })
+        val features = panel()
+        features.addView(label("مركز الأصول والخدمات", 18f, Color.WHITE, true))
+        features.addView(label("هذه الأقسام ظاهرة لتوضيح خارطة التطبيق؛ الخدمات غير المتاحة ليست مفعّلة ولن تنفذ معاملات حالياً.", 12f, Color.rgb(165, 184, 210), false).apply { setPadding(0, dp(5), 0, dp(12)) })
+        val featureGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(featureTile("المعاملات", "السجل · غير مكتمل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginEnd = dp(7) })
+        row1.addView(featureTile("التبديل", "Swap · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginStart = dp(7) })
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(featureTile("التداول", "DEX / CEX · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginEnd = dp(7) })
+        row2.addView(featureTile("الشبكات", "BTC · EVM · BNB · قيد التطوير"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginStart = dp(7) })
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(featureTile("Web3", "DApp · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginEnd = dp(7) })
+        row3.addView(featureTile("الأصول", "Tokens · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginStart = dp(7) })
+        featureGrid.addView(row1)
+        featureGrid.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        featureGrid.addView(row3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        features.addView(featureGrid)
+        layout.addView(features, marginParams(bottom = 16))
+
+        val nodeCard = panel()
+        nodeCard.addView(label("اتصال شبكة Bitcoin Mainnet", 18f, Color.WHITE, true))
+        nodeCard.addView(label("عنوان عقدة القراءة عبر HTTPS", 12f, Color.rgb(173, 192, 218), false).apply { setPadding(0, dp(10), 0, dp(5)) })
         apiUrl = EditText(this).apply {
-            // Previously supplied Railway Mainnet observer host; wallet endpoints still require live verification.
             setText("https://btc-mainnet-node-mainnet.up.railway.app")
-            hint = "https://your-mainnet-node.example"
+            hint = "https://node.example"
             setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        layout.addView(apiUrl, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        refreshButton = Button(this).apply {
-            text = "Refresh Mainnet balance, UTXOs and history"
-            isEnabled = false
-            setOnClickListener { refreshWallet() }
-        }
-        layout.addView(refreshButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        walletReadout = TextView(this).apply {
-            text = "No Mainnet data loaded. Enter the HTTPS node URL and refresh after creating/loading the wallet."
-            textSize = 14f
-        }
-        layout.addView(walletReadout)
-
-        layout.addView(TextView(this).apply {
-            text = "This app only reads network identity, wallet balance, UTXOs and transaction history. It has no transaction submission or broadcast action. Recovery and reviewed transaction signing are not yet available."
             textSize = 13f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = gradient(intArrayOf(Color.rgb(10, 20, 37), Color.rgb(15, 29, 49)), 12)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        nodeCard.addView(apiUrl, matchParams(bottom = 10))
+        refreshButton = actionButton("تحديث الرصيد والمعاملات")
+        refreshButton.isEnabled = false
+        refreshButton.setOnClickListener { refreshWallet() }
+        nodeCard.addView(refreshButton, matchParams(bottom = 10))
+        walletReadout = label("لم يتم تحميل بيانات الشبكة بعد. أنشئ محفظة أو استوردها ثم حدّث البيانات.", 13f, Color.rgb(195, 211, 233), false).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = gradient(intArrayOf(Color.rgb(10, 19, 34), Color.rgb(13, 27, 45)), 14)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        }
+        nodeCard.addView(walletReadout, matchParams())
+        layout.addView(nodeCard, marginParams(bottom = 16))
+
+        layout.addView(label("حماية الأصول أولاً", 14f, Color.rgb(255, 198, 116), true).apply {
+            setPadding(dp(4), dp(6), dp(4), dp(4))
+        })
+        layout.addView(label("الإصدار الحالي يقرأ هوية الشبكة والرصيد وUTXO وسجل المعاملات فقط. إرسال المعاملات والتداول والتبديل وWeb3 غير مفعّلة بعد. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
+            setPadding(dp(4), dp(4), dp(4), 0)
         })
         setContentView(scroll)
 
@@ -186,6 +241,99 @@ class MainActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun gradient(colors: IntArray, radius: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = dp(radius).toFloat() }
+
+    private fun panel(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = gradient(intArrayOf(Color.rgb(24, 39, 61), Color.rgb(13, 25, 43)), 22)
+        elevation = dp(9).toFloat()
+        rotationX = -1.2f
+        cameraDistance = 14000f
+    }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.START
+        }
+
+    private fun actionButton(value: String): Button = Button(this).apply {
+        text = value
+        textSize = 14f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = gradient(intArrayOf(Color.rgb(24, 117, 191), Color.rgb(15, 72, 132)), 14)
+        elevation = dp(4).toFloat()
+        stateListAnimator = null
+        minHeight = dp(48)
+    }
+
+    private fun featureTile(title: String, detail: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = gradient(intArrayOf(Color.rgb(28, 48, 73), Color.rgb(17, 32, 52)), 15)
+        elevation = dp(4).toFloat()
+        rotationX = -1.5f
+        addView(label(title, 14f, Color.WHITE, true))
+        addView(label(detail, 10f, Color.rgb(151, 179, 210), false).apply { setPadding(0, dp(5), 0, 0) })
+    }
+
+    private fun matchParams(bottom: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (bottom > 0) bottomMargin = dp(bottom)
+        }
+
+    private fun marginParams(bottom: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (bottom > 0) bottomMargin = dp(bottom)
+        }
+
+    private class ThreeDCoinView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val radius = minOf(width, height) * 0.39f
+            // Extruded lower rim creates a visible coin thickness.
+            paint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
+                intArrayOf(Color.rgb(102, 62, 18), Color.rgb(255, 203, 91), Color.rgb(123, 70, 18)), null, Shader.TileMode.CLAMP)
+            canvas.drawOval(RectF(cx - radius, cy - radius * 0.76f + dp(8), cx + radius, cy + radius * 0.76f + dp(8)), paint)
+            // Main metallic face with radial highlights and a slight perspective ellipse.
+            paint.shader = RadialGradient(cx - radius * 0.32f, cy - radius * 0.38f, radius * 1.45f,
+                intArrayOf(Color.rgb(255, 231, 157), Color.rgb(237, 165, 55), Color.rgb(120, 66, 13)), null, Shader.TileMode.CLAMP)
+            canvas.drawOval(RectF(cx - radius, cy - radius * 0.78f, cx + radius, cy + radius * 0.78f), paint)
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(3).toFloat()
+            paint.color = Color.rgb(255, 222, 133)
+            canvas.drawOval(RectF(cx - radius * 0.82f, cy - radius * 0.64f, cx + radius * 0.82f, cy + radius * 0.64f), paint)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(89, 48, 9)
+            paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            paint.textSize = radius * 1.12f
+            val mark = "₿"
+            val bounds = RectF()
+            paint.getTextBounds(mark, 0, mark.length, android.graphics.Rect())
+            canvas.drawText(mark, cx - paint.measureText(mark) / 2f, cy + radius * 0.35f, paint)
+            paint.color = Color.argb(90, 255, 255, 255)
+            paint.strokeWidth = dp(2).toFloat()
+            paint.style = Paint.Style.STROKE
+            canvas.drawArc(RectF(cx - radius * 0.72f, cy - radius * 0.55f, cx + radius * 0.72f, cy + radius * 0.55f), 205f, 105f, false, paint)
+            paint.style = Paint.Style.FILL
+            paint.shader = null
         }
     }
 
