@@ -35,6 +35,17 @@ jobs:
           wallet_log="$(/tmp/btc-node -new-wallet /tmp/btc-two-node/miner-wallet.json 2>&1)"
           miner_address="$(printf '%s\n' "$wallet_log" | sed -n 's/.*wallet address: //p' | tail -n1)"
           test -n "$miner_address"
+          wait_miner_stopped() {
+            local rpc_port="$1"
+            local running="true"
+            for i in $(seq 1 30); do
+              running="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" "http://127.0.0.1:${rpc_port}/api/v1/mining/status" | jq -r '.running')"
+              if [ "$running" = "false" ]; then return 0; fi
+              sleep 1
+            done
+            echo "miner on RPC port ${rpc_port} did not stop within 30 seconds" >&2
+            return 1
+          }
           /tmp/btc-node -data /tmp/btc-two-node/node-a -listen 127.0.0.1:18338 -rpc 127.0.0.1:18339 >/tmp/btc-two-node/node-a.log 2>&1 &
           node_a_pid=$!
           trap 'status=$?; kill "$node_a_pid" "${node_b_pid:-}" "${node_c_pid:-}" "${node_d_pid:-}" 2>/dev/null || true; if [ "$status" -ne 0 ]; then for f in /tmp/btc-two-node/*.log; do echo "===== $f ====="; cat "$f"; done; fi; exit "$status"' EXIT
@@ -52,6 +63,7 @@ jobs:
           done
           test "$height_a" -ge 1
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+          wait_miner_stopped 18339
           /tmp/btc-node -data /tmp/btc-two-node/node-b -listen 127.0.0.1:18340 -rpc 127.0.0.1:18341 -peer 127.0.0.1:18338 >/tmp/btc-two-node/node-b.log 2>&1 &
           node_b_pid=$!
           for i in $(seq 1 40); do
@@ -105,6 +117,7 @@ jobs:
           tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
           test "$tip_a" = "$tip_b"
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18339/api/v1/mining/stop >/dev/null
+          wait_miner_stopped 18339
 
           height_before_reverse="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18339/api/v1/mining/status | jq '.height')"
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST -H 'Content-Type: application/json' -d "{\"address\":\"$miner_address\"}" http://127.0.0.1:18341/api/v1/mining/start >/dev/null
@@ -119,6 +132,7 @@ jobs:
           tip_b="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18341/api/v1/mining/status | jq -r '.tip_hash')"
           test "$tip_a" = "$tip_b"
           curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" -X POST http://127.0.0.1:18341/api/v1/mining/stop >/dev/null
+          wait_miner_stopped 18341
           mkdir -p .ci /tmp/btc-two-node/fork-a /tmp/btc-two-node/fork-b
           cat > .ci/genforks.go <<'GO'
           package main
