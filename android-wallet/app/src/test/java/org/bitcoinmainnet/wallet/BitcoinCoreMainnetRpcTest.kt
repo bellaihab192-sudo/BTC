@@ -243,6 +243,122 @@ class BitcoinCoreMainnetRpcTest {
         assertTrue(rejected)
     }
 
+    @Test
+    fun parsesMainnetUtxosUsingExactSatoshiAmountsAndCoinbaseMaturity() {
+        val address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        var requestedMethod = ""
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            requestedMethod = json.getString("method")
+            assertEquals(4, json.getJSONArray("params").length())
+            val outputs = org.json.JSONArray()
+                .put(JSONObject()
+                    .put("txid", "a".repeat(64)).put("vout", 2)
+                    .put("amount", 0.00123456).put("confirmations", 12)
+                    .put("address", address).put("scriptPubKey", "0014" + "11".repeat(20))
+                    .put("spendable", true).put("solvable", true).put("safe", true)
+                    .put("coinbase", false))
+                .put(JSONObject()
+                    .put("txid", "b".repeat(64)).put("vout", 0)
+                    .put("amount", 0.5).put("confirmations", 99)
+                    .put("address", address).put("scriptPubKey", "0014" + "22".repeat(20))
+                    .put("spendable", true).put("solvable", true).put("safe", true)
+                    .put("coinbase", true))
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", outputs).put("error", JSONObject.NULL).toString()
+        }
+
+        val outputs = rpc.listUnspent(listOf(address))
+
+        assertEquals("listunspent", requestedMethod)
+        assertEquals(123456L, outputs[0].satoshis)
+        assertTrue(outputs[0].eligibleForSelection())
+        assertFalse(outputs[1].eligibleForSelection())
+    }
+
+    @Test
+    fun rejectsUtxoOutsideRequestedAddressSetBeforeReturningIt() {
+        val requested = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val other = "1BitcoinEaterAddressDontSendf59kuE"
+        val rpc = BitcoinCoreMainnetRpc { _ ->
+            val outputs = org.json.JSONArray().put(JSONObject()
+                .put("txid", "c".repeat(64)).put("vout", 0).put("amount", 0.1)
+                .put("confirmations", 10).put("address", other)
+                .put("scriptPubKey", "51").put("spendable", true)
+                .put("solvable", true).put("safe", true))
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", outputs).put("error", JSONObject.NULL).toString()
+        }
+        var rejected = false
+        try { rpc.listUnspent(listOf(requested)) }
+        catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun rejectsMalformedUtxoAmountsAndOutpoints() {
+        val address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val badItems = listOf(
+            JSONObject().put("txid", "z".repeat(64)).put("vout", 0).put("amount", 0.1)
+                .put("confirmations", 1).put("address", address).put("scriptPubKey", "51")
+                .put("spendable", true).put("solvable", true).put("safe", true),
+            JSONObject().put("txid", "d".repeat(64)).put("vout", 0).put("amount", -0.1)
+                .put("confirmations", 1).put("address", address).put("scriptPubKey", "51")
+                .put("spendable", true).put("solvable", true).put("safe", true),
+            JSONObject().put("txid", "e".repeat(64)).put("vout", 0).put("amount", 0.1)
+                .put("confirmations", -1).put("address", address).put("scriptPubKey", "51")
+                .put("spendable", true).put("solvable", true).put("safe", true)
+        )
+        for (bad in badItems) {
+            val rpc = BitcoinCoreMainnetRpc { _ ->
+                JSONObject().put("id", "android-mainnet-wallet")
+                    .put("result", org.json.JSONArray().put(bad))
+                    .put("error", JSONObject.NULL).toString()
+            }
+            var rejected = false
+            try { rpc.listUnspent(listOf(address)) }
+            catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue(rejected)
+        }
+    }
+
+    @Test
+    fun unsafeOrNonSpendableUtxosAreNeverEligibleForSelection() {
+        val address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val rpc = BitcoinCoreMainnetRpc { _ ->
+            val outputs = org.json.JSONArray()
+                .put(JSONObject().put("txid", "f".repeat(64)).put("vout", 0).put("amount", 0.1)
+                    .put("confirmations", 20).put("address", address).put("scriptPubKey", "51")
+                    .put("spendable", false).put("solvable", true).put("safe", true))
+                .put(JSONObject().put("txid", "1".repeat(64)).put("vout", 1).put("amount", 0.2)
+                    .put("confirmations", 20).put("address", address).put("scriptPubKey", "51")
+                    .put("spendable", true).put("solvable", true).put("safe", false))
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", outputs).put("error", JSONObject.NULL).toString()
+        }
+        val outputs = rpc.listUnspent(listOf(address))
+        assertFalse(outputs[0].eligibleForSelection())
+        assertFalse(outputs[1].eligibleForSelection())
+    }
+
+    @Test
+    fun rejectsInvalidOrDuplicateAddressesBeforeUtxoRpc() {
+        var called = false
+        val rpc = BitcoinCoreMainnetRpc {
+            called = true
+            error("RPC must not run for invalid address set")
+        }
+        for (addresses in listOf(listOf("not-an-address"), listOf(
+            "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        ))) {
+            var rejected = false
+            try { rpc.listUnspent(addresses) }
+            catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue(rejected)
+        }
+        assertFalse(called)
+    }
+
     private fun txid(rawHex: String): String {
         val bytes = ByteArray(rawHex.length / 2) { i -> rawHex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         val digest = MessageDigest.getInstance("SHA-256")
