@@ -29,6 +29,9 @@ class MainActivity : Activity() {
     private lateinit var apiUrl: EditText
     private lateinit var walletReadout: TextView
     private lateinit var refreshButton: Button
+    private lateinit var createWalletButton: Button
+    private lateinit var importWalletButton: Button
+    private lateinit var copyAddressButton: Button
     private val refreshTicker = object : Runnable {
         override fun run() {
             if (receiveAddress != null && refreshButton.isEnabled) refreshWallet()
@@ -58,7 +61,7 @@ class MainActivity : Activity() {
         }
         layout.addView(status)
 
-        val copyAddress = Button(this).apply {
+        copyAddressButton = Button(this).apply {
             text = "Copy receive address"
             isEnabled = false
             setOnClickListener {
@@ -68,9 +71,13 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Receive address copied", Toast.LENGTH_SHORT).show()
             }
         }
-        val create = Button(this).apply {
+        createWalletButton = Button(this).apply {
             text = "Create device-protected wallet"
             setOnClickListener {
+                if (importer.hasImportedWallet(this@MainActivity)) {
+                    status.text = "An imported V31 wallet already exists. A second wallet will not be created."
+                    return@setOnClickListener
+                }
                 isEnabled = false
                 status.text = "Creating device-protected wallet…"
                 executor.execute {
@@ -78,7 +85,7 @@ class MainActivity : Activity() {
                         val identity = signer.createOrLoadIdentity()
                         mainHandler.post {
                             if (!isFinishing && !isDestroyed) {
-                                showIdentity(identity, status, copyAddress)
+                                showIdentity(identity, status, copyAddressButton)
                                 isEnabled = true
                             }
                         }
@@ -93,8 +100,8 @@ class MainActivity : Activity() {
                 }
             }
         }
-        layout.addView(create, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        val importWallet = Button(this).apply {
+        layout.addView(createWalletButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        importWalletButton = Button(this).apply {
             text = "Import existing V31 wallet file"
             setOnClickListener {
                 if (receiveAddress != null || signer.hasIdentity() || importer.hasImportedWallet(this@MainActivity)) {
@@ -108,8 +115,8 @@ class MainActivity : Activity() {
                 startActivityForResult(picker, REQUEST_IMPORT_WALLET)
             }
         }
-        layout.addView(importWallet, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        layout.addView(copyAddress, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        layout.addView(importWalletButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        layout.addView(copyAddressButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
         layout.addView(TextView(this).apply {
             text = "Read-only Mainnet node URL (HTTPS)"
@@ -142,8 +149,8 @@ class MainActivity : Activity() {
         setContentView(scroll)
 
         // Restore an existing public identity off the UI thread; never silently create a key.
-        create.isEnabled = false
-        importWallet.isEnabled = false
+        createWalletButton.isEnabled = false
+        importWalletButton.isEnabled = false
         executor.execute {
             try {
                 val deviceIdentity = if (signer.hasIdentity()) signer.loadIdentity() else null
@@ -154,18 +161,18 @@ class MainActivity : Activity() {
                     if (!isFinishing && !isDestroyed) {
                         when {
                             deviceIdentity != null -> {
-                                showIdentity(deviceIdentity, status, copyAddress)
-                                create.isEnabled = false
-                                importWallet.isEnabled = false
+                                showIdentity(deviceIdentity, status, copyAddressButton)
+                                createWalletButton.isEnabled = false
+                                importWalletButton.isEnabled = false
                             }
                             importedIdentity != null -> {
-                                showImportedIdentity(importedIdentity, status, copyAddress)
+                                showImportedIdentity(importedIdentity, status, copyAddressButton)
                                 create.isEnabled = false
                                 importWallet.isEnabled = false
                             }
                             else -> {
-                                create.isEnabled = true
-                                importWallet.isEnabled = true
+                                createWalletButton.isEnabled = true
+                                importWalletButton.isEnabled = true
                             }
                         }
                     }
@@ -174,8 +181,8 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "Existing wallet could not be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
-                        create.isEnabled = false
-                        importWallet.isEnabled = false
+                        createWalletButton.isEnabled = false
+                        importWalletButton.isEnabled = false
                     }
                 }
             }
@@ -196,7 +203,9 @@ class MainActivity : Activity() {
                 val identity = importer.importLegacy(uri, contentResolver, this, signer.hasIdentity())
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        showImportedIdentity(identity, status, findCopyAddressButton())
+                        showImportedIdentity(identity, status, copyAddressButton)
+                        createWalletButton.isEnabled = false
+                        importWalletButton.isEnabled = false
                         status.append("\nPrivate key is encrypted with an Android Keystore AES-256-GCM key. No key material was uploaded.")
                     }
                 }
@@ -208,19 +217,6 @@ class MainActivity : Activity() {
                 }
             }
         }
-    }
-
-    private fun findCopyAddressButton(): Button {
-        val root = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as? ViewGroup
-        fun search(group: ViewGroup): Button? {
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i)
-                if (child is Button && child.text == "Copy receive address") return child
-                if (child is ViewGroup) search(child)?.let { return it }
-            }
-            return null
-        }
-        return root?.let { search(it) } ?: Button(this).apply { isEnabled = false }
     }
 
     private fun showImportedIdentity(
