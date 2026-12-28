@@ -1,126 +1,149 @@
 package org.bitcoinmainnet.wallet
 
+import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import java.security.KeyPairGenerator
+import android.util.Base64
+import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.security.Signature
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 
-/** Non-exportable Ed25519 key boundary; fails closed when unsupported. */
+/**
+ * V31 Ed25519 implemented with the audited BC lightweight primitive.
+ * The 32-byte seed is encrypted at rest by a non-exportable Android Keystore
+ * AES-256-GCM key. This avoids depending on device-specific native Ed25519
+ * support in Android Keystore. Plaintext seed exists only during bounded
+ * local key derivation/signing and is wiped on exit.
+ */
 class AndroidKeystoreEd25519Signer(
-    private val alias: String = "btc-mainnet-v31-wallet-key"
+    private val alias: String = "btc-mainnet-v31-wallet-wrap-key",
+    private val preferenceName: String = "v31_device_wallet"
 ) {
     data class Identity(val publicKeyHex: String, val address: String)
 
-    fun hasIdentity(): Boolean = keyStore().containsAlias(alias)
-
-    fun loadIdentity(): Identity {
-        val store = keyStore()
-        if (!store.containsAlias(alias)) {
-            throw IllegalStateException("Wallet key has not been created on this device")
-        }
-        return identityFrom(store)
+    fun hasIdentity(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        return prefs.contains(CIPHERTEXT_KEY) || keyStore().containsAlias(alias)
     }
 
-    fun createOrLoadIdentity(): Identity {
-        val store = keyStore()
-        val existedBeforeCall = store.containsAlias(alias)
-        if (!existedBeforeCall) {
-            try {
-                val generator = KeyPairGenerator.getInstance("Ed25519", "AndroidKeyStore")
-                generator.initialize(
-                    KeyGenParameterSpec.Builder(
-                        alias,
-                        KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                    ).setDigests(KeyProperties.DIGEST_NONE).build()
-                )
-                generator.generateKeyPair()
-                // Validate the generated certificate immediately. Some providers may
-                // incorrectly return a different key algorithm for this request.
-                return identityFrom(keyStore())
-            } catch (error: Exception) {
-                // Remove only a key created by this call if the provider generated an
-                // unusable/non-Ed25519 entry. Never delete an identity that predated it.
-                runCatching {
-                    val afterFailure = keyStore()
-                    if (afterFailure.containsAlias(alias)) afterFailure.deleteEntry(alias)
-                }
-                throw error
+    fun loadIdentity(context: Context): Identity {
+        val prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        if (prefs.contains(CIPHERTEXT_KEY)) {
+            val publicHex = prefs.getString(PUBLIC_KEY_KEY, null)
+                ?: error("Stored wallet public key is missing")
+            val address = prefs.getString(ADDRESS_KEY, null)
+                ?: error("Stored wallet address is missing")
+            require(publicHex.matches(Regex("^[0-9a-f]{64}$")) &&
+                address == addressFromPublic(hexToBytes(publicHex))) {
+                "Stored wallet identity failed V31 validation"
             }
+            return Identity(publicHex, address)
         }
-        // Existing identities are never replaced or deleted on a load/validation error.
-        return identityFrom(store)
-    }
-
-    private fun identityFrom(store: KeyStore): Identity {
-        val certificate = store.getCertificate(alias)
-            ?: throw IllegalStateException("Keystore certificate is unavailable")
-        val publicKey = certificate.publicKey
-        val algorithm = publicKey.algorithm
-        if (algorithm != "Ed25519" && algorithm != "EdDSA") {
-            // Some Android Keystore providers/emulators may return an EC key for an
-            // Ed25519 request. Never reinterpret that key as Ed25519 or sign with it.
-            throw IllegalStateException(
-                "Android Keystore returned $algorithm instead of Ed25519. " +
-                    "This device/provider cannot create a V31-compatible wallet key; " +
-                    "the existing key was left untouched and signing remains disabled."
-            )
+        // Preserve detection of keys created by the earlier native-Keystore build.
+        if (keyStore().containsAlias(alias)) {
+            throw IllegalStateException("A legacy device-bound key exists but cannot be exported for safe migration. It was not replaced.")
         }
-        val encoded = publicKey.encoded
-            ?: throw IllegalStateException("Ed25519 public-key encoding is unavailable")
-        val rawPublicKey = extractEd25519RawPublicKey(encoded)
-        val digest = MessageDigest.getInstance("SHA-256").digest(rawPublicKey)
-        return Identity(rawPublicKey.toHex(), "btc" + digest.toHex())
+        throw IllegalStateException("Wallet key has not been created on this device")
     }
 
-    fun signV31Preimage(preimage: ByteArray): ByteArray {
-        val store = keyStore()
-        val privateKey = store.getKey(alias, null)
-            ?: throw IllegalStateException("Wallet key has not been created")
-        val signature = Signature.getInstance("Ed25519")
-        signature.initSign(privateKey as java.security.PrivateKey)
-        signature.update(preimage)
-        return signature.sign()
+    fun createOrLoadIdentity(context: Context): Identity {
+        if (hasIdentity(context)) return loadIdentity(context)
+        val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        try {
+            val privateKey = Ed25519PrivateKeyParameters(seed, 0)
+            val publicKey = privateKey.generatePublicKey().encoded
+            val address = addressFromPublic(publicKey)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
+            cipher.updateAAD(address.toByteArray(StandardCharsets.UTF_8))
+            val encrypted = cipher.doFinal(seed)
+            val saved = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE).edit()
+                .putString(PUBLIC_KEY_KEY, publicKey.toHex())
+                .putString(ADDRESS_KEY, address)
+                .putString(IV_KEY, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString(CIPHERTEXT_KEY, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .commit()
+            require(saved) { "Encrypted wallet key could not be persisted" }
+            return Identity(publicKey.toHex(), address)
+        } finally {
+            seed.fill(0)
+        }
     }
 
-    fun verifyV31Preimage(preimage: ByteArray, signed: ByteArray): Boolean {
+    fun signV31Preimage(context: Context, preimage: ByteArray): ByteArray {
+        val seed = decryptSeed(context)
+        try {
+            val signer = Ed25519Signer()
+            signer.init(true, Ed25519PrivateKeyParameters(seed, 0))
+            signer.update(preimage, 0, preimage.size)
+            return signer.generateSignature()
+        } finally {
+            seed.fill(0)
+        }
+    }
+
+    fun verifyV31Preimage(context: Context, preimage: ByteArray, signed: ByteArray): Boolean {
+        val identity = loadIdentity(context)
+        val publicBytes = hexToBytes(identity.publicKeyHex)
+        val verifier = Ed25519Signer()
+        verifier.init(false, Ed25519PublicKeyParameters(publicBytes, 0))
+        verifier.update(preimage, 0, preimage.size)
+        return verifier.verifySignature(signed)
+    }
+
+    private fun decryptSeed(context: Context): ByteArray {
+        val prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        val address = prefs.getString(ADDRESS_KEY, null) ?: error("Wallet address is missing")
+        val iv = Base64.decode(prefs.getString(IV_KEY, null) ?: error("Wallet IV is missing"), Base64.NO_WRAP)
+        val encrypted = Base64.decode(prefs.getString(CIPHERTEXT_KEY, null) ?: error("Encrypted wallet key is missing"), Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, iv))
+        cipher.updateAAD(address.toByteArray(StandardCharsets.UTF_8))
+        return cipher.doFinal(encrypted).also {
+            require(it.size == 32) { "Stored Ed25519 seed has an invalid length" }
+        }
+    }
+
+    private fun wrappingKey(): SecretKey {
         val store = keyStore()
-        val certificate = store.getCertificate(alias)
-            ?: throw IllegalStateException("Wallet key has not been created")
-        val verifier = Signature.getInstance("Ed25519")
-        verifier.initVerify(certificate.publicKey)
-        verifier.update(preimage)
-        return verifier.verify(signed)
+        val existing = store.getKey(alias, null)
+        if (existing != null) return existing as SecretKey
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
     }
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
+    private fun addressFromPublic(publicKey: ByteArray): String {
+        require(publicKey.size == 32) { "V31 Ed25519 public key must be 32 bytes" }
+        return "btc" + MessageDigest.getInstance("SHA-256").digest(publicKey).toHex()
+    }
+
+    private fun hexToBytes(value: String): ByteArray =
+        ByteArray(value.length / 2) { i -> value.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-    companion object {
-        private val ED25519_OID = byteArrayOf(0x06, 0x03, 0x2b, 0x65, 0x70)
-
-        /** Accept raw 32-byte keys and X.509 SPKI Ed25519 BIT STRING encodings. */
-        internal fun extractEd25519RawPublicKey(encoded: ByteArray): ByteArray {
-            if (encoded.size == 32) return encoded.copyOf()
-            val oidAt = encoded.indices.firstOrNull { start ->
-                start + ED25519_OID.size <= encoded.size &&
-                    encoded.copyOfRange(start, start + ED25519_OID.size).contentEquals(ED25519_OID)
-            } ?: throw IllegalStateException(
-                "Unsupported Ed25519 public-key encoding (" + encoded.size + " bytes; algorithm OID missing)"
-            )
-            for (index in oidAt + ED25519_OID.size until encoded.size - 34) {
-                if (encoded[index] == 0x03.toByte() &&
-                    encoded[index + 1] == 0x21.toByte() &&
-                    encoded[index + 2] == 0x00.toByte()
-                ) {
-                    return encoded.copyOfRange(index + 3, index + 35)
-                }
-            }
-            throw IllegalStateException(
-                "Unsupported Ed25519 public-key encoding (" + encoded.size + " bytes; expected 32-byte key BIT STRING)"
-            )
-        }
+    private companion object {
+        const val PUBLIC_KEY_KEY = "public_key"
+        const val ADDRESS_KEY = "address"
+        const val IV_KEY = "iv"
+        const val CIPHERTEXT_KEY = "seed_aes_gcm"
     }
 }
