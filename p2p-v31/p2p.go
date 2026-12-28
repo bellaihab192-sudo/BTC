@@ -15,6 +15,9 @@ import (
 
 const ProtocolVersion = 1
 
+// MaxInboundConnections bounds concurrent inbound peer sessions.
+const MaxInboundConnections = 64
+
 type Message struct {
 	Type        string            `json:"type"`
 	NetworkID   string            `json:"network_id,omitempty"`
@@ -42,11 +45,21 @@ func (n *Node) AddPeer(addr string) { n.Mu.Lock(); n.Peers[addr] = true; n.Mu.Un
 func (n *Node) Listen() error {
 	ln, e := net.Listen("tcp", n.Addr)
 	if e != nil { return e }
+	// Bound goroutine and socket growth from unauthenticated inbound peers.
+	inbound := make(chan struct{}, MaxInboundConnections)
 	go func() {
 		for {
 			conn, e := ln.Accept()
 			if e != nil { continue }
-			go n.handle(conn)
+			select {
+			case inbound <- struct{}{}:
+				go func(c net.Conn) {
+					defer func() { <-inbound }()
+					n.handle(c)
+				}(conn)
+			default:
+				_ = conn.Close()
+			}
 		}
 	}()
 	return nil
