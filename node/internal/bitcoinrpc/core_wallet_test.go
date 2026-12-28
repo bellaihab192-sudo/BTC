@@ -2,6 +2,7 @@ package bitcoinrpc
 
 import (
 	"context"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,7 @@ func TestBitcoinAmountConversionsAreExact(t *testing.T) {
 func TestCoreClientRequiresDurablePersistenceBeforeBroadcast(t *testing.T) {
 	calls := make([]string, 0, 8)
 	persisted := false
+	var psbtParams []json.RawMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, pass, ok := r.BasicAuth(); !ok || user != "rpc-user" || pass != "rpc-pass" {
 			t.Errorf("RPC basic authentication missing or incorrect")
@@ -58,6 +60,7 @@ func TestCoreClientRequiresDurablePersistenceBeforeBroadcast(t *testing.T) {
 		case "getwalletinfo":
 			_, _ = w.Write([]byte(`{"result":{"walletname":"reserve","private_keys_enabled":true},"error":null}`))
 		case "walletcreatefundedpsbt":
+			_ = json.NewDecoder(bytes.NewReader(mustJSON(req.Params))).Decode(&psbtParams)
 			_, _ = w.Write([]byte(`{"result":{"psbt":"unsigned-psbt","fee":0.00001000},"error":null}`))
 		case "walletprocesspsbt":
 			_, _ = w.Write([]byte(`{"result":{"psbt":"signed-psbt","complete":true},"error":null}`))
@@ -77,7 +80,7 @@ func TestCoreClientRequiresDurablePersistenceBeforeBroadcast(t *testing.T) {
 
 	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
 	if err != nil { t.Fatal(err) }
-	result, err := client.PrepareSigned(context.Background(), "bc1qexample", 100000, 2000, 1)
+	result, err := client.PrepareSigned(context.Background(), []CoreOutpoint{{TxID:strings.Repeat("b",64),Vout:3}}, "bc1qexample", "bc1qchange", 100000, 2000, 1)
 	if err != nil { t.Fatal(err) }
 	if !result.PSBTCreated || !result.Signed || !result.Finalized || result.Broadcast {
 		t.Fatalf("withdrawal pipeline did not complete: %+v", result)
@@ -86,6 +89,9 @@ func TestCoreClientRequiresDurablePersistenceBeforeBroadcast(t *testing.T) {
 		t.Fatalf("unexpected execution result: %+v", result)
 	}
 	want := []string{"getblockchaininfo", "getwalletinfo", "walletcreatefundedpsbt", "walletprocesspsbt", "finalizepsbt", "decoderawtransaction"}
+	if len(psbtParams) < 4 || !strings.Contains(string(psbtParams[0]), strings.Repeat("b",64)) || !strings.Contains(string(psbtParams[3]), `"add_inputs":false`) || !strings.Contains(string(psbtParams[3]), `"changeAddress":"bc1qchange"`) {
+		t.Fatalf("PSBT was not restricted to reserved inputs and approved change address: %s", mustJSON(psbtParams))
+	}
 	if strings.Join(calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("unexpected prepare RPC call sequence: %v", calls)
 	}
@@ -108,7 +114,7 @@ func TestCoreClientRefusesNonMainnetBeforeWalletSpend(t *testing.T) {
 	defer server.Close()
 	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
 	if err != nil { t.Fatal(err) }
-	if _, err := client.PrepareSigned(context.Background(), "bc1qexample", 100000, 2000, 1); err == nil {
+	if _, err := client.PrepareSigned(context.Background(), []CoreOutpoint{{TxID:strings.Repeat("b",64),Vout:3}}, "bc1qexample", "bc1qchange", 100000, 2000, 1); err == nil {
 		t.Fatal("non-mainnet broadcast was accepted")
 	}
 	if called != 1 {
@@ -201,3 +207,8 @@ func TestBroadcastPersistedRefusesWhenDatabaseVerificationFails(t *testing.T) {
 	if strings.Join(calls,",") != "decoderawtransaction" { t.Fatalf("broadcast RPC was called despite failed persistence: %v", calls) }
 }
 
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
