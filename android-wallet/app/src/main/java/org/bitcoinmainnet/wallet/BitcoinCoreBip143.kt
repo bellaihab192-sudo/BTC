@@ -66,7 +66,7 @@ internal object BitcoinCoreBip143 {
 
     private fun concat(parts: List<ByteArray>): ByteArray {
         val output = ByteArrayOutputStream()
-        parts.forEach(output::write)
+        for (part in parts) output.write(part)
         return output.toByteArray()
     }
 
