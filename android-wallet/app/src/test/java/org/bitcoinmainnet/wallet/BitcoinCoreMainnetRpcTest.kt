@@ -192,13 +192,45 @@ class BitcoinCoreMainnetRpcTest {
         val rpc = BitcoinCoreMainnetRpc { request ->
             val json = JSONObject(request)
             seenMethod = json.getString("method")
-            assertEquals(raw, json.getJSONArray("params").getString(0))
-            JSONObject().put("id", "android-mainnet-wallet").put("result", expected).put("error", JSONObject.NULL).toString()
+            val result: Any = when (seenMethod) {
+                "getblockchaininfo" -> JSONObject().put("chain", "main").put("blocks", 900_000).put("bestblockhash", "a".repeat(64))
+                "getblockhash" -> BitcoinCoreMainnetRpc.MAINNET_GENESIS_HASH
+                "sendrawtransaction" -> {
+                    assertEquals(raw, json.getJSONArray("params").getString(0))
+                    expected
+                }
+                else -> error("Unexpected RPC method: $seenMethod")
+            }
+            JSONObject().put("id", "android-mainnet-wallet").put("result", result).put("error", JSONObject.NULL).toString()
         }
         val result = rpc.broadcastSignedTransaction(raw)
         assertEquals("sendrawtransaction", seenMethod)
         assertEquals(expected, result.txid)
         assertEquals("accepted_by_bitcoin_core", result.status)
+    }
+
+    @Test
+    fun rejectsNonMainnetNodeAtBroadcastBoundaryWithoutCallingSendRawTransaction() {
+        val methods = mutableListOf<String>()
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val method = JSONObject(request).getString("method")
+            methods += method
+            val result: Any = when (method) {
+                "getblockchaininfo" -> JSONObject().put("chain", "test").put("blocks", 1).put("bestblockhash", "b".repeat(64))
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("id", "android-mainnet-wallet").put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        val raw = "01000000" + "01" + "00".repeat(32) + "ffffffff" + "00" + "ffffffff" + "01" + "0100000000000000" + "00" + "00000000"
+        var rejected = false
+        try {
+            rpc.broadcastSignedTransaction(raw)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("Broadcast must reject a non-Mainnet node", rejected)
+        assertEquals(listOf("getblockchaininfo"), methods)
+        assertFalse(methods.contains("sendrawtransaction"))
     }
 
     @Test
@@ -233,8 +265,15 @@ class BitcoinCoreMainnetRpcTest {
 
     @Test
     fun rejectsNodeTxidMismatch() {
-        val rpc = BitcoinCoreMainnetRpc {
-            JSONObject().put("id", "android-mainnet-wallet").put("result", "0".repeat(64)).put("error", JSONObject.NULL).toString()
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val method = JSONObject(request).getString("method")
+            val result: Any = when (method) {
+                "getblockchaininfo" -> JSONObject().put("chain", "main").put("blocks", 900_000).put("bestblockhash", "a".repeat(64))
+                "getblockhash" -> BitcoinCoreMainnetRpc.MAINNET_GENESIS_HASH
+                "sendrawtransaction" -> "0".repeat(64)
+                else -> error("Unexpected RPC method: $method")
+            }
+            JSONObject().put("id", "android-mainnet-wallet").put("result", result).put("error", JSONObject.NULL).toString()
         }
         var rejected = false
         val validStructure = "01000000" + "01" + "00".repeat(32) + "ffffffff" + "00" + "ffffffff" + "01" + "0100000000000000" + "00" + "00000000"
