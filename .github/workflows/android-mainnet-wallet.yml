@@ -15,7 +15,9 @@ permissions:
 # This prevents duplicate emulator boots for a single wallet commit.
 concurrency:
   group: android-mainnet-wallet-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  # Never cancel the long Android 15 emulator/Keystore job when a newer commit arrives.
+  # Queue the latest branch run instead of interrupting emulator provisioning.
+  cancel-in-progress: false
 
 jobs:
   android-debug-build:
