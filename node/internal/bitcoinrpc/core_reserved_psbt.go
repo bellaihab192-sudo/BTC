@@ -78,7 +78,7 @@ func (c *CoreClient) CreateSignReservedPSBT(
 
 	feeRate := new(big.Rat).SetFrac(big.NewInt(feeRateSatVByte), big.NewInt(100000))
 	options := map[string]any{
-		"fee_rate": feeRate.FloatString(8),
+		"fee_rate": json.Number(feeRate.FloatString(8)),
 		"replaceable": false,
 		"lockUnspents": true,
 		"add_inputs": false,
