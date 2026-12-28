@@ -302,6 +302,8 @@ class MainActivity : Activity() {
 
     private class ThreeDCoinView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private fun coinDp(value: Int): Float = value * resources.displayMetrics.density
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val cx = width * 0.5f
@@ -310,14 +312,14 @@ class MainActivity : Activity() {
             // Extruded lower rim creates a visible coin thickness.
             paint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
                 intArrayOf(Color.rgb(102, 62, 18), Color.rgb(255, 203, 91), Color.rgb(123, 70, 18)), null, Shader.TileMode.CLAMP)
-            canvas.drawOval(RectF(cx - radius, cy - radius * 0.76f + dp(8), cx + radius, cy + radius * 0.76f + dp(8)), paint)
+            canvas.drawOval(RectF(cx - radius, cy - radius * 0.76f + coinDp(8), cx + radius, cy + radius * 0.76f + dp(8)), paint)
             // Main metallic face with radial highlights and a slight perspective ellipse.
             paint.shader = RadialGradient(cx - radius * 0.32f, cy - radius * 0.38f, radius * 1.45f,
                 intArrayOf(Color.rgb(255, 231, 157), Color.rgb(237, 165, 55), Color.rgb(120, 66, 13)), null, Shader.TileMode.CLAMP)
             canvas.drawOval(RectF(cx - radius, cy - radius * 0.78f, cx + radius, cy + radius * 0.78f), paint)
             paint.shader = null
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dp(3).toFloat()
+            paint.strokeWidth = coinDp(3).toFloat()
             paint.color = Color.rgb(255, 222, 133)
             canvas.drawOval(RectF(cx - radius * 0.82f, cy - radius * 0.64f, cx + radius * 0.82f, cy + radius * 0.64f), paint)
             paint.style = Paint.Style.FILL
@@ -325,11 +327,10 @@ class MainActivity : Activity() {
             paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
             paint.textSize = radius * 1.12f
             val mark = "₿"
-            val bounds = RectF()
             paint.getTextBounds(mark, 0, mark.length, android.graphics.Rect())
             canvas.drawText(mark, cx - paint.measureText(mark) / 2f, cy + radius * 0.35f, paint)
             paint.color = Color.argb(90, 255, 255, 255)
-            paint.strokeWidth = dp(2).toFloat()
+            paint.strokeWidth = coinDp(2).toFloat()
             paint.style = Paint.Style.STROKE
             canvas.drawArc(RectF(cx - radius * 0.72f, cy - radius * 0.55f, cx + radius * 0.72f, cy + radius * 0.55f), 205f, 105f, false, paint)
             paint.style = Paint.Style.FILL
