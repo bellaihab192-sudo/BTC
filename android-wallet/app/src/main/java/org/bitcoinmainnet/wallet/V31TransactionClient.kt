@@ -1,0 +1,205 @@
+package org.bitcoinmainnet.wallet
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
+
+/**
+ * V31 native-BTC transaction construction and submission primitives.
+ *
+ * This class deliberately has no automatic retry: a timeout after POST may mean
+ * the node accepted the transaction. The caller must refresh wallet state and
+ * inspect history before offering another submission.
+ */
+internal class V31TransactionClient(
+    private val baseUrl: String,
+    private val signPreimage: (ByteArray) -> ByteArray
+) {
+    data class Review(
+        val transaction: JSONObject,
+        val txid: String,
+        val recipient: String,
+        val amountSatoshi: Long,
+        val feeSatoshi: Long,
+        val changeSatoshi: Long,
+        val inputSatoshi: Long
+    )
+
+    data class Submission(
+        val status: String,
+        val txid: String,
+        val peersAttempted: Int,
+        val peersAccepted: Int
+    )
+
+    init {
+        val uri = URI(baseUrl.trim().trimEnd('/'))
+        require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
+            uri.userInfo == null && (uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") &&
+            uri.query == null && uri.fragment == null) {
+            "Mainnet transaction endpoint must be a clean HTTPS origin"
+        }
+    }
+
+    fun build(
+        balancePayload: JSONObject,
+        senderAddress: String,
+        publicKeyHex: String,
+        recipient: String,
+        amountText: String,
+        feeSatoshi: Long = 0L
+    ): Review {
+        require(isV31Address(senderAddress)) { "عنوان محفظة المرسل غير صالح" }
+        require(isV31Address(recipient)) { "عنوان Bitcoin Mainnet للمستلم غير صالح" }
+        require(recipient != senderAddress) { "عنوان المستلم يطابق عنوان المرسل" }
+        require(publicKeyHex.matches(Regex("^[0-9a-f]{64}$"))) { "مفتاح المحفظة العام غير صالح" }
+        require(feeSatoshi >= 0L) { "رسوم المعاملة غير صالحة" }
+        val amount = BigDecimal(amountText.trim())
+            .movePointRight(8)
+            .setScale(0, RoundingMode.UNNECESSARY)
+            .longValueExact()
+        require(amount > 0L) { "يجب أن يكون المبلغ أكبر من صفر" }
+        require(amount <= Long.MAX_VALUE - feeSatoshi) { "المبلغ والرسوم يتجاوزان الحد" }
+        val target = amount + feeSatoshi
+
+        val spendable = balancePayload.optJSONArray("spendable_utxos")
+            ?: throw IllegalStateException("العقدة لم تُرجع spendable_utxos؛ تم إيقاف الإرسال")
+        val selected = JSONArray()
+        val seen = HashSet<String>()
+        var total = 0L
+        for (i in 0 until spendable.length()) {
+            val item = spendable.optJSONObject(i) ?: continue
+            val outpoint = item.optJSONObject("outpoint") ?: continue
+            val output = item.optJSONObject("output") ?: continue
+            val txid = outpoint.optString("txid")
+            val index = outpoint.optLong("index", -1L)
+            val value = output.optLong("value", -1L)
+            val owner = output.optString("address")
+            val asset = output.optString("asset_id")
+            // Never spend tagged liquidity, AMM reserve, LP, or non-native assets.
+            if (owner != senderAddress || value <= 0L || index !in 0..0xffffffffL ||
+                !txid.matches(Regex("^[0-9a-f]{64}$")) ||
+                (asset.isNotEmpty() && asset != "btc:native") ||
+                output.optString("liquidity_pool_id").isNotEmpty() ||
+                output.optString("amm_reserve_pool_id").isNotEmpty() ||
+                output.optString("lp_token_pool_id").isNotEmpty()) continue
+            val key = "$txid:$index"
+            if (!seen.add(key)) continue
+            require(total <= Long.MAX_VALUE - value) { "قيمة المدخلات تتجاوز الحد" }
+            total += value
+            selected.put(JSONObject().put("txid", txid).put("index", index))
+            if (total >= target) break
+        }
+        require(total >= target) { "الرصيد القابل للإنفاق غير كافٍ للمبلغ والرسوم" }
+        val change = total - target
+
+        val inputs = JSONArray()
+        for (i in 0 until selected.length()) {
+            val prev = selected.getJSONObject(i)
+            inputs.put(JSONObject()
+                .put("previous", JSONObject()
+                    .put("txid", prev.getString("txid"))
+                    .put("index", prev.getLong("index")))
+                .put("public_key", "")
+                .put("signature", ""))
+        }
+        val outputs = JSONArray()
+            .put(JSONObject().put("value", amount).put("address", recipient))
+        if (change > 0L) outputs.put(JSONObject().put("value", change).put("address", senderAddress))
+
+        val tx = JSONObject()
+            .put("inputs", inputs)
+            .put("outputs", outputs)
+            .put("id", "")
+        for (i in 0 until inputs.length()) {
+            val input = inputs.getJSONObject(i)
+            input.put("public_key", publicKeyHex)
+            val preimage = signingBytes(tx, i)
+            val signature = signPreimage(preimage)
+            require(signature.size == 64) { "توقيع Ed25519 غير صالح" }
+            input.put("signature", signature.toHex())
+            preimage.fill(0)
+        }
+        val txid = doubleSha256(tx.toString().toByteArray(Charsets.UTF_8))
+        tx.put("id", txid)
+        return Review(tx, txid, recipient, amount, feeSatoshi, change, total)
+    }
+
+    fun submit(review: Review): Submission {
+        val connection = URL(baseUrl.trimEnd('/') + "/tx").openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 20_000
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Cache-Control", "no-store")
+        return try {
+            val body = review.transaction.toString().toByteArray(Charsets.UTF_8)
+            require(body.size <= 1 shl 20) { "المعاملة تتجاوز حد العقدة" }
+            connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(65_536) }.orEmpty()
+            if (code != 202) {
+                val message = try { JSONObject(responseText).optString("error", responseText) } catch (_: Exception) { responseText }
+                throw IllegalStateException("رفضت العقدة المعاملة (HTTP $code): ${message.take(240)}")
+            }
+            val response = JSONObject(responseText)
+            val returnedId = response.optString("txid")
+            require(returnedId == review.txid) { "استجابة العقدة لا تطابق معرّف المعاملة الموقّعة" }
+            Submission(
+                response.optString("status"),
+                returnedId,
+                response.optInt("peers_attempted"),
+                response.optInt("peers_accepted")
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun signingBytes(tx: JSONObject, inputIndex: Int): ByteArray {
+        val inputs = JSONArray()
+        val original = tx.getJSONArray("inputs")
+        for (i in 0 until original.length()) {
+            val item = original.getJSONObject(i)
+            val prev = item.getJSONObject("previous")
+            inputs.put(JSONObject()
+                .put("previous", JSONObject().put("txid", prev.getString("txid")).put("index", prev.getLong("index")))
+                .put("public_key", if (i == inputIndex) item.getString("public_key") else "")
+                .put("signature", ""))
+        }
+        val outputs = JSONArray()
+        val originalOutputs = tx.getJSONArray("outputs")
+        for (i in 0 until originalOutputs.length()) {
+            val item = originalOutputs.getJSONObject(i)
+            outputs.put(JSONObject().put("value", item.getLong("value")).put("address", item.getString("address")))
+        }
+        // Field order and omitted zero-valued metadata match Go's V31 struct JSON.
+        val unsignedTx = JSONObject()
+            .put("inputs", inputs)
+            .put("outputs", outputs)
+            .put("id", "")
+        return JSONObject().put("tx", unsignedTx).put("input", inputIndex)
+            .toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun isV31Address(value: String) = value.matches(Regex("^btc[0-9a-f]{64}$"))
+
+    private fun doubleSha256(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val first = digest.digest(bytes)
+        return digest.digest(first).toHex()
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(Locale.ROOT, it) }
+}
