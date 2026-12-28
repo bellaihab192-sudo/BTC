@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private var trackedTxid: String? = null
     private var trackedRecipient: String? = null
     private var confirmationPollInFlight = false
+    private var activityResumed = false
     private val confirmationTracker = object : Runnable {
         override fun run() { pollTrackedTransaction() }
     }
@@ -248,7 +249,7 @@ class MainActivity : Activity() {
         if (trackedTxid != null && trackedRecipient != null) {
             sendButton.isEnabled = false
             status.text = "استئناف تتبع معاملة Mainnet السابقة دون إعادة إرسالها..."
-            mainHandler.postDelayed(confirmationTracker, 1_500L)
+            // Polling starts in onResume so backgrounded activities do not keep networking.
         }
 
         // Restore an existing public identity off the UI thread; never silently create a key.
@@ -451,12 +452,19 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         mainHandler.removeCallbacks(refreshTicker)
         mainHandler.postDelayed(refreshTicker, REFRESH_INTERVAL_MS)
+        if (trackedTxid != null) {
+            mainHandler.removeCallbacks(confirmationTracker)
+            mainHandler.post(confirmationTracker)
+        }
     }
 
     override fun onPause() {
+        activityResumed = false
         mainHandler.removeCallbacks(refreshTicker)
+        mainHandler.removeCallbacks(confirmationTracker)
         super.onPause()
     }
 
@@ -621,7 +629,7 @@ class MainActivity : Activity() {
                         sendButton.isEnabled = false
                         refreshWallet()
                         mainHandler.removeCallbacks(confirmationTracker)
-                        mainHandler.post(confirmationTracker)
+                        if (activityResumed) mainHandler.post(confirmationTracker)
                     }
                 }
             } catch (error: Exception) {
@@ -681,7 +689,7 @@ class MainActivity : Activity() {
                             getSharedPreferences("mainnet_tx_tracking", MODE_PRIVATE).edit().clear().apply()
                             sendButton.isEnabled = true
                             mainHandler.removeCallbacks(confirmationTracker)
-                        } else mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
+                        } else if (activityResumed) mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
                     }
                 }
             } catch (error: Exception) {
@@ -689,7 +697,7 @@ class MainActivity : Activity() {
                     confirmationPollInFlight = false
                     if (!isFinishing && !isDestroyed && trackedTxid == txid) {
                         status.text = "تعذر تحديث حالة التأكيد مؤقتاً؛ لم تتم إعادة الإرسال.\nTXID: $txid\n${error.message ?: "انقطاع اتصال"}\nستُعاد المحاولة تلقائياً."
-                        mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
+                        if (activityResumed) mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
                     }
                 }
             }
@@ -783,6 +791,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        activityResumed = false
+        mainHandler.removeCallbacks(refreshTicker)
+        mainHandler.removeCallbacks(confirmationTracker)
         executor.shutdownNow()
         super.onDestroy()
     }
