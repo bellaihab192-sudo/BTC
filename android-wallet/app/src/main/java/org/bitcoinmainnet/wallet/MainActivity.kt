@@ -683,15 +683,15 @@ class MainActivity : Activity() {
                             dialog.dismiss()
                             val outpoints = quote.optJSONArray("selectedOutpoints") ?: JSONArray()
                             val details = buildString {
-                                append("الشبكة: Bitcoin Core Mainnet\\n")
-                                append("الوجهة: $destination\\n")
-                                append("المبلغ: $amountSats sat\\n")
-                                append("رسوم الشبكة: ${quote.optString("feeSats")} sat\\n")
-                                append("معدل الرسوم: ${quote.optString("feeRateSatVbyte")} sat/vB\\n")
-                                append("حجم المعاملة التقديري: ${quote.optInt("estimatedVbytes")} vB\\n")
-                                append("عدد UTXO المختارة: ${outpoints.length()}\\n")
-                                append("إجمالي المدخلات: ${quote.optString("totalInputSats")} sat\\n")
-                                append("انتهاء العرض: ${quote.optString("quoteExpiresAt")}\\n\\n")
+                                append("الشبكة: Bitcoin Core Mainnet\n")
+                                append("الوجهة: $destination\n")
+                                append("المبلغ: $amountSats sat\n")
+                                append("رسوم الشبكة: ${quote.optString("feeSats")} sat\n")
+                                append("معدل الرسوم: ${quote.optString("feeRateSatVbyte")} sat/vB\n")
+                                append("حجم المعاملة التقديري: ${quote.optInt("estimatedVbytes")} vB\n")
+                                append("عدد UTXO المختارة: ${outpoints.length()}\n")
+                                append("إجمالي المدخلات: ${quote.optString("totalInputSats")} sat\n")
+                                append("انتهاء العرض: ${quote.optString("quoteExpiresAt")}\n\n")
                                 append("سيحجز التأكيد رصيد المستخدم ومخرجات الاحتياطي فقط. لا يوجد توقيع أو بث في هذه المرحلة.")
                             }
                             val review = AlertDialog.Builder(this@MainActivity)
@@ -711,11 +711,11 @@ class MainActivity : Activity() {
                                                 if (isFinishing || isDestroyed) return@post
                                                 review.dismiss()
                                                 accountSessionReadout.text =
-                                                    "تم تأكيد الحجز في خدمة السحب.\\n" +
-                                                    "طلب السحب: ${reserved.optString("requestId")}\\n" +
-                                                    "معرّف العرض: ${reserved.optString("quoteId")}\\n" +
-                                                    "عدد UTXO المحجوزة: ${reserved.optInt("outpointCount")}\\n" +
-                                                    "الحالة: ${reserved.optString("reserved")}\\n\\n" +
+                                                    "تم تأكيد الحجز في خدمة السحب.\n" +
+                                                    "طلب السحب: ${reserved.optString("requestId")}\n" +
+                                                    "معرّف العرض: ${reserved.optString("quoteId")}\n" +
+                                                    "عدد UTXO المحجوزة: ${reserved.optInt("outpointCount")}\n" +
+                                                    "الحالة: ${reserved.optString("reserved")}\n\n" +
                                                     "التوقيع والبث الخارجي ما زالا متوقفين حتى اكتمال موصل الحفظ والتوقيع والتسوية واختبارهما. لم تُرسل معاملة Bitcoin إلى الشبكة."
                                             }
                                         } catch (error: Exception) {
