@@ -107,7 +107,7 @@ class MainActivity : Activity() {
                 status.text = "توجد محفظة مستوردة بالفعل. لن يتم إنشاء محفظة بديلة."
                 return@setOnClickListener
             }
-            isEnabled = false
+            createWalletButton.isEnabled = false
             status.text = "جارٍ إنشاء المحفظة وحماية المفتاح..."
             executor.execute {
                 try {
@@ -115,14 +115,14 @@ class MainActivity : Activity() {
                     mainHandler.post {
                         if (!isFinishing && !isDestroyed) {
                             showIdentity(identity, status, copyAddressButton)
-                            isEnabled = true
+                            createWalletButton.isEnabled = true
                         }
                     }
                 } catch (error: Exception) {
                     mainHandler.post {
                         if (!isFinishing && !isDestroyed) {
                             status.text = "تعذر إنشاء المحفظة: ${error.message ?: "مخزن مفاتيح Android غير مدعوم"}. التوقيع متوقف."
-                            isEnabled = true
+                            createWalletButton.isEnabled = true
                         }
                     }
                 }
