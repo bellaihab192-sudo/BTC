@@ -165,7 +165,7 @@ class MainActivity : Activity() {
             }
         }
         walletCard.addView(copyAddressButton, matchParams(bottom = 9))
-        sendButton = actionButton("إرسال BTC على V31").apply {
+        sendButton = actionButton("إرسال BTC").apply {
             isEnabled = false
             setOnClickListener { showSendDialog() }
         }
@@ -275,7 +275,7 @@ class MainActivity : Activity() {
         layout.addView(label("حماية الأصول أولاً", 14f, Color.rgb(255, 198, 116), true).apply {
             setPadding(dp(4), dp(6), dp(4), dp(4))
         })
-        layout.addView(label("إرسال V31 فقط عبر مراجعة وتأكيد صريحين. الإرسال إلى Bitcoin Core Mainnet الخارجي غير مفعّل بعد. التبديل والتداول وWeb3 وStaking غير مفعّلة. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
+        layout.addView(label("الإرسال يحدد المسار حسب العنوان: V31 المستقلة أو طلب سحب Bitcoin Core Mainnet عبر الحساب الرسمي. مسار Bitcoin Core متصل حالياً بعرض الرسوم وحجز الرصيد وUTXO فقط؛ التوقيع والبث الخارجي ما زالا مغلقين. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور.", 12f, Color.rgb(143, 164, 193), false).apply {
             setPadding(dp(4), dp(4), dp(4), 0)
         })
         setContentView(scroll)
@@ -749,7 +749,7 @@ class MainActivity : Activity() {
 
     private fun showSendDialog() {
         val recipientInput = EditText(this).apply {
-            hint = "عنوان V31 (btc + 64 حرفاً سداسياً)"
+            hint = "عنوان المستلم على الشبكة المحددة"
             setSingleLine(true)
             textSize = 14f
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -768,8 +768,8 @@ class MainActivity : Activity() {
             addView(amountInput, matchParams())
         }
         AlertDialog.Builder(this)
-            .setTitle("إرسال BTC عبر V31 Mainnet")
-            .setMessage("هذا المسار مخصص حصراً لشبكة V31 المستقلة. عناوين Bitcoin Core (1... و3... وbc1...) لا تُرسل عبر هذا المسار. لن يتم الإرسال قبل عرض التفاصيل وتأكيدك.")
+            .setTitle("إرسال BTC — اختيار الشبكة تلقائياً")
+            .setMessage("سيُحدد التطبيق المسار من صيغة العنوان: V31 المستقلة أو Bitcoin Core Mainnet. لا تشارك مفاتيحك. يتطلب سحب Bitcoin Core طلباً موافقاً عليه في الحساب الرسمي.")
             .setView(form)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("مراجعة المعاملة") { _, _ ->
