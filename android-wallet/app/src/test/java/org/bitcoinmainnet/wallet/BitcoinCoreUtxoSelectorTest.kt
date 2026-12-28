@@ -70,7 +70,7 @@ class BitcoinCoreUtxoSelectorTest {
             listOf(utxo('a', 51_000)),
             request(target = 49_000, changeScriptBytes = 25)
         )
-        assertFalse(plan.changeIncluded
+        assertFalse(plan.changeIncluded)
         assertEquals(0L, plan.changeSatoshis)
         assertEquals(2_000L, plan.feeSatoshis)
     }
