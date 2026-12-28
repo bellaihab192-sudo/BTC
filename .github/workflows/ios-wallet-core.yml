@@ -1,0 +1,22 @@
+name: iOS V31 Wallet Core
+on:
+  pull_request:
+    paths:
+      - "ios-wallet/**"
+      - ".github/workflows/ios-wallet-core.yml"
+  push:
+    branches:
+      - feature/ios-v31-wallet-core
+    paths:
+      - "ios-wallet/**"
+      - ".github/workflows/ios-wallet-core.yml"
+jobs:
+  swift-tests:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: xcode-select -p
+      - name: Run V31 iOS core tests
+        working-directory: ios-wallet
+        run: swift test
