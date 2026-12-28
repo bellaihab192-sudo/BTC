@@ -81,7 +81,7 @@ public final class V31KeychainWalletStore {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: address,
+            kSecAttrAccount as String: "primary-wallet",
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             kSecValueData as String: seed
         ]
@@ -94,10 +94,11 @@ public final class V31KeychainWalletStore {
     }
 
     private func loadSeed() throws -> Data {
-        // Find the account from the sole item belonging to this wallet service.
+        // A fixed account identifier enforces one wallet per store and prevents overwrite.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
+            kSecAttrAccount as String: "primary-wallet",
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
