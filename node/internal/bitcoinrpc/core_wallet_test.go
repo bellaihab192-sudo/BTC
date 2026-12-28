@@ -126,7 +126,7 @@ func TestCoreTransactionStatusTracksConfirmations(t *testing.T) {
 
 func TestReleasePSBTInputsUnlocksOnlyDecodedOutpoints(t *testing.T) {
 	var methods []string
-	var unlockParams []any
+	var unlockParams any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req rpcRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { t.Fatal(err) }
@@ -146,9 +146,12 @@ func TestReleasePSBTInputsUnlocksOnlyDecodedOutpoints(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := client.ReleasePSBTInputs(context.Background(), "cHNidP8="); err != nil { t.Fatal(err) }
 	if len(methods) != 2 || methods[0] != "decodepsbt" || methods[1] != "lockunspent" { t.Fatalf("unexpected RPC sequence: %v", methods) }
-	if len(unlockParams) != 2 { t.Fatalf("expected explicit outpoint list, got %#v", unlockParams) }
-	raw, _ := json.Marshal(unlockParams[1])
-	if !bytes.Contains(raw, []byte(`"vout":7`)) || bytes.Contains(raw, []byte(`"unlock":true`)) {
+	paramsBytes, _ := json.Marshal(unlockParams)
+	var params []json.RawMessage
+	if err := json.Unmarshal(paramsBytes, &params); err != nil { t.Fatal(err) }
+	if len(params) != 2 { t.Fatalf("expected explicit outpoint list, got %s", paramsBytes) }
+	raw := string(params[1])
+	if !strings.Contains(raw, `"vout":7`) || strings.Contains(raw, `"unlock":true`) {
 		t.Fatalf("unlock did not target exact input: %s", raw)
 	}
 }
