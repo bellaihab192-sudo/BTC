@@ -68,11 +68,11 @@ class BitcoinCoreUtxoSelectorTest {
     fun absorbsDustRemainderIntoFeeWithoutCreatingChange() {
         val plan = BitcoinCoreUtxoSelector.plan(
             listOf(utxo('a', 51_000)),
-            request(target = 50_000, changeScriptBytes = 25)
+            request(target = 49_000, changeScriptBytes = 25)
         )
-        assertFalse(plan.changeIncluded)
+        assertFalse(plan.changeIncluded
         assertEquals(0L, plan.changeSatoshis)
-        assertEquals(1_000L, plan.feeSatoshis)
+        assertEquals(2_000L, plan.feeSatoshis)
     }
 
     @Test
