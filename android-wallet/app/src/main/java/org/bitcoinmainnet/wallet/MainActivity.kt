@@ -199,7 +199,10 @@ class MainActivity : Activity() {
             background = gradient(intArrayOf(Color.rgb(10, 19, 34), Color.rgb(13, 27, 45)), 14)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         }
-        accountCard.addView(accountSessionReadout, matchParams())
+        accountCard.addView(accountSessionReadout, matchParams(bottom = 10))
+        accountCard.addView(actionButton("تحضير سحب إلى Bitcoin Core Mainnet").apply {
+            setOnClickListener { showBitcoinMainnetWithdrawalDialog() }
+        }, matchParams())
         layout.addView(accountCard, marginParams(bottom = 16))
 
         val features = panel()
@@ -614,6 +617,134 @@ class MainActivity : Activity() {
             }
         }
     }
+    /**
+     * Connects the authenticated Android account session to the existing
+     * server-approved Bitcoin Mainnet withdrawal quote and atomic reservation.
+     * Signing/broadcast are intentionally not exposed until the custody worker
+     * has an audited signer, broadcaster, and settlement/finality adapter.
+     */
+    private fun showBitcoinMainnetWithdrawalDialog() {
+        val session = walletSessionClient
+        if (session == null) {
+            accountSessionReadout.text = "سجّل الدخول بالمحفظة إلى الحساب الرسمي أولاً."
+            return
+        }
+        val requestIdInput = EditText(this).apply {
+            hint = "معرّف طلب السحب الموافق عليه (UUID)"
+            setSingleLine(true)
+            textSize = 13f
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val destinationInput = EditText(this).apply {
+            hint = "عنوان Bitcoin Core Mainnet (1… / 3… / bc1…)"
+            setSingleLine(true)
+            textSize = 13f
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val amountInput = EditText(this).apply {
+            hint = "المبلغ بالساتوشي"
+            setSingleLine(true)
+            textSize = 13f
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(requestIdInput, matchParams(bottom = 10))
+            addView(destinationInput, matchParams(bottom = 10))
+            addView(amountInput, matchParams())
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("سحب Bitcoin Core Mainnet")
+            .setMessage("أدخل معرّف طلب سحب موجود وموافقاً عليه في الحساب الرسمي. سيُطلب عرض الرسوم ثم حجز رصيد الحساب وUTXO الاحتياطي. هذه الخطوة لا توقّع ولا تبث معاملة.")
+            .setView(form)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("جلب عرض الرسوم", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val requestId = requestIdInput.text.toString().trim()
+                val destination = destinationInput.text.toString().trim()
+                val amountSats = amountInput.text.toString().trim()
+                if (!WalletSessionClient.UUID_PATTERN.matches(requestId) ||
+                    !MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.BITCOIN_CORE, destination) ||
+                    !amountSats.matches(Regex("^[1-9][0-9]{0,15}$"))) {
+                    accountSessionReadout.text = "تحقق من UUID وعنوان Bitcoin Mainnet والمبلغ الصحيح بالساتوشي. لم يُنشأ حجز."
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                accountSessionReadout.text = "جارٍ التحقق من الطلب الموافق عليه وجلب عرض الرسوم من خدمة Bitcoin Mainnet..."
+                executor.execute {
+                    try {
+                        val quote = session.quoteBitcoinMainnetWithdrawal(requestId, destination, amountSats)
+                        mainHandler.post {
+                            if (isFinishing || isDestroyed) return@post
+                            dialog.dismiss()
+                            val outpoints = quote.optJSONArray("selectedOutpoints") ?: JSONArray()
+                            val details = buildString {
+                                append("الشبكة: Bitcoin Core Mainnet\\n")
+                                append("الوجهة: $destination\\n")
+                                append("المبلغ: $amountSats sat\\n")
+                                append("رسوم الشبكة: ${quote.optString("feeSats")} sat\\n")
+                                append("معدل الرسوم: ${quote.optString("feeRateSatVbyte")} sat/vB\\n")
+                                append("حجم المعاملة التقديري: ${quote.optInt("estimatedVbytes")} vB\\n")
+                                append("عدد UTXO المختارة: ${outpoints.length()}\\n")
+                                append("إجمالي المدخلات: ${quote.optString("totalInputSats")} sat\\n")
+                                append("انتهاء العرض: ${quote.optString("quoteExpiresAt")}\\n\\n")
+                                append("سيحجز التأكيد رصيد المستخدم ومخرجات الاحتياطي فقط. لا يوجد توقيع أو بث في هذه المرحلة.")
+                            }
+                            val review = AlertDialog.Builder(this@MainActivity)
+                                .setTitle("مراجعة عرض السحب")
+                                .setMessage(details)
+                                .setNegativeButton("إلغاء", null)
+                                .setPositiveButton("تأكيد حجز الرصيد وUTXO", null)
+                                .create()
+                            review.setOnShowListener {
+                                review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                    review.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                                    accountSessionReadout.text = "جارٍ إعادة التحقق من UTXO وحجز رصيد الحساب ذرياً..."
+                                    executor.execute {
+                                        try {
+                                            val reserved = session.reserveBitcoinMainnetWithdrawal(quote)
+                                            mainHandler.post {
+                                                if (isFinishing || isDestroyed) return@post
+                                                review.dismiss()
+                                                accountSessionReadout.text =
+                                                    "تم تأكيد الحجز في خدمة السحب.\\n" +
+                                                    "طلب السحب: ${reserved.optString("requestId")}\\n" +
+                                                    "معرّف العرض: ${reserved.optString("quoteId")}\\n" +
+                                                    "عدد UTXO المحجوزة: ${reserved.optInt("outpointCount")}\\n" +
+                                                    "الحالة: ${reserved.optString("reserved")}\\n\\n" +
+                                                    "التوقيع والبث الخارجي ما زالا متوقفين حتى اكتمال موصل الحفظ والتوقيع والتسوية واختبارهما. لم تُرسل معاملة Bitcoin إلى الشبكة."
+                                            }
+                                        } catch (error: Exception) {
+                                            mainHandler.post {
+                                                if (!isFinishing && !isDestroyed) {
+                                                    accountSessionReadout.text = "فشل حجز السحب: ${error.message ?: "تعذر إتمام الحجز"}. لم يتم توقيع أو بث معاملة."
+                                                    review.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            review.show()
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                accountSessionReadout.text = "تعذر إنشاء عرض السحب: ${error.message ?: "الطلب غير متاح أو غير موافق عليه"}. لم يتم حجز رصيد أو بث معاملة."
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun showSendDialog() {
         val recipientInput = EditText(this).apply {
             hint = "عنوان V31 (btc + 64 حرفاً سداسياً)"
