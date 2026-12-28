@@ -155,6 +155,7 @@ func btcNumberToSats(value json.Number) (int64, error) {
 
 type CoreWithdrawalResult struct {
 	TxID string `json:"txid"`
+	SignedRawTxHex string `json:"signed_raw_tx_hex,omitempty"`
 	FeeSats int64 `json:"fee_sats"`
 	PSBTCreated bool `json:"psbt_created"`
 	Signed bool `json:"signed"`
@@ -207,7 +208,7 @@ func (c *CoreClient) ReleasePSBTInputs(ctx context.Context, psbt string) error {
 	return nil
 }
 
-func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string, amountSats, maxFeeSats int64, feeRateSatVByte int64) (CoreWithdrawalResult, error) {
+func (c *CoreClient) PrepareSigned(ctx context.Context, destination string, amountSats, maxFeeSats int64, feeRateSatVByte int64) (CoreWithdrawalResult, error) {
 	var result CoreWithdrawalResult
 	destination = strings.TrimSpace(destination)
 	if destination == "" || amountSats <= 0 || maxFeeSats < 0 || feeRateSatVByte <= 0 {
@@ -258,13 +259,53 @@ func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string
 	if err := c.call(ctx, "finalizepsbt", []any{processed.PSBT, true}, &finalized); err != nil { return result, err }
 	result.Finalized = finalized.Complete && finalized.Hex != ""
 	if !result.Finalized { return result, errors.New("Bitcoin Core could not finalize all PSBT inputs") }
-	var txid string
-	if err := c.call(ctx, "sendrawtransaction", []any{finalized.Hex}, &txid); err != nil { return result, err }
-	if len(txid) != 64 { return result, errors.New("Bitcoin Core returned an invalid transaction id") }
-	if _, err := hex.DecodeString(txid); err != nil { return result, errors.New("Bitcoin Core returned a malformed transaction id") }
-	result.TxID = strings.ToLower(txid)
-	result.Broadcast = true
+	var decoded struct { TxID string `json:"txid"` }
+	if err := c.callAtBase(ctx, "decoderawtransaction", []any{finalized.Hex}, &decoded); err != nil {
+		return result, fmt.Errorf("cannot derive TXID from finalized signed transaction: %w", err)
+	}
+	txid := strings.ToLower(strings.TrimSpace(decoded.TxID))
+	if len(txid) != 64 { return result, errors.New("Bitcoin Core returned an invalid locally decoded transaction id") }
+	if _, err := hex.DecodeString(txid); err != nil { return result, errors.New("Bitcoin Core returned a malformed locally decoded transaction id") }
+	result.TxID = txid
+	result.SignedRawTxHex = finalized.Hex
+	// Deliberately do not broadcast here. The caller must durably persist
+	// SignedRawTxHex and TxID before calling BroadcastPersisted.
 	return result, nil
+}
+
+// BroadcastPersisted verifies the signed bytes and TXID, asks the caller to
+// prove that the exact bytes/TXID pair is durably stored, and only then
+// broadcasts. The verifier should read the committed execution row from
+// PostgreSQL; a nil verifier is always rejected.
+func (c *CoreClient) BroadcastPersisted(ctx context.Context, signedRawTxHex, expectedTxID string,
+	verifyPersisted func(context.Context, string, string) error) (string, error) {
+	signedRawTxHex = strings.TrimSpace(signedRawTxHex)
+	expectedTxID = strings.ToLower(strings.TrimSpace(expectedTxID))
+	if signedRawTxHex == "" || len(signedRawTxHex)%2 != 0 {
+		return "", errors.New("persisted signed raw transaction must be non-empty even-length hexadecimal")
+	}
+	if _, err := hex.DecodeString(signedRawTxHex); err != nil { return "", errors.New("persisted signed raw transaction is not hexadecimal") }
+	if len(expectedTxID) != 64 { return "", errors.New("persisted TXID must be 64 hexadecimal characters") }
+	if _, err := hex.DecodeString(expectedTxID); err != nil { return "", errors.New("persisted TXID is not hexadecimal") }
+	if verifyPersisted == nil { return "", errors.New("durable persistence verifier is required before broadcast") }
+	var decoded struct { TxID string `json:"txid"` }
+	if err := c.callAtBase(ctx, "decoderawtransaction", []any{signedRawTxHex}, &decoded); err != nil {
+		return "", fmt.Errorf("cannot verify persisted signed transaction: %w", err)
+	}
+	if !strings.EqualFold(decoded.TxID, expectedTxID) {
+		return "", errors.New("persisted TXID does not match the signed transaction bytes")
+	}
+	if err := verifyPersisted(ctx, signedRawTxHex, expectedTxID); err != nil {
+		return "", fmt.Errorf("signed transaction is not durably persisted; refusing broadcast: %w", err)
+	}
+	var broadcastTxID string
+	if err := c.call(ctx, "sendrawtransaction", []any{signedRawTxHex}, &broadcastTxID); err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(broadcastTxID, expectedTxID) {
+		return "", errors.New("Bitcoin Core broadcast TXID differs from the durably persisted TXID")
+	}
+	return expectedTxID, nil
 }
 
 type CoreTransactionStatus struct {
