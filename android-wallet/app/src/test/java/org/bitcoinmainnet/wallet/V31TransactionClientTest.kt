@@ -31,15 +31,18 @@ class V31TransactionClientTest {
         }
 
         val review = client.build(balance(), sender, publicKey, recipient, "0.00000500", 0L)
+        assertEquals("", signedPreimage)
+        assertEquals("", review.txid)
+        val signedReview = client.sign(review)
 
         val expectedPreimage =
             "{\"tx\":{\"inputs\":[{\"previous\":{\"txid\":\"$previousTxid\",\"index\":0},\"public_key\":\"$publicKey\",\"signature\":\"\"}]," +
             "\"outputs\":[{\"value\":500,\"address\":\"$recipient\"},{\"value\":500,\"address\":\"$sender\"}],\"id\":\"\"},\"input\":0}"
         assertEquals(expectedPreimage, signedPreimage)
-        assertEquals("c4756ff50282e307369e9113111c196d2e964fcd63a5753940e43b41bc21ddb1", review.txid)
-        assertEquals(review.txid, review.transaction.getString("id"))
-        assertEquals(500L, review.amountSatoshi)
-        assertEquals(500L, review.changeSatoshi)
+        assertEquals("c4756ff50282e307369e9113111c196d2e964fcd63a5753940e43b41bc21ddb1", signedReview.txid)
+        assertEquals(signedReview.txid, signedReview.transaction.getString("id"))
+        assertEquals(500L, signedReview.amountSatoshi)
+        assertEquals(500L, signedReview.changeSatoshi)
     }
 
     @Test
