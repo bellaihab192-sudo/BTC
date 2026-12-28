@@ -7,10 +7,8 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
-import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
-import java.io.StringReader
-import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
@@ -59,17 +57,19 @@ class LegacyWalletImporter(
         }
         val source = resolver.openInputStream(uri) ?: throw IllegalArgumentException("Selected wallet file cannot be opened")
         val bytes = source.use { input ->
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(4096)
-            var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
+            val bounded = ByteArray(MAX_FILE_BYTES + 1)
+            try {
+                var total = 0
+                while (total < bounded.size) {
+                    val count = input.read(bounded, total, bounded.size - total)
+                    if (count < 0) break
+                    total += count
+                }
                 require(total <= MAX_FILE_BYTES) { "Wallet file exceeds the 16 KiB import limit" }
-                output.write(buffer, 0, count)
+                bounded.copyOf(total)
+            } finally {
+                bounded.fill(0)
             }
-            output.toByteArray()
         }
         val wallet = try {
             parseAndValidate(bytes)
@@ -111,12 +111,11 @@ class LegacyWalletImporter(
 
     internal fun parseAndValidate(input: ByteArray): WalletFile {
         require(input.isNotEmpty() && input.size <= MAX_FILE_BYTES) { "Wallet file is empty or too large" }
-        val json = StandardCharsets.UTF_8.newDecoder()
+        val decoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(input)).toString()
         val fields = LinkedHashMap<String, String>()
-        JsonReader(StringReader(json)).use { reader ->
+        JsonReader(InputStreamReader(ByteArrayInputStream(input), decoder)).use { reader ->
             reader.isLenient = false
             reader.beginObject()
             while (reader.hasNext()) {
