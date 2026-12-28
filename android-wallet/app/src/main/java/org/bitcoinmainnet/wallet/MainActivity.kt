@@ -591,10 +591,11 @@ class MainActivity : Activity() {
 
     private fun submitReviewedTransaction(client: V31TransactionClient, review: V31TransactionClient.Review) {
         sendButton.isEnabled = false
-        status.text = "جارٍ إرسال المعاملة الموقعة إلى عقدة Bitcoin Mainnet..."
+        status.text = "تم التأكيد. جارٍ توقيع المعاملة محلياً ثم إرسالها إلى Bitcoin Mainnet..."
         executor.execute {
             try {
-                val result = client.submit(review)
+                val signedReview = client.sign(review)
+                val result = client.submit(signedReview)
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
                         status.text = "قبلت العقدة المعاملة محلياً.\nTXID: ${result.txid}\nالحالة: ${result.status}\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\nجارٍ تحديث الرصيد والسجل."
