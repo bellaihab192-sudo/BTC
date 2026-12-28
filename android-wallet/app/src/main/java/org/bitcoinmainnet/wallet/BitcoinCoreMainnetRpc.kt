@@ -70,7 +70,7 @@ internal class BitcoinCoreMainnetRpc(
         }
         val raw = hexToBytes(rawTransactionHex)
         try {
-            require(raw.size >= 10) { "Signed Bitcoin transaction is too short" }
+            BitcoinCoreTransactionFormat.requireWellFormed(raw)
             val expectedTxid = bitcoinTxid(raw)
             val returnedTxid = call("sendrawtransaction", listOf(rawTransactionHex.lowercase(Locale.ROOT)))
             require(returnedTxid == expectedTxid) {
