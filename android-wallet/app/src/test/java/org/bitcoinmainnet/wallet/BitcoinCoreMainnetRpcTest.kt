@@ -72,6 +72,27 @@ class BitcoinCoreMainnetRpcTest {
     }
 
     @Test
+    fun doesNotTreatNonNotFoundRpcErrorAsMempoolAbsence() {
+        val methods = mutableListOf<String>()
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val method = JSONObject(request).getString("method")
+            methods += method
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", JSONObject.NULL)
+                .put("error", JSONObject().put("code", -28).put("message", "Loading block index"))
+                .toString()
+        }
+        var rejected = false
+        try {
+            rpc.transactionStatus("d".repeat(64))
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertEquals(listOf("getmempoolentry"), methods)
+    }
+
+    @Test
     fun reportsConfirmedTransactionOnlyWithBlockHeightAndConfirmations() {
         val txid = "e".repeat(64)
         val blockHash = "f".repeat(64)
