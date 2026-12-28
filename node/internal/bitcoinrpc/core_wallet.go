@@ -160,7 +160,7 @@ type CoreOutpoint struct {
 
 type CoreWithdrawalResult struct {
 	TxID string `json:"txid"`
-	SignedRawTxHex string `json:"signed_raw_tx_hex,omitempty"`
+	SignedRawTxHex string `json:"-"`
 	FeeSats int64 `json:"fee_sats"`
 	PSBTCreated bool `json:"psbt_created"`
 	Signed bool `json:"signed"`
