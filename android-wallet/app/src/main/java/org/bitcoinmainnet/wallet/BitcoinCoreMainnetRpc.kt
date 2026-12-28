@@ -182,6 +182,9 @@ internal class BitcoinCoreMainnetRpc(
         }
         val raw = hexToBytes(rawTransactionHex)
         try {
+            // Enforce network identity at the actual broadcast boundary. A caller
+            // cannot bypass Mainnet verification by skipping a separate preflight.
+            verifyMainnet()
             BitcoinCoreTransactionFormat.requireWellFormed(raw)
             val expectedTxid = bitcoinTxid(raw)
             val returnedTxid = call("sendrawtransaction", listOf(rawTransactionHex.lowercase(Locale.ROOT)))
