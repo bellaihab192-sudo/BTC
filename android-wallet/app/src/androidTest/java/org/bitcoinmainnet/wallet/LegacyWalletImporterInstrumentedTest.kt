@@ -89,7 +89,7 @@ class LegacyWalletImporterInstrumentedTest {
                 importer.decryptWebsiteBackup(backup, "wrong password".toCharArray())
             }
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
             seed.fill(0)
             publicKey.fill(0)
             payload.fill(0)
