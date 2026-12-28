@@ -563,12 +563,12 @@ class MainActivity : Activity() {
                     if (isFinishing || isDestroyed) return@post
                     val details = "الشبكة: Bitcoin Mainnet V31\n" +
                         "من: $sender\n" +
-                        "إلى: \${review.recipient}\n" +
-                        "المبلغ: \${btc(review.amountSatoshi)} BTC\n" +
-                        "الرسوم: \${btc(review.feeSatoshi)} BTC\n" +
-                        "الباقي: \${btc(review.changeSatoshi)} BTC\n" +
-                        "إجمالي المدخلات: \${btc(review.inputSatoshi)} BTC\n" +
-                        "TXID: \${review.txid}\n\n" +
+                        "إلى: ${review.recipient}\n" +
+                        "المبلغ: ${btc(review.amountSatoshi)} BTC\n" +
+                        "الرسوم: ${btc(review.feeSatoshi)} BTC\n" +
+                        "الباقي: ${btc(review.changeSatoshi)} BTC\n" +
+                        "إجمالي المدخلات: ${btc(review.inputSatoshi)} BTC\n" +
+                        "TXID: ${review.txid}\n\n" +
                         "تحقق من العنوان والمبلغ. الضغط على «تأكيد وإرسال» سيبث المعاملة إلى Mainnet."
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("مراجعة نهائية قبل الإرسال")
@@ -581,7 +581,7 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "تعذر تجهيز المعاملة: \${error.message ?: "خطأ تحقق"}. لم يتم إرسال أي شيء."
+                        status.text = "تعذر تجهيز المعاملة: ${error.message ?: "خطأ تحقق"}. لم يتم إرسال أي شيء."
                         sendButton.isEnabled = true
                     }
                 }
@@ -597,7 +597,7 @@ class MainActivity : Activity() {
                 val result = client.submit(review)
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "قبلت العقدة المعاملة محلياً.\nTXID: \${result.txid}\nالحالة: \${result.status}\nإقرارات الأقران: \${result.peersAccepted}/\${result.peersAttempted}\nجارٍ تحديث الرصيد والسجل."
+                        status.text = "قبلت العقدة المعاملة محلياً.\nTXID: ${result.txid}\nالحالة: ${result.status}\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\nجارٍ تحديث الرصيد والسجل."
                         sendButton.isEnabled = true
                         refreshWallet()
                     }
@@ -605,7 +605,7 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "لم يتأكد قبول المعاملة: \${error.message ?: "انقطاع اتصال"}. لا تعاود الإرسال تلقائياً؛ حدّث السجل أولاً للتحقق."
+                        status.text = "لم يتأكد قبول المعاملة: ${error.message ?: "انقطاع اتصال"}. لا تعاود الإرسال تلقائياً؛ حدّث السجل أولاً للتحقق."
                         sendButton.isEnabled = true
                         refreshWallet()
                     }
