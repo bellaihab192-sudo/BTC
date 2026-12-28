@@ -93,7 +93,7 @@ class MainActivity : Activity() {
         hero.addView(ThreeDCoinView(this), LinearLayout.LayoutParams(dp(112), dp(112)))
         layout.addView(hero, marginParams(bottom = 18))
 
-        val networkPill = label("●  MAINNET متصل عند الطلب · قراءة فقط حالياً", 12f, Color.rgb(142, 220, 190), true).apply {
+        val networkPill = label("●  MAINNET · قراءة الرصيد والإرسال بعد التأكيد", 12f, Color.rgb(142, 220, 190), true).apply {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = gradient(intArrayOf(Color.rgb(17, 55, 55), Color.rgb(14, 38, 49)), 18)
         }
@@ -431,7 +431,7 @@ class MainActivity : Activity() {
         copyAddress.isEnabled = true
         sendButton.isEnabled = true
         refreshButton.isEnabled = true
-        status.text = "Existing V31 wallet imported and encrypted on this device.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nPrivate key remains encrypted locally. Transaction signing and broadcast are not enabled."
+        status.text = "Existing V31 wallet imported and encrypted on this device.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nPrivate key remains encrypted locally. Sending requires a final review and explicit confirmation."
     }
 
     override fun onResume() {
