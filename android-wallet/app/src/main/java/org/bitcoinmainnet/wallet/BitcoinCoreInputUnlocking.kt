@@ -27,6 +27,9 @@ internal object BitcoinCoreInputUnlocking {
             "Imported key does not control this P2PKH output"
         }
         val der = BitcoinCoreEcdsaSigner.signDigest(imported, digest32)
+        require(BitcoinCoreEcdsaSigner.verifyDigest(publicKeyBytes, digest32, der)) {
+            "Locally generated P2PKH signature failed verification"
+        }
         val signatureWithHashType = der + byteArrayOf(0x01)
         val scriptSig = pushData(signatureWithHashType) + pushData(publicKeyBytes)
         return UnlockingData(scriptSig, emptyList())
@@ -49,6 +52,9 @@ internal object BitcoinCoreInputUnlocking {
             "Imported key does not control this P2WPKH output"
         }
         val der = BitcoinCoreEcdsaSigner.signDigest(imported, digest32)
+        require(BitcoinCoreEcdsaSigner.verifyDigest(publicKeyBytes, digest32, der)) {
+            "Locally generated P2WPKH signature failed verification"
+        }
         val signatureWithHashType = der + byteArrayOf(0x01)
         val scriptSig = ByteArray(0)
         return UnlockingData(scriptSig, listOf(signatureWithHashType, publicKeyBytes))
