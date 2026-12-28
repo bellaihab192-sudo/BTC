@@ -51,6 +51,74 @@ class BitcoinCoreMainnetRpcTest {
     }
 
     @Test
+    fun reportsMempoolTransactionAsPendingWithZeroConfirmations() {
+        val methods = mutableListOf<String>()
+        val txid = "d".repeat(64)
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            methods += json.getString("method")
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", JSONObject().put("vsize", 140))
+                .put("error", JSONObject.NULL).toString()
+        }
+
+        val status = rpc.transactionStatus(txid)
+
+        assertEquals("pending", status.status)
+        assertEquals(0L, status.confirmations)
+        assertEquals(null, status.blockHeight)
+        assertEquals(null, status.blockHash)
+        assertEquals(listOf("getmempoolentry"), methods)
+    }
+
+    @Test
+    fun reportsConfirmedTransactionOnlyWithBlockHeightAndConfirmations() {
+        val txid = "e".repeat(64)
+        val blockHash = "f".repeat(64)
+        val methods = mutableListOf<String>()
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            val method = json.getString("method")
+            methods += method
+            when (method) {
+                "getmempoolentry" -> JSONObject().put("id", "android-mainnet-wallet")
+                    .put("result", JSONObject.NULL)
+                    .put("error", JSONObject().put("code", -5).put("message", "Transaction not in mempool"))
+                    .toString()
+                "getrawtransaction" -> JSONObject().put("id", "android-mainnet-wallet")
+                    .put("result", JSONObject().put("confirmations", 8).put("blockhash", blockHash))
+                    .put("error", JSONObject.NULL).toString()
+                "getblockheader" -> JSONObject().put("id", "android-mainnet-wallet")
+                    .put("result", JSONObject().put("height", 899_993))
+                    .put("error", JSONObject.NULL).toString()
+                else -> error("Unexpected RPC method: $method")
+            }
+        }
+
+        val status = rpc.transactionStatus(txid)
+
+        assertEquals("confirmed", status.status)
+        assertEquals(8L, status.confirmations)
+        assertEquals(899_993L, status.blockHeight)
+        assertEquals(blockHash, status.blockHash)
+        assertEquals(listOf("getmempoolentry", "getrawtransaction", "getblockheader"), methods)
+    }
+
+    @Test
+    fun rejectsMalformedTxidBeforeCallingNode() {
+        var called = false
+        val rpc = BitcoinCoreMainnetRpc {
+            called = true
+            error("RPC must not be called for malformed TXID")
+        }
+        var rejected = false
+        try { rpc.transactionStatus("not-a-txid") }
+        catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+        assertFalse(called)
+    }
+
+    @Test
     fun broadcastsOnlyHexAndChecksNodeTxidAgainstRawBytes() {
         val raw = "01000000000000000000"
         val expected = txid(raw)
