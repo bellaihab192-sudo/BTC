@@ -126,20 +126,39 @@ internal class V31TransactionClient(
             .put("outputs", outputs)
             .put("id", "")
         for (i in 0 until inputs.length()) {
+            inputs.getJSONObject(i).put("public_key", publicKeyHex)
+        }
+        // Build an unsigned review only. No private-key operation occurs before explicit confirmation.
+        return Review(tx, "", recipient, amount, feeSatoshi, change, total)
+    }
+
+    /** Signs only after the user confirms the exact reviewed transaction. */
+    fun sign(review: Review): Review {
+        require(review.txid.isEmpty() && review.transaction.optString("id").isEmpty()) {
+            "المعاملة سبق توقيعها أو لم تعد في حالة المراجعة"
+        }
+        val tx = JSONObject(review.transaction.toString())
+        val inputs = tx.getJSONArray("inputs")
+        for (i in 0 until inputs.length()) {
             val input = inputs.getJSONObject(i)
-            input.put("public_key", publicKeyHex)
+            require(input.optString("signature").isEmpty()) { "المعاملة تحتوي توقيعاً مسبقاً" }
             val preimage = signingBytes(tx, i)
-            val signature = signPreimage(preimage)
+            val signature = try { signPreimage(preimage) } finally { preimage.fill(0) }
             require(signature.size == 64) { "توقيع Ed25519 غير صالح" }
             input.put("signature", signature.toHex())
-            preimage.fill(0)
+            signature.fill(0)
         }
+        val outputs = tx.getJSONArray("outputs")
         val txid = doubleSha256(canonicalTransactionJson(inputs, outputs, ""))
         tx.put("id", txid)
-        return Review(tx, txid, recipient, amount, feeSatoshi, change, total)
+        return review.copy(transaction = tx, txid = txid)
     }
 
     fun submit(review: Review): Submission {
+        require(review.txid.matches(Regex("^[0-9a-f]{64}$")) &&
+            review.transaction.optString("id") == review.txid) {
+            "يجب توقيع المعاملة بعد التأكيد قبل إرسالها"
+        }
         val connection = URL(baseUrl.trimEnd('/') + "/tx").openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.requestMethod = "POST"
