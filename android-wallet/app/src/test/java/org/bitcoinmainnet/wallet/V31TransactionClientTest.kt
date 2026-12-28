@@ -97,6 +97,23 @@ class V31TransactionClientTest {
     }
 
     @Test
+    fun rejectsBitcoinCoreSegwitAddressesInsteadOfRoutingThemThroughV31() {
+        val client = V31TransactionClient("https://node.example") { ByteArray(64) }
+        for (externalBitcoinAddress in listOf(
+            "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
+            "bc1p5cyxnuxmeuwuvkwfem96lly7l8q4z9"
+        )) {
+            var rejected = false
+            try {
+                client.build(balance(), sender, publicKey, externalBitcoinAddress, "0.00000500")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("External Bitcoin Core SegWit address must never enter the V31 transaction path", rejected)
+        }
+    }
+
+    @Test
     fun refusesToFallBackToFullUtxoSetWhenSpendableSetMissing() {
         val client = V31TransactionClient("https://node.example") { ByteArray(64) }
         val payload = JSONObject().put("utxos", balance().getJSONArray("spendable_utxos"))
