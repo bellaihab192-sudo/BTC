@@ -623,7 +623,7 @@ class MainActivity : Activity() {
      * Signing/broadcast are intentionally not exposed until the custody worker
      * has an audited signer, broadcaster, and settlement/finality adapter.
      */
-    private fun showBitcoinMainnetWithdrawalDialog() {
+    private fun showBitcoinMainnetWithdrawalDialog(prefillDestination: String? = null, prefillAmountSats: String? = null) {
         val session = walletSessionClient
         if (session == null) {
             accountSessionReadout.text = "سجّل الدخول بالمحفظة إلى الحساب الرسمي أولاً."
@@ -640,6 +640,7 @@ class MainActivity : Activity() {
             setSingleLine(true)
             textSize = 13f
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            if (!prefillDestination.isNullOrBlank()) setText(prefillDestination)
         }
         val amountInput = EditText(this).apply {
             hint = "المبلغ بالساتوشي"
@@ -647,6 +648,7 @@ class MainActivity : Activity() {
             textSize = 13f
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            if (!prefillAmountSats.isNullOrBlank()) setText(prefillAmountSats)
         }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -777,14 +779,23 @@ class MainActivity : Activity() {
     }
 
     private fun prepareSendReview(recipient: String, amount: String) {
-        // This button currently submits only to the independent V31 ledger.
-        // Reject external Bitcoin Core destinations explicitly; never route them to V31.
-        if (!MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.V31_BTC, recipient)) {
-            status.text = if (MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.BITCOIN_CORE, recipient)) {
-                "هذا عنوان Bitcoin Core Mainnet خارجي. الإرسال المباشر إلى عقدة Bitcoin Core لم يكتمل بعد؛ لم تُنشأ معاملة ولم يُبث شيء."
-            } else {
-                "العنوان ليس عنوان V31 صالحاً. اختر شبكة الإرسال الصحيحة؛ لم تُنشأ معاملة ولم يُبث شيء."
+        // Route Bitcoin Core destinations into the authenticated external-withdrawal
+        // workflow. Never pass an external address to the independent V31 transaction API.
+        if (MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.BITCOIN_CORE, recipient)) {
+            try {
+                val sats = java.math.BigDecimal(amount).movePointRight(8).longValueExact()
+                require(sats > 0L && sats <= 2_100_000_000_000_000L) {
+                    "المبلغ خارج نطاق Bitcoin Mainnet"
+                }
+                showBitcoinMainnetWithdrawalDialog(recipient, sats.toString())
+            } catch (error: Exception) {
+                status.text = "المبلغ غير صالح: أدخل BTC حتى 8 منازل عشرية. لم يتم إنشاء طلب أو بث معاملة."
+                sendButton.isEnabled = true
             }
+            return
+        }
+        if (!MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.V31_BTC, recipient)) {
+            status.text = "العنوان ليس عنوان V31 أو Bitcoin Core Mainnet صالحاً. لم تُنشأ معاملة ولم يُبث شيء."
             sendButton.isEnabled = true
             return
         }
