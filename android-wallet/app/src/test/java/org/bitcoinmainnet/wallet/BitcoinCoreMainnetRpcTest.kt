@@ -170,6 +170,23 @@ class BitcoinCoreMainnetRpcTest {
     }
 
     @Test
+    fun rejectsHexThatIsNotACompleteBitcoinTransactionBeforeCallingNode() {
+        var called = false
+        val rpc = BitcoinCoreMainnetRpc {
+            called = true
+            error("RPC must not be called for structurally malformed transaction")
+        }
+        var rejected = false
+        try {
+            rpc.broadcastSignedTransaction("01000000000000000000")
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertFalse(called)
+    }
+
+    @Test
     fun rejectsNodeTxidMismatch() {
         val rpc = BitcoinCoreMainnetRpc {
             JSONObject().put("id", "android-mainnet-wallet").put("result", "0".repeat(64)).put("error", JSONObject.NULL).toString()
