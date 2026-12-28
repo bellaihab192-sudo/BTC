@@ -50,6 +50,12 @@ class MainActivity : Activity() {
     private lateinit var copyAddressButton: Button
     private lateinit var sendButton: Button
     private var walletUsesImportedKey: Boolean = false
+    private var trackedTxid: String? = null
+    private var trackedRecipient: String? = null
+    private var confirmationPollInFlight = false
+    private val confirmationTracker = object : Runnable {
+        override fun run() { pollTrackedTransaction() }
+    }
     private val refreshTicker = object : Runnable {
         override fun run() {
             if (receiveAddress != null && refreshButton.isEnabled) refreshWallet()
@@ -598,9 +604,13 @@ class MainActivity : Activity() {
                 val result = client.submit(signedReview)
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "قبلت العقدة المعاملة محلياً.\nTXID: ${result.txid}\nالحالة: ${result.status}\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\nجارٍ تحديث الرصيد والسجل."
+                        trackedTxid = result.txid
+                        trackedRecipient = review.recipient
+                        status.text = "قبلت العقدة المعاملة محلياً، وهذا ليس تأكيداً نهائياً.\\nTXID: ${result.txid}\\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\\nجارٍ تتبع التأكيدات وتحديث بيانات المستلم..."
                         sendButton.isEnabled = true
                         refreshWallet()
+                        mainHandler.removeCallbacks(confirmationTracker)
+                        mainHandler.post(confirmationTracker)
                     }
                 }
             } catch (error: Exception) {
@@ -609,6 +619,64 @@ class MainActivity : Activity() {
                         status.text = "لم يتأكد قبول المعاملة: ${error.message ?: "انقطاع اتصال"}. لا تعاود الإرسال تلقائياً؛ حدّث السجل أولاً للتحقق."
                         sendButton.isEnabled = true
                         refreshWallet()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pollTrackedTransaction() {
+        val txid = trackedTxid ?: return
+        val recipient = trackedRecipient ?: return
+        if (confirmationPollInFlight) return
+        confirmationPollInFlight = true
+        val base = apiUrl.text.toString().trim().trimEnd('/')
+        executor.execute {
+            try {
+                val connection = (URL("$base/api/v1/tx?txid=$txid").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val txData = try {
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(65_536) }.orEmpty()
+                    if (code !in 200..299) throw IllegalStateException("TX lookup HTTP $code: $body")
+                    org.json.JSONObject(body)
+                } finally { connection.disconnect() }
+                val recipientSnapshot = MainnetReadOnlyApi(base).readWallet(recipient)
+                val txStatus = txData.optString("status", "unknown")
+                val height = recipientSnapshot.balance.optLong("height", -1L)
+                val blockHeight = txData.optLong("height", -1L)
+                val confirmations = if (txStatus == "confirmed" && blockHeight >= 0L && height >= blockHeight) height - blockHeight + 1L else 0L
+                val projected = recipientSnapshot.balance.optLong("projected_balance_satoshi")
+                val confirmed = recipientSnapshot.balance.optLong("confirmed_balance_satoshi")
+                val report = when {
+                    txStatus == "pending" -> "المعاملة قيد الانتظار (0/6 تأكيدات).\\nTXID: $txid\\nرصيد المستلم المتوقع: ${btc(projected)} BTC\\nتحديث تلقائي مستمر."
+                    txStatus == "confirmed" && confirmations < FINAL_CONFIRMATIONS -> "المعاملة ضمن كتلة Mainnet.\\nالتأكيدات: $confirmations/$FINAL_CONFIRMATIONS\\nTXID: $txid\\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\\nالرصيد المتوقع: ${btc(projected)} BTC"
+                    txStatus == "confirmed" -> "اكتمل التأكيد النهائي المعتمد (6 تأكيدات أو أكثر).\\nTXID: $txid\\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\\nتم تحديث قراءة محفظة المستلم من العقدة."
+                    else -> "حالة المعاملة غير معروفة حالياً؛ سيستمر التحقق دون إعادة إرسالها.\\nTXID: $txid"
+                }
+                mainHandler.post {
+                    confirmationPollInFlight = false
+                    if (!isFinishing && !isDestroyed && trackedTxid == txid) {
+                        status.text = report
+                        if (txStatus == "confirmed" && confirmations >= FINAL_CONFIRMATIONS) {
+                            trackedTxid = null
+                            trackedRecipient = null
+                            mainHandler.removeCallbacks(confirmationTracker)
+                        } else mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    confirmationPollInFlight = false
+                    if (!isFinishing && !isDestroyed && trackedTxid == txid) {
+                        status.text = "تعذر تحديث حالة التأكيد مؤقتاً؛ لم تتم إعادة الإرسال.\\nTXID: $txid\\n${error.message ?: "انقطاع اتصال"}\\nستُعاد المحاولة تلقائياً."
+                        mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
                     }
                 }
             }
@@ -683,6 +751,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REFRESH_INTERVAL_MS = 30_000L
+        const val CONFIRMATION_POLL_INTERVAL_MS = 15_000L
+        const val FINAL_CONFIRMATIONS = 6L
         const val REQUEST_IMPORT_WALLET = 3101
     }
 
