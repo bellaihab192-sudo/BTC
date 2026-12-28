@@ -167,9 +167,13 @@ class MainActivity : Activity() {
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row3.addView(featureTile("Web3", "DApp · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginEnd = dp(7) })
         row3.addView(featureTile("الأصول", "Tokens · غير مفعّل"), LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginStart = dp(7) })
+        val row4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row4.addView(featureTile("التخزين Staking", "BTC · ETH · BNB · قيد التطوير"), LinearLayout.LayoutParams(0, dp(92), 1f))
         featureGrid.addView(row1)
         featureGrid.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         featureGrid.addView(row3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        featureGrid.addView(row4, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        features.addView(label("لا توجد عمليات Staking مفعّلة بعد. BTC على V31 شبكة إثبات عمل، ولن يظهر التخزين الأصلي إلا بعد اعتماد بروتوكول مخصص ومدقق. ETH وBNB يتطلبان برامج وعقوداً رسمية موثقة.", 11f, Color.rgb(255, 195, 112), false).apply { setPadding(0, dp(10), 0, 0) })
         features.addView(featureGrid)
         layout.addView(features, marginParams(bottom = 16))
 
