@@ -606,7 +606,7 @@ class MainActivity : Activity() {
                     if (!isFinishing && !isDestroyed) {
                         trackedTxid = result.txid
                         trackedRecipient = review.recipient
-                        status.text = "قبلت العقدة المعاملة محلياً، وهذا ليس تأكيداً نهائياً.\\nTXID: ${result.txid}\\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\\nجارٍ تتبع التأكيدات وتحديث بيانات المستلم..."
+                        status.text = "قبلت العقدة المعاملة محلياً، وهذا ليس تأكيداً نهائياً.\nTXID: ${result.txid}\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\nجارٍ تتبع التأكيدات وتحديث بيانات المستلم..."
                         sendButton.isEnabled = true
                         refreshWallet()
                         mainHandler.removeCallbacks(confirmationTracker)
@@ -655,10 +655,10 @@ class MainActivity : Activity() {
                 val projected = recipientSnapshot.balance.optLong("projected_balance_satoshi")
                 val confirmed = recipientSnapshot.balance.optLong("confirmed_balance_satoshi")
                 val report = when {
-                    txStatus == "pending" -> "المعاملة قيد الانتظار (0/6 تأكيدات).\\nTXID: $txid\\nرصيد المستلم المتوقع: ${btc(projected)} BTC\\nتحديث تلقائي مستمر."
-                    txStatus == "confirmed" && confirmations < FINAL_CONFIRMATIONS -> "المعاملة ضمن كتلة Mainnet.\\nالتأكيدات: $confirmations/$FINAL_CONFIRMATIONS\\nTXID: $txid\\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\\nالرصيد المتوقع: ${btc(projected)} BTC"
-                    txStatus == "confirmed" -> "اكتمل التأكيد النهائي المعتمد (6 تأكيدات أو أكثر).\\nTXID: $txid\\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\\nتم تحديث قراءة محفظة المستلم من العقدة."
-                    else -> "حالة المعاملة غير معروفة حالياً؛ سيستمر التحقق دون إعادة إرسالها.\\nTXID: $txid"
+                    txStatus == "pending" -> "المعاملة قيد الانتظار (0/6 تأكيدات).\nTXID: $txid\nرصيد المستلم المتوقع: ${btc(projected)} BTC\nتحديث تلقائي مستمر."
+                    txStatus == "confirmed" && confirmations < FINAL_CONFIRMATIONS -> "المعاملة ضمن كتلة Mainnet.\nالتأكيدات: $confirmations/$FINAL_CONFIRMATIONS\nTXID: $txid\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\nالرصيد المتوقع: ${btc(projected)} BTC"
+                    txStatus == "confirmed" -> "بلغت المعاملة عتبة التأكيد المعتمدة (6 تأكيدات أو أكثر).\nTXID: $txid\nرصيد المستلم المؤكد: ${btc(confirmed)} BTC\nتم تحديث قراءة محفظة المستلم من العقدة."
+                    else -> "حالة المعاملة غير معروفة حالياً؛ سيستمر التحقق دون إعادة إرسالها.\nTXID: $txid"
                 }
                 mainHandler.post {
                     confirmationPollInFlight = false
@@ -675,7 +675,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     confirmationPollInFlight = false
                     if (!isFinishing && !isDestroyed && trackedTxid == txid) {
-                        status.text = "تعذر تحديث حالة التأكيد مؤقتاً؛ لم تتم إعادة الإرسال.\\nTXID: $txid\\n${error.message ?: "انقطاع اتصال"}\\nستُعاد المحاولة تلقائياً."
+                        status.text = "تعذر تحديث حالة التأكيد مؤقتاً؛ لم تتم إعادة الإرسال.\nTXID: $txid\n${error.message ?: "انقطاع اتصال"}\nستُعاد المحاولة تلقائياً."
                         mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
                     }
                 }
