@@ -630,7 +630,7 @@ class MainActivity : Activity() {
             return
         }
         val requestIdInput = EditText(this).apply {
-            hint = "معرّف طلب السحب الموافق عليه (UUID)"
+            hint = "UUID لطلب موافق عليه (اتركه فارغاً لإنشاء طلب جديد)"
             setSingleLine(true)
             textSize = 13f
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -659,7 +659,7 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("سحب Bitcoin Core Mainnet")
-            .setMessage("أدخل معرّف طلب سحب موجود وموافقاً عليه في الحساب الرسمي. سيُطلب عرض الرسوم ثم حجز رصيد الحساب وUTXO الاحتياطي. هذه الخطوة لا توقّع ولا تبث معاملة.")
+            .setMessage("أدخل عنوان Bitcoin Mainnet والمبلغ. اترك UUID فارغاً لإنشاء طلب سحب جديد؛ سيحتاج الطلب إلى مراجعة وموافقة قبل عرض الرسوم والحجز. أو أدخل UUID لطلب موافق عليه لمتابعة عرضه. لا يتم التوقيع أو البث هنا.")
             .setView(form)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("جلب عرض الرسوم", null)
@@ -669,16 +669,34 @@ class MainActivity : Activity() {
                 val requestId = requestIdInput.text.toString().trim()
                 val destination = destinationInput.text.toString().trim()
                 val amountSats = amountInput.text.toString().trim()
-                if (!WalletSessionClient.UUID_PATTERN.matches(requestId) ||
+                if ((!requestId.isBlank() && !WalletSessionClient.UUID_PATTERN.matches(requestId)) ||
                     !MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.BITCOIN_CORE, destination) ||
-                    !amountSats.matches(Regex("^[1-9][0-9]{0,15}$"))) {
-                    accountSessionReadout.text = "تحقق من UUID وعنوان Bitcoin Mainnet والمبلغ الصحيح بالساتوشي. لم يُنشأ حجز."
+                    !amountSats.matches(Regex("^[1-9][0-9]{0,14}$"))) {
+                    accountSessionReadout.text = "تحقق من UUID الاختياري وعنوان Bitcoin Mainnet والمبلغ الصحيح بالساتوشي. لم يُنشأ حجز."
                     return@setOnClickListener
                 }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                 accountSessionReadout.text = "جارٍ التحقق من الطلب الموافق عليه وجلب عرض الرسوم من خدمة Bitcoin Mainnet..."
                 executor.execute {
                     try {
+                        if (requestId.isBlank()) {
+                            val created = session.createBitcoinMainnetWithdrawalRequest(destination, amountSats)
+                            mainHandler.post {
+                                if (isFinishing || isDestroyed) return@post
+                                dialog.dismiss()
+                                val createdId = created.optString("requestId")
+                                accountSessionReadout.text =
+                                    "تم إنشاء طلب سحب Bitcoin Mainnet. الحالة: ${created.optString("status")}\\n" +
+                                    "رقم الطلب: $createdId\\n" +
+                                    "يلزم اعتماد الطلب وتحديد رسوم الشبكة قبل متابعة عرض الرسوم والحجز. لم يتم خصم الرصيد أو حجز UTXO أو توقيع أو بث أي معاملة."
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("طلب السحب قيد المراجعة")
+                                    .setMessage("رقم الطلب:\\n$createdId\\n\\nاحتفظ بهذا الرقم. بعد اعتماد الطلب وتثبيت رسومه، أدخله في شاشة السحب لمتابعة عرض الرسوم وحجز UTXO.")
+                                    .setPositiveButton("حسناً", null)
+                                    .show()
+                            }
+                            return@execute
+                        }
                         val quote = session.quoteBitcoinMainnetWithdrawal(requestId, destination, amountSats)
                         mainHandler.post {
                             if (isFinishing || isDestroyed) return@post
