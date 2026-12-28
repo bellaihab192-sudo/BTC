@@ -70,6 +70,10 @@ internal class V31TransactionClient(
 
         val spendable = balancePayload.optJSONArray("spendable_utxos")
             ?: throw IllegalStateException("العقدة لم تُرجع spendable_utxos؛ تم إيقاف الإرسال")
+        val currentHeight = balancePayload.optLong("height", -1L)
+        val maturity = balancePayload.optLong("coinbase_maturity", 100L)
+        require(currentHeight >= 0L && maturity > 0L) { "بيانات ارتفاع السلسلة أو نضج التعدين غير صالحة" }
+        val spendHeight = currentHeight + 1L
         val selected = JSONArray()
         val seen = HashSet<String>()
         var total = 0L
@@ -82,8 +86,12 @@ internal class V31TransactionClient(
             val value = output.optLong("value", -1L)
             val owner = output.optString("address")
             val asset = output.optString("asset_id")
-            // Never spend tagged liquidity, AMM reserve, LP, or non-native assets.
-            if (owner != senderAddress || value <= 0L || index !in 0..0xffffffffL ||
+            val coinbase = item.optBoolean("coinbase", false)
+            val createdHeight = item.optLong("height", -1L)
+            val immatureCoinbase = coinbase &&
+                (createdHeight < 0L || spendHeight < createdHeight || spendHeight - createdHeight < maturity)
+            // Never spend immature mining rewards, tagged liquidity, AMM reserve, LP, or non-native assets.
+            if (immatureCoinbase || owner != senderAddress || value <= 0L || index !in 0..0xffffffffL ||
                 !txid.matches(Regex("^[0-9a-f]{64}$")) ||
                 (asset.isNotEmpty() && asset != "btc:native") ||
                 output.optString("liquidity_pool_id").isNotEmpty() ||
