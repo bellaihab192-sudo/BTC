@@ -2,7 +2,6 @@ package org.bitcoinmainnet.wallet
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.HttpURLConnection
@@ -127,7 +126,7 @@ internal class V31TransactionClient(
             input.put("signature", signature.toHex())
             preimage.fill(0)
         }
-        val txid = doubleSha256(tx.toString().toByteArray(Charsets.UTF_8))
+        val txid = doubleSha256(canonicalTransactionJson(inputs, outputs, ""))
         tx.put("id", txid)
         return Review(tx, txid, recipient, amount, feeSatoshi, change, total)
     }
@@ -168,29 +167,66 @@ internal class V31TransactionClient(
     }
 
     private fun signingBytes(tx: JSONObject, inputIndex: Int): ByteArray {
-        val inputs = JSONArray()
-        val original = tx.getJSONArray("inputs")
-        for (i in 0 until original.length()) {
-            val item = original.getJSONObject(i)
-            val prev = item.getJSONObject("previous")
-            inputs.put(JSONObject()
-                .put("previous", JSONObject().put("txid", prev.getString("txid")).put("index", prev.getLong("index")))
-                .put("public_key", if (i == inputIndex) item.getString("public_key") else "")
-                .put("signature", ""))
+        val inputs = tx.getJSONArray("inputs")
+        val outputs = tx.getJSONArray("outputs")
+        val inputJson = buildString {
+            append("[")
+            for (i in 0 until inputs.length()) {
+                if (i > 0) append(",")
+                val item = inputs.getJSONObject(i)
+                val previous = item.getJSONObject("previous")
+                val publicKey = if (i == inputIndex) item.getString("public_key") else ""
+                append("{\"previous\":{\"txid\":\"")
+                append(previous.getString("txid"))
+                append("\",\"index\":")
+                append(previous.getLong("index"))
+                append("},\"public_key\":\"")
+                append(publicKey)
+                append("\",\"signature\":\"\"}")
+            }
+            append("]")
         }
-        val outputs = JSONArray()
-        val originalOutputs = tx.getJSONArray("outputs")
-        for (i in 0 until originalOutputs.length()) {
-            val item = originalOutputs.getJSONObject(i)
-            outputs.put(JSONObject().put("value", item.getLong("value")).put("address", item.getString("address")))
+        return ("{\"tx\":{\"inputs\":" + inputJson +
+            ",\"outputs\":" + canonicalOutputs(outputs) + ",\"id\":\"\"},\"input\":" +
+            inputIndex + "}").toByteArray(Charsets.UTF_8)
+    }
+
+    private fun canonicalTransactionJson(inputs: JSONArray, outputs: JSONArray, id: String): ByteArray =
+        ("{\"inputs\":" + canonicalInputs(inputs) +
+            ",\"outputs\":" + canonicalOutputs(outputs) +
+            ",\"id\":\"" + id + "\"}").toByteArray(Charsets.UTF_8)
+
+    private fun canonicalInputs(inputs: JSONArray): String = buildString {
+        append("[")
+        for (i in 0 until inputs.length()) {
+            if (i > 0) append(",")
+            val item = inputs.getJSONObject(i)
+            val previous = item.getJSONObject("previous")
+            append("{\"previous\":{\"txid\":\"")
+            append(previous.getString("txid"))
+            append("\",\"index\":")
+            append(previous.getLong("index"))
+            append("},\"public_key\":\"")
+            append(item.getString("public_key"))
+            append("\",\"signature\":\"")
+            append(item.getString("signature"))
+            append("\"}")
         }
-        // Field order and omitted zero-valued metadata match Go's V31 struct JSON.
-        val unsignedTx = JSONObject()
-            .put("inputs", inputs)
-            .put("outputs", outputs)
-            .put("id", "")
-        return JSONObject().put("tx", unsignedTx).put("input", inputIndex)
-            .toString().toByteArray(Charsets.UTF_8)
+        append("]")
+    }
+
+    private fun canonicalOutputs(outputs: JSONArray): String = buildString {
+        append("[")
+        for (i in 0 until outputs.length()) {
+            if (i > 0) append(",")
+            val item = outputs.getJSONObject(i)
+            append("{\"value\":")
+            append(item.getLong("value"))
+            append(",\"address\":\"")
+            append(item.getString("address"))
+            append("\"}")
+        }
+        append("]")
     }
 
     private fun isV31Address(value: String) = value.matches(Regex("^btc[0-9a-f]{64}$"))
