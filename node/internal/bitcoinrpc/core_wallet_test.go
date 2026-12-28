@@ -35,8 +35,9 @@ func TestBitcoinAmountConversionsAreExact(t *testing.T) {
 	}
 }
 
-func TestCoreClientBuildsSignsAndBroadcastsOnlyOnMainnet(t *testing.T) {
+func TestCoreClientRequiresDurablePersistenceBeforeBroadcast(t *testing.T) {
 	calls := make([]string, 0, 8)
+	persisted := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, pass, ok := r.BasicAuth(); !ok || user != "rpc-user" || pass != "rpc-pass" {
 			t.Errorf("RPC basic authentication missing or incorrect")
@@ -62,7 +63,10 @@ func TestCoreClientBuildsSignsAndBroadcastsOnlyOnMainnet(t *testing.T) {
 			_, _ = w.Write([]byte(`{"result":{"psbt":"signed-psbt","complete":true},"error":null}`))
 		case "finalizepsbt":
 			_, _ = w.Write([]byte(`{"result":{"hex":"00","complete":true},"error":null}`))
+		case "decoderawtransaction":
+			_, _ = w.Write([]byte(`{"result":{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"error":null}`))
 		case "sendrawtransaction":
+			if !persisted { t.Errorf("broadcast happened before durable persistence callback") }
 			_, _ = w.Write([]byte(`{"result":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","error":null}`))
 		default:
 			t.Errorf("unexpected RPC method %q", req.Method)
@@ -73,18 +77,26 @@ func TestCoreClientBuildsSignsAndBroadcastsOnlyOnMainnet(t *testing.T) {
 
 	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
 	if err != nil { t.Fatal(err) }
-	result, err := client.CreateSignBroadcast(context.Background(), "bc1qexample", 100000, 2000, 1)
+	result, err := client.PrepareSigned(context.Background(), "bc1qexample", 100000, 2000, 1)
 	if err != nil { t.Fatal(err) }
-	if !result.PSBTCreated || !result.Signed || !result.Finalized || !result.Broadcast {
+	if !result.PSBTCreated || !result.Signed || !result.Finalized || result.Broadcast {
 		t.Fatalf("withdrawal pipeline did not complete: %+v", result)
 	}
-	if result.FeeSats != 1000 || result.TxID != strings.Repeat("a", 64) {
+	if result.FeeSats != 1000 || result.TxID != strings.Repeat("a", 64) || result.SignedRawTxHex != "00" {
 		t.Fatalf("unexpected execution result: %+v", result)
 	}
-	want := []string{"getblockchaininfo", "getwalletinfo", "walletcreatefundedpsbt", "walletprocesspsbt", "finalizepsbt", "sendrawtransaction"}
+	want := []string{"getblockchaininfo", "getwalletinfo", "walletcreatefundedpsbt", "walletprocesspsbt", "finalizepsbt", "decoderawtransaction"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("unexpected RPC call sequence: %v", calls)
+		t.Fatalf("unexpected prepare RPC call sequence: %v", calls)
 	}
+	if _, err := client.BroadcastPersisted(context.Background(), result.SignedRawTxHex, result.TxID,
+		func(_ context.Context, raw, txid string) error {
+			if raw != result.SignedRawTxHex || txid != result.TxID { t.Fatal("persistence callback received different transaction") }
+			persisted = true
+			return nil
+		}); err != nil { t.Fatal(err) }
+	if !persisted { t.Fatal("durable persistence callback was not called") }
+	if calls[len(calls)-1] != "sendrawtransaction" { t.Fatalf("broadcast was not last: %v", calls) }
 }
 
 func TestCoreClientRefusesNonMainnetBeforeWalletSpend(t *testing.T) {
@@ -96,7 +108,7 @@ func TestCoreClientRefusesNonMainnetBeforeWalletSpend(t *testing.T) {
 	defer server.Close()
 	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
 	if err != nil { t.Fatal(err) }
-	if _, err := client.CreateSignBroadcast(context.Background(), "bc1qexample", 100000, 2000, 1); err == nil {
+	if _, err := client.PrepareSigned(context.Background(), "bc1qexample", 100000, 2000, 1); err == nil {
 		t.Fatal("non-mainnet broadcast was accepted")
 	}
 	if called != 1 {
@@ -167,3 +179,25 @@ func TestReleasePSBTInputsRefusesEmptyInputList(t *testing.T) {
 		t.Fatal("empty PSBT input list must not trigger unlock-all")
 	}
 }
+
+func TestBroadcastPersistedRefusesWhenDatabaseVerificationFails(t *testing.T) {
+	calls := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { t.Fatal(err) }
+		calls = append(calls, req.Method)
+		if req.Method == "decoderawtransaction" {
+			_, _ = w.Write([]byte(`{"result":{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"error":null}`))
+			return
+		}
+		t.Fatalf("unexpected RPC method %q", req.Method)
+	}))
+	defer server.Close()
+	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
+	if err != nil { t.Fatal(err) }
+	_, err = client.BroadcastPersisted(context.Background(), "00", strings.Repeat("a",64),
+		func(context.Context,string,string) error { return context.DeadlineExceeded })
+	if err == nil { t.Fatal("broadcast must fail when durable database verification fails") }
+	if strings.Join(calls,",") != "decoderawtransaction" { t.Fatalf("broadcast RPC was called despite failed persistence: %v", calls) }
+}
+
