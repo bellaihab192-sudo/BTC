@@ -13,11 +13,14 @@ class V31TransactionClientTest {
     private val previousTxid = "a".repeat(64)
 
     private fun balance(value: Long = 1_000L): JSONObject =
-        JSONObject().put("spendable_utxos", JSONArray().put(
-            JSONObject()
-                .put("outpoint", JSONObject().put("txid", previousTxid).put("index", 0))
-                .put("output", JSONObject().put("value", value).put("address", sender))
-        ))
+        JSONObject()
+            .put("height", 200)
+            .put("coinbase_maturity", 100)
+            .put("spendable_utxos", JSONArray().put(
+                JSONObject()
+                    .put("outpoint", JSONObject().put("txid", previousTxid).put("index", 0))
+                    .put("output", JSONObject().put("value", value).put("address", sender))
+            ))
 
     @Test
     fun canonicalSigningBytesAndTxIdMatchV31GoEncoding() {
@@ -74,6 +77,32 @@ class V31TransactionClientTest {
             rejected = true
         }
         assertTrue(rejected)
+    }
+
+    @Test
+    fun skipsImmatureCoinbaseEvenIfNodeIncludesItInSpendableArray() {
+        val immatureId = "c".repeat(64)
+        val payload = balance().put("spendable_utxos", JSONArray()
+            .put(JSONObject()
+                .put("outpoint", JSONObject().put("txid", immatureId).put("index", 0))
+                .put("output", JSONObject().put("value", 1_000).put("address", sender))
+                .put("coinbase", true)
+                .put("height", 150))
+            .put(JSONObject()
+                .put("outpoint", JSONObject().put("txid", previousTxid).put("index", 0))
+                .put("output", JSONObject().put("value", 1_000).put("address", sender))
+                .put("coinbase", false)
+                .put("height", 10)))
+        var preimage = ""
+        val client = V31TransactionClient("https://node.example") { bytes ->
+            preimage = String(bytes, Charsets.UTF_8)
+            ByteArray(64) { 0x11 }
+        }
+
+        client.build(payload, sender, publicKey, recipient, "0.00000500")
+
+        assertTrue(preimage.contains(previousTxid))
+        assertTrue(!preimage.contains(immatureId))
     }
 
     @Test
