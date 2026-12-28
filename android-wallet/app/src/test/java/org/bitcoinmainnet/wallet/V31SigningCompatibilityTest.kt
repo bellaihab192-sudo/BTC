@@ -6,13 +6,15 @@ import java.security.spec.EdECPrivateKeySpec
 import java.security.spec.NamedParameterSpec
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Test
 
 /** JVM-side interoperability check against node/internal/core/wallet_signing_vectors_test.go. */
 class V31SigningCompatibilityTest {
     @Test fun v31SigningPreimageAndEd25519SignatureMatchGoGoldenVector() {
         val seed = ByteArray(32) { it.toByte() }
-        val privateKey = KeyFactory.getInstance("Ed25519")
+        val provider = BouncyCastleProvider()
+        val privateKey = KeyFactory.getInstance("Ed25519", provider)
             .generatePrivate(EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed))
 
         val publicKey = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
@@ -20,7 +22,7 @@ class V31SigningCompatibilityTest {
         val txid = "11".repeat(32)
         val preimage = """{"tx":{"inputs":[{"previous":{"txid":"$txid","index":1},"public_key":"$publicKey","signature":""}],"outputs":[{"value":123456789,"address":"$address"}],"id":""},"input":0}"""
 
-        val signer = Signature.getInstance("Ed25519")
+        val signer = Signature.getInstance("Ed25519", provider)
         signer.initSign(privateKey)
         signer.update(preimage.toByteArray(Charsets.UTF_8))
         val signature = signer.sign().joinToString("") { "%02x".format(it) }
