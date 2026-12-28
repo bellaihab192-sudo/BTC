@@ -199,7 +199,7 @@ func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string
 	result.FeeSats, err = btcNumberToSats(created.Fee)
 	if err != nil { return result, err }
 	if result.FeeSats > maxFeeSats {
-		_, _ = c.call(ctx, "lockunspent", []any{true}, nil)
+		_ = c.call(ctx, "lockunspent", []any{true}, nil)
 		return result, fmt.Errorf("Bitcoin Core fee %d sats exceeds approved ceiling %d sats", result.FeeSats, maxFeeSats)
 	}
 	var processed struct {
