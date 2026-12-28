@@ -224,3 +224,30 @@ func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string
 	result.Broadcast = true
 	return result, nil
 }
+
+type CoreTransactionStatus struct {
+	TxID string `json:"txid"`
+	Confirmations int64 `json:"confirmations"`
+	BlockHash string `json:"blockhash"`
+	BlockHeight int64 `json:"blockheight"`
+	Trusted bool `json:"trusted"`
+}
+
+func (c *CoreClient) TransactionStatus(ctx context.Context, txid string) (CoreTransactionStatus, error) {
+	var status CoreTransactionStatus
+	txid = strings.ToLower(strings.TrimSpace(txid))
+	if len(txid) != 64 {
+		return status, errors.New("transaction id must be 64 hexadecimal characters")
+	}
+	if _, err := hex.DecodeString(txid); err != nil {
+		return status, errors.New("transaction id must be hexadecimal")
+	}
+	if err := c.call(ctx, "gettransaction", []any{txid, true, true}, &status); err != nil {
+		return status, err
+	}
+	if status.TxID != "" && !strings.EqualFold(status.TxID, txid) {
+		return status, errors.New("Bitcoin Core returned a different transaction id")
+	}
+	status.TxID = txid
+	return status, nil
+}

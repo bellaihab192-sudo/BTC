@@ -103,3 +103,23 @@ func TestCoreClientRefusesNonMainnetBeforeWalletSpend(t *testing.T) {
 		t.Fatalf("wallet RPC must not be called after non-mainnet detection; calls=%d", called)
 	}
 }
+
+func TestCoreTransactionStatusTracksConfirmations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { t.Fatal(err) }
+		if req.Method != "gettransaction" { t.Fatalf("unexpected method %q", req.Method) }
+		_, _ = w.Write([]byte(`{"result":{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirmations":3,"blockhash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","blockheight":900001,"trusted":true},"error":null}`))
+	}))
+	defer server.Close()
+	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
+	if err != nil { t.Fatal(err) }
+	status, err := client.TransactionStatus(context.Background(), strings.Repeat("a", 64))
+	if err != nil { t.Fatal(err) }
+	if status.Confirmations != 3 || status.BlockHeight != 900001 || !status.Trusted {
+		t.Fatalf("unexpected transaction status: %+v", status)
+	}
+	if _, err := client.TransactionStatus(context.Background(), "not-a-txid"); err == nil {
+		t.Fatal("malformed txid must be rejected")
+	}
+}
