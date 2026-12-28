@@ -1,6 +1,7 @@
 package org.bitcoinmainnet.wallet
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -367,26 +368,46 @@ class MainActivity : Activity() {
             Toast.makeText(this, "No wallet file selected", Toast.LENGTH_SHORT).show()
             return
         }
-        status.text = "Validating V31 wallet file and encrypting it locally…"
-        executor.execute {
-            try {
-                val identity = importer.importLegacy(uri, contentResolver, this, signer.hasIdentity(this@MainActivity))
-                mainHandler.post {
-                    if (!isFinishing && !isDestroyed) {
-                        showImportedIdentity(identity, status, copyAddressButton)
-                        createWalletButton.isEnabled = false
-                        importWalletButton.isEnabled = false
-                        status.append("\nPrivate key is encrypted with an Android Keystore AES-256-GCM key. No key material was uploaded.")
-                    }
-                }
-            } catch (error: Exception) {
-                mainHandler.post {
-                    if (!isFinishing && !isDestroyed) {
-                        status.text = "Wallet import rejected: ${error.message ?: "validation or encryption failed"}. Existing wallet data was not replaced."
+        val passwordInput = EditText(this).apply {
+            hint = "كلمة مرور النسخة الاحتياطية (اتركها فارغة لملف JSON القديم)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("استيراد محفظة Bitcoin Mainnet")
+            .setMessage("إذا كان الملف صادراً من الموقع الرسمي، أدخل كلمة المرور التي استخدمتها عند تصديره. تتم عملية فك التشفير محلياً على هذا الجهاز.")
+            .setView(passwordInput)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("استيراد") { _, _ ->
+                val backupPassword = passwordInput.text?.toString()?.toCharArray() ?: CharArray(0)
+                status.text = "جارٍ التحقق من ملف المحفظة وفك تشفيره محلياً..."
+                importWalletButton.isEnabled = false
+                executor.execute {
+                    try {
+                        val identity = importer.importLegacy(
+                            uri, contentResolver, this, signer.hasIdentity(this@MainActivity), backupPassword
+                        )
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                showImportedIdentity(identity, status, copyAddressButton)
+                                createWalletButton.isEnabled = false
+                                importWalletButton.isEnabled = false
+                                status.append("\nتم تشفير المفتاح محلياً باستخدام Android Keystore. لم يتم رفع أي بيانات سرية.")
+                            }
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                status.text = "رُفض استيراد المحفظة: ${error.message ?: "فشل التحقق أو فك التشفير"}. لم يتم استبدال أي محفظة موجودة."
+                                importWalletButton.isEnabled = true
+                            }
+                        }
+                    } finally {
+                        backupPassword.fill('\u0000')
                     }
                 }
             }
-        }
+            .show()
     }
 
     private fun showImportedIdentity(
