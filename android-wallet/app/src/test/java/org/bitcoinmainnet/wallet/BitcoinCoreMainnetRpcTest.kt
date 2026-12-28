@@ -140,6 +140,51 @@ class BitcoinCoreMainnetRpcTest {
     }
 
     @Test
+    fun convertsBitcoinCoreFeeRateToSatPerVbyte() {
+        var requestedTarget = -1
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            assertEquals("estimatesmartfee", json.getString("method"))
+            requestedTarget = json.getJSONArray("params").getInt(0)
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", JSONObject().put("feerate", 0.00012).put("blocks", 6))
+                .put("error", JSONObject.NULL).toString()
+        }
+
+        val estimate = rpc.estimateSmartFee(6)
+
+        assertEquals(6, requestedTarget)
+        assertEquals(12.0, estimate.satPerVByte, 0.000001)
+        assertEquals(0.00012, estimate.btcPerKvB, 0.000000001)
+        assertEquals(6, estimate.estimatedBlocks)
+    }
+
+    @Test
+    fun rejectsFeeEstimateWhenNodeReturnsNoUsableRate() {
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            JSONObject().put("id", "android-mainnet-wallet")
+                .put("result", JSONObject().put("errors", org.json.JSONArray().put("insufficient data")))
+                .put("error", JSONObject.NULL).toString()
+        }
+        var rejected = false
+        try { rpc.estimateSmartFee() } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun rejectsFeeTargetOutsideBitcoinCoreRangeBeforeCallingNode() {
+        var called = false
+        val rpc = BitcoinCoreMainnetRpc {
+            called = true
+            error("RPC must not be called for invalid fee target")
+        }
+        var rejected = false
+        try { rpc.estimateSmartFee(0) } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+        assertFalse(called)
+    }
+
+    @Test
     fun broadcastsOnlyHexAndChecksNodeTxidAgainstRawBytes() {
         val raw = "01000000" + "01" + "00".repeat(32) + "ffffffff" + "00" + "ffffffff" + "01" + "0100000000000000" + "00" + "00000000"
         val expected = txid(raw)
