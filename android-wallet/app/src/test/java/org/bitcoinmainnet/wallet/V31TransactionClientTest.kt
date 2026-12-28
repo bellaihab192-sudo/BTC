@@ -45,6 +45,33 @@ class V31TransactionClientTest {
         assertEquals(500L, signedReview.changeSatoshi)
     }
 
+
+    @Test
+    fun signingIsDeferredUntilReviewConfirmationAndCannotBeRepeated() {
+        var signingCalls = 0
+        val client = V31TransactionClient("https://node.example") {
+            signingCalls += 1
+            ByteArray(64) { 0x11 }
+        }
+
+        val review = client.build(balance(), sender, publicKey, recipient, "0.00000500")
+        assertEquals(0, signingCalls)
+        assertEquals("", review.txid)
+
+        val signed = client.sign(review)
+        assertEquals(1, signingCalls)
+        assertTrue(signed.txid.matches(Regex("^[0-9a-f]{64}$")))
+
+        var rejected = false
+        try {
+            client.sign(signed)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertEquals(1, signingCalls)
+    }
+
     @Test
     fun rejectsMoreThanEightDecimalPlaces() {
         val client = V31TransactionClient("https://node.example") { ByteArray(64) }
@@ -102,7 +129,9 @@ class V31TransactionClientTest {
             ByteArray(64) { 0x11 }
         }
 
-        client.build(payload, sender, publicKey, recipient, "0.00000500")
+        val review = client.build(payload, sender, publicKey, recipient, "0.00000500")
+        assertEquals("", preimage)
+        client.sign(review)
 
         assertTrue(preimage.contains(previousTxid))
         assertTrue(!preimage.contains(immatureId))
