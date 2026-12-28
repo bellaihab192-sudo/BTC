@@ -1,6 +1,5 @@
 package org.bitcoinmainnet.wallet
 
-import org.bouncycastle.crypto.digests.RIPEMD160Digest
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.util.Locale
