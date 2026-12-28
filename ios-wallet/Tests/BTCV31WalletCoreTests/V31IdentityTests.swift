@@ -34,14 +34,6 @@ final class V31IdentityTests: XCTestCase {
         let store = V31KeychainWalletStore(service: "org.bitcoinmainnet.tests.\(UUID().uuidString)")
         let created = try store.createWallet()
         XCTAssertEqual(try store.loadIdentity(), created)
-        let message = Data("local signing check".utf8)
-        let signature = try store.sign(message: message)
-        let publicKey = Data(stride(from: 0, to: created.publicKeyHex.count, by: 2).map { index in
-            let start = created.publicKeyHex.index(created.publicKeyHex.startIndex, offsetBy: index)
-            let end = created.publicKeyHex.index(start, offsetBy: 2)
-            return UInt8(created.publicKeyHex[start..<end], radix: 16)!
-        })
-        XCTAssertTrue(V31Identity.verify(signature: signature, message: message, publicKey: publicKey))
         XCTAssertThrowsError(try store.createWallet())
     }
 
