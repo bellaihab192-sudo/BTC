@@ -568,7 +568,7 @@ class MainActivity : Activity() {
                         "الرسوم: ${btc(review.feeSatoshi)} BTC\n" +
                         "الباقي: ${btc(review.changeSatoshi)} BTC\n" +
                         "إجمالي المدخلات: ${btc(review.inputSatoshi)} BTC\n" +
-                        "TXID: ${review.txid}\n\n" +
+                        "معرّف المعاملة: سيُحسب بعد التأكيد والتوقيع المحلي\n\n" +
                         "تحقق من العنوان والمبلغ. الضغط على «تأكيد وإرسال» سيبث المعاملة إلى Mainnet."
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("مراجعة نهائية قبل الإرسال")
