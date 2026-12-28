@@ -153,7 +153,7 @@ class MainActivity : Activity() {
         importWalletButton.isEnabled = false
         executor.execute {
             try {
-                val deviceIdentity = if (signer.hasIdentity()) signer.loadIdentity(this@MainActivity) else null
+                val deviceIdentity = if (signer.hasIdentity(this@MainActivity)) signer.loadIdentity(this@MainActivity) else null
                 val importedIdentity = if (deviceIdentity == null && importer.hasImportedWallet(this)) {
                     importer.loadImportedIdentity(this)
                 } else null
@@ -200,7 +200,7 @@ class MainActivity : Activity() {
         status.text = "Validating V31 wallet file and encrypting it locally…"
         executor.execute {
             try {
-                val identity = importer.importLegacy(uri, contentResolver, this, signer.hasIdentity())
+                val identity = importer.importLegacy(uri, contentResolver, this, signer.hasIdentity(this@MainActivity))
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
                         showImportedIdentity(identity, status, copyAddressButton)
