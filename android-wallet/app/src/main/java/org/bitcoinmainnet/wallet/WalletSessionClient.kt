@@ -162,7 +162,12 @@ internal class WalletSessionClient(
         }
         return try {
             val code = connection.responseCode
-            cookies.put(origin, connection.headerFields.filterKeys { it != null })
+            val setCookies = connection.headerFields.entries
+                .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }
+                ?.value?.filterNotNull().orEmpty()
+            if (setCookies.isNotEmpty()) {
+                cookies.put(origin, mapOf("Set-Cookie" to setCookies))
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(65_536) }.orEmpty()
             if (code !in 200..299) {

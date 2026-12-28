@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private var receiveAddress: String? = null
     private lateinit var status: TextView
     private lateinit var apiUrl: EditText
+    private lateinit var accountApiUrl: EditText
+    private lateinit var accountLoginButton: Button
+    private lateinit var accountSessionReadout: TextView
+    private var walletSessionClient: WalletSessionClient? = null
     private lateinit var walletReadout: TextView
     private lateinit var miningReadout: TextView
     private lateinit var miningRefreshButton: Button
@@ -167,6 +171,35 @@ class MainActivity : Activity() {
         }
         walletCard.addView(sendButton, matchParams())
         layout.addView(walletCard, marginParams(bottom = 16))
+
+        val accountCard = panel()
+        accountCard.addView(label("الحساب الرسمي وتسجيل الدخول الآمن", 18f, Color.WHITE, true))
+        accountCard.addView(label("عنوان الموقع الرسمي الذي يستضيف واجهة الحساب (HTTPS). يتم توقيع تحدي الدخول محلياً بمفتاح محفظة V31.", 12f, Color.rgb(173, 192, 218), false).apply {
+            setPadding(0, dp(8), 0, dp(6))
+        })
+        accountApiUrl = EditText(this).apply {
+            hint = "https://official-site.example"
+            setSingleLine(true)
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = gradient(intArrayOf(Color.rgb(10, 20, 37), Color.rgb(15, 29, 49)), 12)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        accountCard.addView(accountApiUrl, matchParams(bottom = 10))
+        accountLoginButton = actionButton("تسجيل الدخول بالمحفظة")
+        accountLoginButton.isEnabled = false
+        accountLoginButton.setOnClickListener { loginOfficialAccount() }
+        accountCard.addView(accountLoginButton, matchParams(bottom = 10))
+        accountSessionReadout = label("لم يتم إنشاء جلسة حساب بعد. تسجيل الدخول لا ينشئ معاملة ولا يفعّل السحب الخارجي.", 12f, Color.rgb(195, 211, 233), false).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = gradient(intArrayOf(Color.rgb(10, 19, 34), Color.rgb(13, 27, 45)), 14)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        }
+        accountCard.addView(accountSessionReadout, matchParams())
+        layout.addView(accountCard, marginParams(bottom = 16))
 
         val features = panel()
         features.addView(label("مركز الأصول والخدمات", 18f, Color.WHITE, true))
@@ -447,6 +480,7 @@ class MainActivity : Activity() {
         copyAddress.isEnabled = true
         sendButton.isEnabled = true
         refreshButton.isEnabled = true
+        accountLoginButton.isEnabled = true
         status.text = "Existing V31 wallet imported and encrypted on this device.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nPrivate key remains encrypted locally. Sending requires a final review and explicit confirmation."
     }
 
@@ -531,6 +565,54 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loginOfficialAccount() {
+        val address = receiveAddress ?: run {
+            accountSessionReadout.text = "أنشئ محفظة V31 أو استوردها أولاً."
+            return
+        }
+        val base = accountApiUrl.text.toString().trim().trimEnd('/')
+        accountLoginButton.isEnabled = false
+        accountSessionReadout.text = "جارٍ التحقق من أصل HTTPS وتوقيع تحدي تسجيل الدخول محلياً..."
+        executor.execute {
+            try {
+                val publicKey = if (walletUsesImportedKey) {
+                    importer.loadImportedIdentity(this@MainActivity).publicKeyHex
+                } else {
+                    signer.loadIdentity(this@MainActivity).publicKeyHex
+                }
+                val client = WalletSessionClient(base) { message ->
+                    if (walletUsesImportedKey) {
+                        importer.signImportedV31Preimage(this@MainActivity, message)
+                    } else {
+                        signer.signV31Preimage(this@MainActivity, message)
+                    }
+                }
+                val login = client.login(address, publicKey)
+                val current = client.currentUser().optJSONObject("user")
+                    ?: throw IllegalStateException("Authenticated session could not be read back")
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        walletSessionClient = client
+                        accountSessionReadout.text = "تم تسجيل الدخول والتحقق من الجلسة.\n" +
+                            "طريقة الدخول: ${login.optString("loginMethod")}\n" +
+                            "معرّف الحساب: ${current.optString("id")}\n" +
+                            "نوع الحساب: ${if (current.optString("email").endsWith("@wallet.invalid")) "حساب محفظة فقط" else "مرتبط بالحساب"}\n" +
+                            "الجلسة محفوظة كـ HttpOnly Secure cookie داخل العميل.\n" +
+                            "لم يتم إنشاء سحب أو حجز UTXO أو توقيع أو بث معاملة."
+                        accountLoginButton.isEnabled = true
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        walletSessionClient = null
+                        accountSessionReadout.text = "فشل تسجيل الدخول: ${error.message ?: "تعذر الاتصال بواجهة الحساب"}. لم يتم إرسال أي معاملة."
+                        accountLoginButton.isEnabled = true
+                    }
+                }
+            }
+        }
+    }
     private fun showSendDialog() {
         val recipientInput = EditText(this).apply {
             hint = "عنوان V31 (btc + 64 حرفاً سداسياً)"
@@ -798,6 +880,7 @@ class MainActivity : Activity() {
         copyAddress.isEnabled = true
         sendButton.isEnabled = true
         refreshButton.isEnabled = true
+        accountLoginButton.isEnabled = true
         status.text = "Wallet key available in Android Keystore.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nRecovery export is not implemented. Do not uninstall the app or reset this device if you need this key."
     }
 
