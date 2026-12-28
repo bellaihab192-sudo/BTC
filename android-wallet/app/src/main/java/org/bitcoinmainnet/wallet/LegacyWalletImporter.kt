@@ -51,6 +51,36 @@ class LegacyWalletImporter(
         return ImportedIdentity(publicKey, address)
     }
 
+    /**
+     * Signs a local V31 preimage with the imported software Ed25519 key.
+     * The seed is decrypted only for this operation and wiped in all exit paths.
+     * This method does not submit or broadcast transactions.
+     */
+    internal fun signImportedV31Preimage(
+        context: android.content.Context,
+        preimage: ByteArray
+    ): ByteArray {
+        val privateBytes = decryptPrivateKey(context)
+        val seed = try {
+            require(privateBytes.size == 64) { "Stored V31 private key has an invalid length" }
+            privateBytes.copyOfRange(0, 32)
+        } finally {
+            privateBytes.fill(0)
+        }
+        try {
+            val provider = BouncyCastleProvider()
+            val key = KeyFactory.getInstance("Ed25519", provider).generatePrivate(
+                EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed)
+            )
+            val signature = Signature.getInstance("Ed25519", provider)
+            signature.initSign(key)
+            signature.update(preimage)
+            return signature.sign()
+        } finally {
+            seed.fill(0)
+        }
+    }
+
     /** Returns public identity only. Private bytes are zeroed before returning. */
     fun importLegacy(uri: Uri, resolver: ContentResolver, context: android.content.Context, existingDeviceIdentity: Boolean): ImportedIdentity {
         require(!existingDeviceIdentity && !hasImportedWallet(context)) {
