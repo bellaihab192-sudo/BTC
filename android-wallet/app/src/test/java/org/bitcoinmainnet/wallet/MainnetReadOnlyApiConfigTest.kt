@@ -123,7 +123,9 @@ class MainnetReadOnlyApiConfigTest {
             put("pending_spent_satoshi", 0L)
             put("pending_received_satoshi", 25L)
             put("height", 12)
+            put("coinbase_maturity", 100)
             put("utxos", org.json.JSONArray())
+            put("spendable_utxos", org.json.JSONArray())
         }
         val history = org.json.JSONObject().apply {
             put("network_id", "btc-mainnet-v10")
