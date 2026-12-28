@@ -43,7 +43,7 @@ class MainnetReadOnlyApi(baseUrl: String) {
             val code = connection.responseCode
             if (code !in 200..299) {
                 connection.errorStream?.close()
-                throw IllegalStateException("Mainnet API returned HTTP $code")
+                throw IllegalStateException("Mainnet API route ${path.substringBefore('?')} returned HTTP $code")
             }
             val contentType = connection.contentType.orEmpty()
             if (!contentType.lowercase().startsWith("application/json")) {
