@@ -17,6 +17,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import org.json.JSONObject
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -77,7 +80,7 @@ class LegacyWalletImporter(
     }
 
     /** Returns public identity only. Private bytes are zeroed before returning. */
-    fun importLegacy(uri: Uri, resolver: ContentResolver, context: android.content.Context, existingDeviceIdentity: Boolean): ImportedIdentity {
+    fun importLegacy(uri: Uri, resolver: ContentResolver, context: android.content.Context, existingDeviceIdentity: Boolean, backupPassword: CharArray? = null): ImportedIdentity {
         require(!existingDeviceIdentity && !hasImportedWallet(context)) {
             "A wallet already exists on this device. Import will not overwrite it."
         }
@@ -98,7 +101,12 @@ class LegacyWalletImporter(
             }
         }
         val wallet = try {
-            parseAndValidate(bytes)
+            if (looksLikeEncryptedWebsiteBackup(bytes)) {
+                require(backupPassword != null && backupPassword.isNotEmpty()) { "The selected backup is encrypted; enter its password." }
+                decryptWebsiteBackup(bytes, backupPassword)
+            } else {
+                parseAndValidate(bytes)
+            }
         } finally {
             bytes.fill(0)
         }
@@ -133,6 +141,81 @@ class LegacyWalletImporter(
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, iv))
         cipher.updateAAD(address.toByteArray(StandardCharsets.UTF_8))
         return cipher.doFinal(encrypted)
+    }
+
+
+    private fun looksLikeEncryptedWebsiteBackup(input: ByteArray): Boolean =
+        try {
+            JSONObject(String(input, StandardCharsets.UTF_8)).optString("format") == "btc-wallet-backup-v1"
+        } catch (_: Exception) { false }
+
+    /**
+     * Website export format: PBKDF2-SHA256 (310,000 iterations) + AES-256-GCM.
+     * The website stores a 32-byte Ed25519 seed and 32-byte raw public key.
+     * Convert that pair into the V31 importer's 64-byte seed||public representation.
+     */
+    internal fun decryptWebsiteBackup(input: ByteArray, password: CharArray): WalletFile {
+        require(input.isNotEmpty() && input.size <= MAX_FILE_BYTES) { "Wallet backup is empty or too large" }
+        val root = JSONObject(String(input, StandardCharsets.UTF_8))
+        require(root.optString("format") == "btc-wallet-backup-v1") { "Unsupported encrypted wallet backup format" }
+        require(root.optString("kdf") == "PBKDF2-SHA256-310000") { "Unsupported wallet backup key derivation format" }
+        require(root.optString("cipher") == "AES-256-GCM") { "Unsupported wallet backup encryption format" }
+        val salt = Base64.decode(root.getString("salt"), Base64.DEFAULT)
+        val iv = Base64.decode(root.getString("iv"), Base64.DEFAULT)
+        val ciphertext = Base64.decode(root.getString("ciphertext"), Base64.DEFAULT)
+        require(salt.size == 16 && iv.size == 12) { "Wallet backup encryption parameters are invalid" }
+        require(ciphertext.size in 17..MAX_FILE_BYTES) { "Encrypted wallet payload has an invalid size" }
+        val spec = PBEKeySpec(password, salt, WEBSITE_PBKDF2_ITERATIONS, 256)
+        val aesKey = try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+        var plain: ByteArray? = null
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
+            plain = cipher.doFinal(ciphertext)
+            val payload = JSONObject(String(plain, StandardCharsets.UTF_8))
+            val seed = Base64.decode(payload.getString("privateKey"), Base64.DEFAULT)
+            val publicKey = Base64.decode(payload.getString("publicKey"), Base64.DEFAULT)
+            try {
+                require(seed.size == 32 && publicKey.size == 32) { "Backup key material has an invalid length" }
+                val derivedPublic = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
+                require(MessageDigest.isEqual(derivedPublic, publicKey)) { "Backup private key does not match its public key" }
+                val privateKey = ByteArray(64)
+                System.arraycopy(seed, 0, privateKey, 0, 32)
+                System.arraycopy(publicKey, 0, privateKey, 32, 32)
+                val address = v31Address(publicKey)
+                val json = JSONObject()
+                    .put("public_key", publicKey.toHex())
+                    .put("private_key", privateKey.toHex())
+                    .put("address", address)
+                    .toString()
+                    .toByteArray(StandardCharsets.UTF_8)
+                try {
+                    return parseAndValidate(json)
+                } finally {
+                    privateKey.fill(0)
+                    json.fill(0)
+                }
+            } finally {
+                seed.fill(0)
+                publicKey.fill(0)
+            }
+        } catch (error: Exception) {
+            throw IllegalArgumentException(
+                if (error is javax.crypto.AEADBadTagException) "Backup password is incorrect or the file was modified"
+                else "Encrypted wallet backup validation failed: ${error.message ?: "invalid backup"}",
+                error
+            )
+        } finally {
+            aesKey.fill(0)
+            plain?.fill(0)
+            salt.fill(0)
+            iv.fill(0)
+            ciphertext.fill(0)
+        }
     }
 
     internal fun parseAndValidate(input: ByteArray): WalletFile {
@@ -234,6 +317,7 @@ class LegacyWalletImporter(
 
     private companion object {
         const val MAX_FILE_BYTES = 16 * 1024
+        const val WEBSITE_PBKDF2_ITERATIONS = 310_000
         const val PUBLIC_KEY_KEY = "public_key"
         const val ADDRESS_KEY = "address"
         const val IV_KEY = "iv"
