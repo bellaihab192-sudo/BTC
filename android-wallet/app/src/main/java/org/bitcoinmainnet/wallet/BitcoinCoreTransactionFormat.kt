@@ -38,15 +38,20 @@ internal object BitcoinCoreTransactionFormat {
         }
 
         if (hasWitness) {
+            var hasWitnessData = false
             repeat(inputCount.toInt()) {
                 val itemCount = cursor.readCompactSize()
                 require(itemCount <= MAX_ITEMS) { "Bitcoin witness item count is invalid" }
+                if (itemCount > 0) hasWitnessData = true
                 repeat(itemCount.toInt()) {
                     val itemLength = cursor.readCompactSize()
                     require(itemLength <= MAX_SCRIPT_BYTES) { "Bitcoin witness item is too large" }
                     cursor.read(itemLength.toInt())
                 }
             }
+            // BIP144 forbids the marker/flag serialization when every input
+            // has an empty witness stack ("superfluous witness record").
+            require(hasWitnessData) { "Bitcoin transaction has a superfluous witness record" }
         }
 
         cursor.read(4) // nLockTime
