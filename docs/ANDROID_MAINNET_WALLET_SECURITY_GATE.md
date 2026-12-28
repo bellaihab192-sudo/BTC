@@ -125,7 +125,7 @@ Security and operational limits:
 - The identity endpoint must report the expected chain ID and active Mainnet status. Balance and history must both report the expected network ID and exactly the requested wallet address. A mismatch or failed request produces an error state, never a fabricated zero balance.
 - The API currently reports the node's local mempool, not a globally complete view of every peer's mempool. Therefore unconfirmed figures are local-node observations, not a network-wide guarantee.
 - The wallet history endpoint is sourced from the node's canonical chain plus its local mempool; it is not an external indexer.
-- No live node URL has been configured or verified from this repository change. The user must supply the deployed Mainnet HTTPS endpoint to perform a live read.
+- The app now defaults to the Railway Mainnet node URL `https://btc-mainnet-node-mainnet.up.railway.app`; this is configuration only. A successful live identity/balance/history read from the device has not yet been verified.
 - No transaction is signed, submitted, or broadcast by this read-only integration. Broadcast remains outside this client path.
 
 
@@ -138,15 +138,21 @@ The authoritative file format is implemented by `node/internal/wallet/wallet.go`
 
 `Wallet.Load(path)` decodes `private_key`, requires exactly 64 bytes, derives the public key from the private key, and rejects the file unless the derived address equals `address`. The current Go test covers Save/Load/address equality only; it does not provide corruption, duplicate-field, oversized-file, or malicious-JSON coverage.
 
-**Import security decision:** this legacy file contains the private key in plaintext. The Android app must never persist the imported JSON or private-key hex as-is, log it, copy it to clipboard, or upload it. Import must use Android's system document picker with a read-only content URI, enforce a small file-size limit, parse the three required fields strictly, decode exact key lengths, derive the public key from the private key, compare it to `public_key`, derive the V31 address, and compare it to `address` before accepting anything.
+**Import security implementation (Draft PR #89):** a native system document picker and local importer are now implemented in `LegacyWalletImporter.kt`. The importer:
+- Opens the selected document through a content URI and reads at most 16 KiB.
+- Uses strict UTF-8 and JSON parsing; rejects unknown, duplicate, missing, or non-string fields and trailing content.
+- Enforces exact public/private key sizes, checks the embedded public key, derives and checks the V31 address, and performs an Ed25519 sign/verify key-pair check.
+- Wraps the 64-byte private key using AES-256-GCM and a non-exportable AES-256 key held in Android Keystore. It persists only ciphertext, IV, public key, and address in app-private preferences.
+- Refuses to overwrite either an existing device-created identity or an already imported wallet. The UI disables creating a second wallet after a successful import.
+- Does not upload or log wallet material. The import path currently enables only read-only balance/history display.
 
-The existing Android Keystore Ed25519 key-generation API cannot simply adopt the private key from this file. Do not silently create a different wallet after import. A compatible import design must be separately implemented and reviewed: wrap the imported 64-byte Ed25519 private key using a fresh AES-256-GCM key generated and retained in Android Keystore, keep decrypted key bytes only for the shortest possible signing operation, and use an Ed25519 provider that is verified to produce byte-for-byte V31 signatures on the supported Android versions. If provider support, authenticated decryption, or vector parity is unavailable, reject import without altering the existing wallet. Exclude the encrypted blob and key metadata from Android backup unless a reviewed recovery design explicitly allows it.
+Instrumentation tests cover the known V31 Go wallet fixture, duplicate JSON fields, wrong address, oversized input, and malformed UTF-8. These tests have not yet completed successfully in CI. The imported-key decrypt helper is not wired to transaction signing; signing, transaction construction, recovery export, and broadcast remain disabled. Ed25519 provider support on the target physical device and byte-for-byte parity with the V31 golden signature still require verification.
 
-Required import tests before enabling the UI:
-1. Round-trip a generated V31 wallet fixture through the exact Go JSON format and Android parser.
-2. Reject wrong private-key length, malformed hex, public/private mismatch, address mismatch, missing fields, duplicate JSON keys, oversized input, and malformed UTF-8/JSON.
-3. Verify the imported public key and address against V31 vectors; prove no private material enters logs, HTTP requests, clipboard, backup, or plaintext persistent storage.
-4. Verify Ed25519 signing against the existing Go consensus golden signature and transaction-ID vector on each supported Android provider.
-5. Confirm a failed import never overwrites an existing device identity and leaves no partial key or plaintext temporary file.
+Before treating import as production-ready, complete:
+1. Run the importer instrumentation suite on API 35 and the user's physical Android 15 device.
+2. Verify the imported key against the exact V31 Go signing golden vector and transaction-ID vector.
+3. Prove no private material enters logs, HTTP requests, clipboard, backup, or plaintext persistent storage.
+4. Confirm failed import never overwrites an existing wallet and leaves no partial plaintext or usable orphan state.
+5. Complete independent security review and an approved recovery plan.
 
-Until these tests pass, the Android app must continue to state that legacy wallet-file import is unavailable. The file format is now identified, but import implementation and release approval are not implied by this documentation.
+Until those checks pass, the import UI and encrypted storage are implementation work in a Draft PR, not an approved production wallet release.
