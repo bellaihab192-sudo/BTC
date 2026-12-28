@@ -69,11 +69,6 @@ public final class V31KeychainWalletStore {
         )
     }
 
-    public func sign(message: Data) throws -> Data {
-        var seed = try loadSeed()
-        defer { seed.resetBytes(in: 0..<seed.count) }
-        return try V31Identity.sign(message: message, seed: seed)
-    }
 
     private func store(seed: Data) throws -> Identity {
         let publicKey = try V31Identity.publicKey(seed: seed)
