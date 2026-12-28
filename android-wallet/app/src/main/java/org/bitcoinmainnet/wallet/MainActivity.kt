@@ -312,7 +312,7 @@ class MainActivity : Activity() {
             // Extruded lower rim creates a visible coin thickness.
             paint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
                 intArrayOf(Color.rgb(102, 62, 18), Color.rgb(255, 203, 91), Color.rgb(123, 70, 18)), null, Shader.TileMode.CLAMP)
-            canvas.drawOval(RectF(cx - radius, cy - radius * 0.76f + coinDp(8), cx + radius, cy + radius * 0.76f + dp(8)), paint)
+            canvas.drawOval(RectF(cx - radius, cy - radius * 0.76f + coinDp(8), cx + radius, cy + radius * 0.76f + coinDp(8)), paint)
             // Main metallic face with radial highlights and a slight perspective ellipse.
             paint.shader = RadialGradient(cx - radius * 0.32f, cy - radius * 0.38f, radius * 1.45f,
                 intArrayOf(Color.rgb(255, 231, 157), Color.rgb(237, 165, 55), Color.rgb(120, 66, 13)), null, Shader.TileMode.CLAMP)
