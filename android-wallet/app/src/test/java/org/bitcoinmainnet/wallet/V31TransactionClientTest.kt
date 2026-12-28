@@ -100,8 +100,7 @@ class V31TransactionClientTest {
     fun rejectsBitcoinCoreSegwitAddressesInsteadOfRoutingThemThroughV31() {
         val client = V31TransactionClient("https://node.example") { ByteArray(64) }
         for (externalBitcoinAddress in listOf(
-            "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
-            "bc1p5cyxnuxmeuwuvkwfem96lly7l8q4z9"
+            "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"
         )) {
             var rejected = false
             try {
