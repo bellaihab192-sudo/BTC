@@ -15,7 +15,7 @@ Required runtime values for the worker integration:
 - `BITCOIN_MAINNET_MAX_FEE_SATS`: per-withdrawal maximum miner fee, in satoshis.
 - `BITCOIN_MAINNET_FEE_RATE_SAT_VB`: fee rate, in sat/vB.
 
-The adapter refuses non-Mainnet nodes and nodes still in initial block download. It requires a wallet with private keys enabled, creates a funded PSBT, signs inside Bitcoin Core, finalizes, and checks the fee ceiling. `PrepareSigned` returns the exact finalized raw transaction and a TXID derived locally with `decoderawtransaction`; it never broadcasts. The caller must commit those exact bytes and TXID to PostgreSQL, then call `BroadcastPersisted` with a verifier that reads the committed row. The adapter refuses to broadcast if verification fails or if Bitcoin Core returns a different TXID. `TransactionStatus` reads wallet transaction confirmations and block inclusion through `gettransaction`.
+The adapter refuses non-Mainnet nodes and nodes still in initial block download. It requires a wallet with private keys enabled, creates a funded PSBT using only the exact reserved outpoints supplied by the caller (`add_inputs=false`), directs change to the explicitly approved treasury change address, signs inside Bitcoin Core, finalizes, and checks the fee ceiling. `PrepareSigned` returns the exact finalized raw transaction and a TXID derived locally with `decoderawtransaction`; it never broadcasts. The caller must commit those exact bytes and TXID to PostgreSQL, then call `BroadcastPersisted` with a verifier that reads the committed row. The adapter refuses to broadcast if verification fails or if Bitcoin Core returns a different TXID. `TransactionStatus` reads wallet transaction confirmations and block inclusion through `gettransaction`.
 
 ## Operational safety
 
