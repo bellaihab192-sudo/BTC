@@ -1,6 +1,8 @@
 package org.bitcoinmainnet.wallet
 
 import org.json.JSONObject
+import org.json.JSONArray
+import java.math.BigDecimal
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -55,6 +57,82 @@ internal class BitcoinCoreMainnetRpc(
         val blockHeight = header.optLong("height", -1L)
         require(blockHeight >= 0L) { "Bitcoin Core returned no confirmed block height" }
         return TransactionStatus(normalized, "confirmed", confirmations, blockHeight, blockHash)
+    }
+
+    /**
+     * Reads wallet-owned Mainnet UTXOs from the selected Bitcoin Core wallet.
+     *
+     * This RPC requires a loaded Bitcoin Core wallet with the supplied addresses
+     * in its wallet scope. It is read-only: it does not select inputs, sign, or spend.
+     * Unsafe, watch-only/non-solvable, and immature coinbase outputs are retained
+     * in the result for explanation but are never marked eligible for selection.
+     */
+    fun listUnspent(
+        addresses: List<String>,
+        minimumConfirmations: Int = 1,
+        includeUnsafe: Boolean = false
+    ): List<UnspentOutput> {
+        require(addresses.isNotEmpty() && addresses.size <= 1000) {
+            "One to 1000 Bitcoin Mainnet addresses are required"
+        }
+        require(addresses.distinct().size == addresses.size) { "Duplicate Bitcoin addresses are not allowed" }
+        addresses.forEach { MainnetDestinationValidator.requireValid(MainnetDestinationValidator.Network.BITCOIN_CORE, it) }
+        require(minimumConfirmations in 0..100_000_000) {
+            "Minimum confirmations are outside the supported range"
+        }
+
+        val response = JSONArray(call("listunspent", listOf(
+            minimumConfirmations,
+            9_999_999,
+            addresses,
+            includeUnsafe
+        )))
+        require(response.length() <= MAX_UTXOS) { "Bitcoin Core returned too many UTXOs" }
+
+        return List(response.length()) { index ->
+            val item = response.getJSONObject(index)
+            val txid = item.optString("txid")
+            val vout = item.optLong("vout", -1L)
+            val amountValue = item.opt("amount")
+            require(txid.matches(Regex("^[0-9a-fA-F]{64}$")) && vout in 0..0xffff_ffffL) {
+                "Bitcoin Core returned an invalid UTXO outpoint"
+            }
+            require(amountValue is Number || amountValue is String) {
+                "Bitcoin Core returned a missing UTXO amount"
+            }
+            val amountBtc = BigDecimal(amountValue.toString())
+            val satoshis = try {
+                amountBtc.movePointRight(8).longValueExact()
+            } catch (_: ArithmeticException) {
+                throw IllegalArgumentException("Bitcoin Core returned an amount with invalid satoshi precision")
+            }
+            require(satoshis in 1..MAX_MONEY_SATOSHIS) {
+                "Bitcoin Core returned an amount outside Bitcoin's monetary range"
+            }
+
+            val confirmations = item.optLong("confirmations", -1L)
+            require(confirmations >= 0L) { "Bitcoin Core returned invalid UTXO confirmations" }
+            val address = item.optString("address")
+            require(address.isNotBlank() && addresses.contains(address)) {
+                "Bitcoin Core returned a UTXO for an address outside the requested set"
+            }
+            val scriptPubKey = item.optString("scriptPubKey")
+            require(scriptPubKey.isNotEmpty() && scriptPubKey.length % 2 == 0 &&
+                scriptPubKey.matches(Regex("^[0-9a-fA-F]+$"))) {
+                "Bitcoin Core returned an invalid UTXO scriptPubKey"
+            }
+            require(item.has("spendable") && item.has("solvable") && item.has("safe")) {
+                "Bitcoin Core omitted UTXO spendability metadata"
+            }
+            val spendable = item.getBoolean("spendable")
+            val solvable = item.getBoolean("solvable")
+            val safe = item.getBoolean("safe")
+            val coinbase = item.optBoolean("coinbase", false)
+            UnspentOutput(
+                txid.lowercase(Locale.ROOT), vout, satoshis, address, scriptPubKey.lowercase(Locale.ROOT),
+                confirmations, spendable, solvable, safe, coinbase
+            )
+        }
     }
 
     /**
@@ -160,6 +238,22 @@ internal class BitcoinCoreMainnetRpc(
 
     data class NodeStatus(val chain: String, val height: Long, val bestBlockHash: String)
     data class FeeEstimate(val satPerVByte: Double, val btcPerKvB: Double, val estimatedBlocks: Int)
+    data class UnspentOutput(
+        val txid: String,
+        val vout: Long,
+        val satoshis: Long,
+        val address: String,
+        val scriptPubKey: String,
+        val confirmations: Long,
+        val spendable: Boolean,
+        val solvable: Boolean,
+        val safe: Boolean,
+        val coinbase: Boolean
+    ) {
+        /** Coinbase outputs require 100 confirmations before they can be spent. */
+        fun eligibleForSelection(): Boolean =
+            spendable && solvable && safe && (!coinbase || confirmations >= COINBASE_MATURITY)
+    }
     data class BroadcastResult(val txid: String, val status: String)
     data class TransactionStatus(
         val txid: String,
@@ -172,5 +266,8 @@ internal class BitcoinCoreMainnetRpc(
     companion object {
         const val MAINNET_GENESIS_HASH = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
         private const val MAX_RAW_TRANSACTION_HEX = 800_000
+        private const val MAX_UTXOS = 100_000
+        private const val MAX_MONEY_SATOSHIS = 2_100_000_000_000_000L
+        private const val COINBASE_MATURITY = 100L
     }
 }
