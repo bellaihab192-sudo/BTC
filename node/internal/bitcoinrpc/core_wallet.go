@@ -3,6 +3,7 @@ package bitcoinrpc
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,7 +101,9 @@ type CoreMainnetInfo struct {
 
 func (c *CoreClient) BlockchainInfo(ctx context.Context) (CoreMainnetInfo, error) {
 	// getblockchaininfo is a node-wide RPC, so call the base endpoint.
-	return c.callAtBase(ctx, "getblockchaininfo", []any{}, &CoreMainnetInfo{})
+	var info CoreMainnetInfo
+	err := c.callAtBase(ctx, "getblockchaininfo", []any{}, &info)
+	return info, err
 }
 
 func (c *CoreClient) callAtBase(ctx context.Context, method string, params any, out any) error {
@@ -216,7 +219,7 @@ func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string
 	var txid string
 	if err := c.call(ctx, "sendrawtransaction", []any{finalized.Hex}, &txid); err != nil { return result, err }
 	if len(txid) != 64 { return result, errors.New("Bitcoin Core returned an invalid transaction id") }
-	if _, err := fmt.Sscanf(txid, "%x", new([32]byte)); err != nil { return result, errors.New("Bitcoin Core returned a malformed transaction id") }
+	if _, err := hex.DecodeString(txid); err != nil { return result, errors.New("Bitcoin Core returned a malformed transaction id") }
 	result.TxID = strings.ToLower(txid)
 	result.Broadcast = true
 	return result, nil
