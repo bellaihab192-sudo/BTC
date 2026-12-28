@@ -178,6 +178,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(6))
         })
         accountApiUrl = EditText(this).apply {
+            setText("https://btc-official-web-mainnet.up.railway.app")
             hint = "https://official-site.example"
             setSingleLine(true)
             textSize = 13f
