@@ -141,7 +141,7 @@ class BitcoinCoreMainnetRpcTest {
 
     @Test
     fun broadcastsOnlyHexAndChecksNodeTxidAgainstRawBytes() {
-        val raw = "01000000000000000000"
+        val raw = "01000000" + "01" + "00".repeat(32) + "ffffffff" + "00" + "ffffffff" + "01" + "0100000000000000" + "00" + "00000000"
         val expected = txid(raw)
         var seenMethod = ""
         val rpc = BitcoinCoreMainnetRpc { request ->
@@ -175,7 +175,8 @@ class BitcoinCoreMainnetRpcTest {
             JSONObject().put("id", "android-mainnet-wallet").put("result", "0".repeat(64)).put("error", JSONObject.NULL).toString()
         }
         var rejected = false
-        try { rpc.broadcastSignedTransaction("01000000000000000000") }
+        val validStructure = "01000000" + "01" + "00".repeat(32) + "ffffffff" + "00" + "ffffffff" + "01" + "0100000000000000" + "00" + "00000000"
+        try { rpc.broadcastSignedTransaction(validStructure) }
         catch (_: IllegalArgumentException) { rejected = true }
         assertTrue(rejected)
     }
