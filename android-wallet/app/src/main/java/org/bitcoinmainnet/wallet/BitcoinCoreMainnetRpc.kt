@@ -40,8 +40,10 @@ internal class BitcoinCoreMainnetRpc(
         try {
             call("getmempoolentry", listOf(normalized))
             return TransactionStatus(normalized, "pending", 0L, null, null)
-        } catch (_: IllegalArgumentException) {
-            // Not in this node's mempool; check its transaction index next.
+        } catch (error: RpcException) {
+            // Bitcoin Core RPC error -5 means this transaction is not in this mempool.
+            // Transport/protocol/other RPC failures must not be mistaken for absence.
+            if (error.code != -5) throw error
         }
         val transaction = JSONObject(call("getrawtransaction", listOf(normalized, true)))
         val confirmations = transaction.optLong("confirmations", 0L)
@@ -91,8 +93,12 @@ internal class BitcoinCoreMainnetRpc(
             "Bitcoin Core RPC response identifier mismatch"
         }
         val error = response.opt("error")
-        require(error == null || error == JSONObject.NULL) {
-            "Bitcoin Core RPC error: ${error.toString().take(240)}"
+        if (error != null && error != JSONObject.NULL) {
+            val rpcError = error as? JSONObject
+            throw RpcException(
+                rpcError?.optInt("code", Int.MIN_VALUE) ?: Int.MIN_VALUE,
+                "Bitcoin Core RPC error: ${error.toString().take(240)}"
+            )
         }
         val result = response.opt("result")
         require(result != null && result != JSONObject.NULL) {
@@ -119,6 +125,8 @@ internal class BitcoinCoreMainnetRpc(
         val second = digest.digest(first)
         return second.reversedArray().joinToString("") { "%02x".format(it) }
     }
+
+    private class RpcException(val code: Int, message: String) : IllegalArgumentException(message)
 
     internal fun interface RpcTransport {
         /** Sends one JSON-RPC request to the configured Bitcoin Core node. */
