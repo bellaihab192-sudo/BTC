@@ -21,6 +21,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 
 /**
  * Imports the legacy V31 JSON wallet once, validates it against its embedded
@@ -150,20 +151,21 @@ class LegacyWalletImporter(
 
     private fun verifyPrivateKeyMatchesPublic(seed: ByteArray, rawPublic: ByteArray) {
         try {
-            val privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(
+            val provider = BouncyCastleProvider()
+            val privateKey = KeyFactory.getInstance("Ed25519", provider).generatePrivate(
                 EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed)
             )
             val encodedPublic = byteArrayOf(
                 0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
             ) + rawPublic
-            val publicKey = KeyFactory.getInstance("Ed25519")
+            val publicKey = KeyFactory.getInstance("Ed25519", provider)
                 .generatePublic(java.security.spec.X509EncodedKeySpec(encodedPublic))
             val challenge = "V31 legacy wallet import key check".toByteArray(StandardCharsets.UTF_8)
-            val signer = Signature.getInstance("Ed25519")
+            val signer = Signature.getInstance("Ed25519", provider)
             signer.initSign(privateKey)
             signer.update(challenge)
             val proof = signer.sign()
-            val verifier = Signature.getInstance("Ed25519")
+            val verifier = Signature.getInstance("Ed25519", provider)
             verifier.initVerify(publicKey)
             verifier.update(challenge)
             require(verifier.verify(proof)) { "Private key does not match public key" }
