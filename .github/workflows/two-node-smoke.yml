@@ -180,13 +180,15 @@ jobs:
           wait "$node_c_pid" || true
           /tmp/btc-node -data /tmp/btc-two-node/fork-a -listen 127.0.0.1:18342 -rpc 127.0.0.1:18344 -peer 127.0.0.1:18343 >/tmp/btc-two-node/fork-a-reorg.log 2>&1 &
           node_c_pid=$!
+          adopted_tip=""
+          adopted_height=0
           for i in $(seq 1 40); do
-            if grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log; then break; fi
+            fork_a_status="$(curl -fsS -H "x-token: ${RPC_AUTH_TOKEN:-}" http://127.0.0.1:18344/api/v1/mining/status)"
+            adopted_tip="$(printf '%s' "$fork_a_status" | jq -r '.tip_hash')"
+            adopted_height="$(printf '%s' "$fork_a_status" | jq -r '.height')"
+            if [ "$adopted_height" -eq "$fork_b_height" ] && [ "$adopted_tip" = "$fork_b_tip" ]; then break; fi
             sleep 1
           done
-          grep -q 'P2P V31 sync complete peer=127.0.0.1:18343' /tmp/btc-two-node/fork-a-reorg.log
-          adopted_tip="$(jq -r '.blocks[-1].hash' /tmp/btc-two-node/fork-a/chain.json)"
-          adopted_height="$(jq '.blocks | length - 1' /tmp/btc-two-node/fork-a/chain.json)"
           test "$adopted_height" -eq "$fork_b_height"
           test "$adopted_tip" = "$fork_b_tip"
           echo "PASS: independent-process competing-branch reorg. Node C replaced its divergent height-$fork_a_height tip with node D's heavier height-$fork_b_height chain."
