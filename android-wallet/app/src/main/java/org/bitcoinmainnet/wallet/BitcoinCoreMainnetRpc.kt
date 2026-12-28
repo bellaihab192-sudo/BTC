@@ -58,6 +58,31 @@ internal class BitcoinCoreMainnetRpc(
     }
 
     /**
+     * Requests a Mainnet fee estimate from Bitcoin Core.
+     * Bitcoin Core reports BTC/kvB; the wallet receives sat/vB.
+     * No fallback fee is invented when the node cannot estimate.
+     */
+    fun estimateSmartFee(targetBlocks: Int = 6): FeeEstimate {
+        require(targetBlocks in 1..1008) { "Fee estimate target must be between 1 and 1008 blocks" }
+        val result = JSONObject(call("estimatesmartfee", listOf(targetBlocks)))
+        val errors = result.optJSONArray("errors")
+        require(errors == null || errors.length() == 0) {
+            "Bitcoin Core could not estimate a fee: ${errors?.opt(0) ?: "unknown error"}"
+        }
+        val btcPerKvB = result.optDouble("feerate", Double.NaN)
+        require(btcPerKvB.isFinite() && btcPerKvB > 0.0) {
+            "Bitcoin Core returned no usable fee estimate"
+        }
+        val satPerVByte = btcPerKvB * 100_000.0
+        require(satPerVByte.isFinite() && satPerVByte > 0.0) {
+            "Bitcoin Core fee estimate is outside the supported range"
+        }
+        val blocks = result.optInt("blocks", -1)
+        require(blocks in 1..1008) { "Bitcoin Core returned an invalid fee target" }
+        return FeeEstimate(satPerVByte, btcPerKvB, blocks)
+    }
+
+    /**
      * Broadcasts only canonical hex bytes supplied by the local signer.
      * A node-returned txid must match the locally calculated Bitcoin txid.
      */
@@ -134,6 +159,7 @@ internal class BitcoinCoreMainnetRpc(
     }
 
     data class NodeStatus(val chain: String, val height: Long, val bestBlockHash: String)
+    data class FeeEstimate(val satPerVByte: Double, val btcPerKvB: Double, val estimatedBlocks: Int)
     data class BroadcastResult(val txid: String, val status: String)
     data class TransactionStatus(
         val txid: String,
