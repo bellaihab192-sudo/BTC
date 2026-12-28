@@ -17,7 +17,7 @@ internal class BitcoinCoreMainnetRpc(
     private val transport: RpcTransport
 ) {
     fun verifyMainnet(): NodeStatus {
-        val result = call("getblockchaininfo", emptyList())
+        val result = JSONObject(call("getblockchaininfo", emptyList()))
         val chain = result.optString("chain")
         require(chain == "main") { "Selected Bitcoin Core node is not on Bitcoin Mainnet" }
         val blocks = result.optLong("blocks", -1L)
