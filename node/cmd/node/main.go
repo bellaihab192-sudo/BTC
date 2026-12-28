@@ -501,10 +501,12 @@ func main() {
 				u.Output.AMMReservePoolID != "" || u.Output.LPTokenPoolID != "" {
 				continue
 			}
-			available = append(available, u)
+			// The wallet builder consumes spendable_utxos directly. Keep immature
+			// coinbase outputs out of that list as well as out of the spendable sum.
 			if u.Coinbase && (nextHeight < u.Height || nextHeight-u.Height < core.CoinbaseMaturity) {
 				continue
 			}
+			available = append(available, u)
 			if spendable <= int64(^uint64(0)>>1)-u.Output.Value {
 				spendable += u.Output.Value
 			}
