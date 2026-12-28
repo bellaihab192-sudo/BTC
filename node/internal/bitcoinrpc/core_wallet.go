@@ -153,6 +153,11 @@ func btcNumberToSats(value json.Number) (int64, error) {
 	return rat.Num().Int64(), nil
 }
 
+type CoreOutpoint struct {
+	TxID string `json:"txid"`
+	Vout uint32 `json:"vout"`
+}
+
 type CoreWithdrawalResult struct {
 	TxID string `json:"txid"`
 	SignedRawTxHex string `json:"signed_raw_tx_hex,omitempty"`
@@ -208,11 +213,11 @@ func (c *CoreClient) ReleasePSBTInputs(ctx context.Context, psbt string) error {
 	return nil
 }
 
-func (c *CoreClient) PrepareSigned(ctx context.Context, destination string, amountSats, maxFeeSats int64, feeRateSatVByte int64) (CoreWithdrawalResult, error) {
+func (c *CoreClient) PrepareSigned(ctx context.Context, inputs []CoreOutpoint, destination, changeAddress string, amountSats, maxFeeSats int64, feeRateSatVByte int64) (CoreWithdrawalResult, error) {
 	var result CoreWithdrawalResult
 	destination = strings.TrimSpace(destination)
-	if destination == "" || amountSats <= 0 || maxFeeSats < 0 || feeRateSatVByte <= 0 {
-		return result, errors.New("destination, positive amount and fee rate, and non-negative fee ceiling are required")
+	if destination == "" || changeAddress == "" || len(inputs) == 0 || len(inputs) > 100 || amountSats <= 0 || maxFeeSats < 0 || feeRateSatVByte <= 0 {
+		return result, errors.New("reserved inputs, destination, change address, positive amount and fee rate, and non-negative fee ceiling are required")
 	}
 	info, err := c.BlockchainInfo(ctx)
 	if err != nil { return result, err }
@@ -223,18 +228,29 @@ func (c *CoreClient) PrepareSigned(ctx context.Context, destination string, amou
 	walletInfo, err := c.WalletInfo(ctx)
 	if err != nil { return result, err }
 	if !walletInfo.PrivateKeysEnabled { return result, errors.New("configured Bitcoin Core wallet is watch-only and cannot sign withdrawals") }
+	seenInputs := make(map[string]struct{}, len(inputs))
+	coreInputs := make([]map[string]any, 0, len(inputs))
+	for _, input := range inputs {
+		txid := strings.ToLower(strings.TrimSpace(input.TxID))
+		if len(txid) != 64 { return result, errors.New("reserved input TXID must be 64 hexadecimal characters") }
+		if _, err := hex.DecodeString(txid); err != nil { return result, errors.New("reserved input TXID must be hexadecimal") }
+		key := txid + ":" + strconv.FormatUint(uint64(input.Vout), 10)
+		if _, exists := seenInputs[key]; exists { return result, errors.New("duplicate reserved Bitcoin outpoint") }
+		seenInputs[key] = struct{}{}
+		coreInputs = append(coreInputs, map[string]any{"txid": txid, "vout": input.Vout})
+	}
 	amount, err := btcNumberFromSats(amountSats)
 	if err != nil { return result, err }
 	feeRateBTCPerKVByte := new(big.Rat).SetFrac(big.NewInt(feeRateSatVByte), big.NewInt(100000))
 	feeRateText := feeRateBTCPerKVByte.FloatString(8)
 	feeRate, _ := new(big.Rat).SetString(feeRateText)
 	outputs := map[string]json.Number{destination: amount}
-	options := map[string]any{"fee_rate": json.Number(feeRate.FloatString(8)), "replaceable": false, "lockUnspents": true}
+	options := map[string]any{"fee_rate": json.Number(feeRate.FloatString(8)), "replaceable": false, "lockUnspents": true, "add_inputs": false, "changeAddress": changeAddress}
 	var created struct {
 		PSBT string `json:"psbt"`
 		Fee json.Number `json:"fee"`
 	}
-	if err := c.call(ctx, "walletcreatefundedpsbt", []any{[]any{}, outputs, 0, options, true}, &created); err != nil { return result, err }
+	if err := c.call(ctx, "walletcreatefundedpsbt", []any{coreInputs, outputs, 0, options, true}, &created); err != nil { return result, err }
 	result.PSBTCreated = created.PSBT != ""
 	if !result.PSBTCreated { return result, errors.New("Bitcoin Core did not create a PSBT") }
 	result.FeeSats, err = btcNumberToSats(created.Fee)
