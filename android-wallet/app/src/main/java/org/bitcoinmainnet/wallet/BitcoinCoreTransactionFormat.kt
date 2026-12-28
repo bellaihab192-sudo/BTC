@@ -14,7 +14,7 @@ internal object BitcoinCoreTransactionFormat {
         if (cursor.remaining() >= 2 && cursor.peek() == 0) {
             cursor.read(1) // marker
             val flag = cursor.readByte()
-            require(flag != 0) { "Bitcoin transaction witness flag is invalid" }
+            require(flag == 1) { "Unsupported Bitcoin transaction witness flag" }
             hasWitness = true
         }
 
