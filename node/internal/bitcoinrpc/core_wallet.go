@@ -167,6 +167,46 @@ type CoreWithdrawalResult struct {
 // Core wallet, enforces the caller's fee ceiling, finalizes it, then broadcasts
 // directly to Bitcoin Mainnet. The caller must enforce ledger reservation,
 // approval, idempotency, destination policy, and durable TXID persistence.
+// ReleasePSBTInputs unlocks only the outpoints referenced by this PSBT.
+// It deliberately never calls lockunspent with an omitted outpoint list.
+func (c *CoreClient) ReleasePSBTInputs(ctx context.Context, psbt string) error {
+	if strings.TrimSpace(psbt) == "" {
+		return errors.New("PSBT is required to release its reserved inputs")
+	}
+	var decoded struct {
+		Tx struct {
+			Vin []struct {
+				TxID string `json:"txid"`
+				Vout uint32 `json:"vout"`
+			} `json:"vin"`
+		} `json:"tx"`
+	}
+	if err := c.call(ctx, "decodepsbt", []any{psbt}, &decoded); err != nil {
+		return fmt.Errorf("cannot decode PSBT to release its exact inputs: %w", err)
+	}
+	if len(decoded.Tx.Vin) == 0 {
+		return errors.New("PSBT contains no inputs; refusing broad UTXO unlock")
+	}
+	inputs := make([]map[string]any, 0, len(decoded.Tx.Vin))
+	for _, in := range decoded.Tx.Vin {
+		if len(in.TxID) != 64 {
+			return errors.New("PSBT contains malformed input txid")
+		}
+		if _, err := hex.DecodeString(in.TxID); err != nil {
+			return errors.New("PSBT contains non-hexadecimal input txid")
+		}
+		inputs = append(inputs, map[string]any{"txid": strings.ToLower(in.TxID), "vout": in.Vout})
+	}
+	var unlocked bool
+	if err := c.call(ctx, "lockunspent", []any{true, inputs}, &unlocked); err != nil {
+		return fmt.Errorf("Bitcoin Core could not release the PSBT input reservations: %w", err)
+	}
+	if !unlocked {
+		return errors.New("Bitcoin Core did not confirm release of PSBT input reservations")
+	}
+	return nil
+}
+
 func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string, amountSats, maxFeeSats int64, feeRateSatVByte int64) (CoreWithdrawalResult, error) {
 	var result CoreWithdrawalResult
 	destination = strings.TrimSpace(destination)
@@ -199,7 +239,9 @@ func (c *CoreClient) CreateSignBroadcast(ctx context.Context, destination string
 	result.FeeSats, err = btcNumberToSats(created.Fee)
 	if err != nil { return result, err }
 	if result.FeeSats > maxFeeSats {
-		_ = c.call(ctx, "lockunspent", []any{true}, nil)
+		if releaseErr := c.ReleasePSBTInputs(ctx, created.PSBT); releaseErr != nil {
+			return result, fmt.Errorf("fee ceiling exceeded (%d > %d sats); input reservations remain locked because safe release failed: %w", result.FeeSats, maxFeeSats, releaseErr)
+		}
 		return result, fmt.Errorf("Bitcoin Core fee %d sats exceeds approved ceiling %d sats", result.FeeSats, maxFeeSats)
 	}
 	var processed struct {

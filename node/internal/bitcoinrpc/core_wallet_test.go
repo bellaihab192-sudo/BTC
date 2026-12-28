@@ -123,3 +123,44 @@ func TestCoreTransactionStatusTracksConfirmations(t *testing.T) {
 		t.Fatal("malformed txid must be rejected")
 	}
 }
+
+func TestReleasePSBTInputsUnlocksOnlyDecodedOutpoints(t *testing.T) {
+	var methods []string
+	var unlockParams []any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { t.Fatal(err) }
+		methods = append(methods, req.Method)
+		switch req.Method {
+		case "decodepsbt":
+			_, _ = w.Write([]byte(`{"result":{"tx":{"vin":[{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":7}]}},"error":null}`))
+		case "lockunspent":
+			unlockParams = req.Params
+			_, _ = w.Write([]byte(`{"result":true,"error":null}`))
+		default:
+			t.Fatalf("unexpected RPC method %q", req.Method)
+		}
+	}))
+	defer server.Close()
+	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
+	if err != nil { t.Fatal(err) }
+	if err := client.ReleasePSBTInputs(context.Background(), "cHNidP8="); err != nil { t.Fatal(err) }
+	if len(methods) != 2 || methods[0] != "decodepsbt" || methods[1] != "lockunspent" { t.Fatalf("unexpected RPC sequence: %v", methods) }
+	if len(unlockParams) != 2 { t.Fatalf("expected explicit outpoint list, got %#v", unlockParams) }
+	raw, _ := json.Marshal(unlockParams[1])
+	if !bytes.Contains(raw, []byte(`"vout":7`)) || bytes.Contains(raw, []byte(`"unlock":true`)) {
+		t.Fatalf("unlock did not target exact input: %s", raw)
+	}
+}
+
+func TestReleasePSBTInputsRefusesEmptyInputList(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"tx":{"vin":[]}},"error":null}`))
+	}))
+	defer server.Close()
+	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
+	if err != nil { t.Fatal(err) }
+	if err := client.ReleasePSBTInputs(context.Background(), "cHNidP8="); err == nil {
+		t.Fatal("empty PSBT input list must not trigger unlock-all")
+	}
+}
