@@ -17,19 +17,42 @@ internal class BitcoinCoreMainnetRpc(
     fun verifyMainnet(): NodeStatus {
         val result = call("getblockchaininfo", emptyList())
         val chain = result.optString("chain")
-        val genesis = result.optString("chainwork") // presence check below is independent
         require(chain == "main") { "Selected Bitcoin Core node is not on Bitcoin Mainnet" }
         val blocks = result.optLong("blocks", -1L)
         val bestBlockHash = result.optString("bestblockhash")
         require(blocks >= 0 && bestBlockHash.matches(Regex("^[0-9a-f]{64}$"))) {
             "Bitcoin Core returned incomplete chain status"
         }
-        // Core's mainnet genesis block is a stable network identity anchor.
         val genesisHash = call("getblockhash", listOf(0))
         require(genesisHash == MAINNET_GENESIS_HASH) {
             "Bitcoin Core genesis hash does not match Bitcoin Mainnet"
         }
         return NodeStatus(chain, blocks, bestBlockHash)
+    }
+
+    /**
+     * Looks up a TXID without treating a node's mempool acceptance as confirmation.
+     * Confirmed status is returned only with a positive confirmation count and block height.
+     */
+    fun transactionStatus(txid: String): TransactionStatus {
+        require(txid.matches(Regex("^[0-9a-fA-F]{64}$"))) { "Bitcoin TXID is malformed" }
+        val normalized = txid.lowercase(Locale.ROOT)
+        try {
+            call("getmempoolentry", listOf(normalized))
+            return TransactionStatus(normalized, "pending", 0L, null, null)
+        } catch (_: IllegalArgumentException) {
+            // Not in this node's mempool; check its transaction index next.
+        }
+        val transaction = JSONObject(call("getrawtransaction", listOf(normalized, true)))
+        val confirmations = transaction.optLong("confirmations", 0L)
+        val blockHash = transaction.optString("blockhash")
+        require(confirmations > 0L && blockHash.matches(Regex("^[0-9a-f]{64}$"))) {
+            "Bitcoin Core has not reported this transaction as confirmed"
+        }
+        val header = JSONObject(call("getblockheader", listOf(blockHash, true)))
+        val blockHeight = header.optLong("height", -1L)
+        require(blockHeight >= 0L) { "Bitcoin Core returned no confirmed block height" }
+        return TransactionStatus(normalized, "confirmed", confirmations, blockHeight, blockHash)
     }
 
     /**
@@ -104,6 +127,13 @@ internal class BitcoinCoreMainnetRpc(
 
     data class NodeStatus(val chain: String, val height: Long, val bestBlockHash: String)
     data class BroadcastResult(val txid: String, val status: String)
+    data class TransactionStatus(
+        val txid: String,
+        val status: String,
+        val confirmations: Long,
+        val blockHeight: Long?,
+        val blockHash: String?
+    )
 
     companion object {
         const val MAINNET_GENESIS_HASH = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
