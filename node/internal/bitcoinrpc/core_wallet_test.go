@@ -183,9 +183,9 @@ func TestCreateSignReservedPSBTUsesOnlyReservedInputsAndNeverBroadcasts(t *testi
 		w.Header().Set("Content-Type", "application/json")
 		switch req.Method {
 		case "getblockchaininfo":
-			_, _ = w.Write([]byte(\`{"result":{"chain":"main","blocks":900000,"headers":900000,"initialblockdownload":false},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"chain":"main","blocks":900000,"headers":900000,"initialblockdownload":false},"error":null}`))
 		case "getwalletinfo":
-			_, _ = w.Write([]byte(\`{"result":{"walletname":"reserve","private_keys_enabled":true},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"walletname":"reserve","private_keys_enabled":true},"error":null}`))
 		case "walletcreatefundedpsbt":
 			var params []json.RawMessage
 			if err := json.Unmarshal(mustMarshalForTest(t, req.Params), &params); err != nil { t.Fatal(err) }
@@ -197,15 +197,15 @@ func TestCreateSignReservedPSBTUsesOnlyReservedInputsAndNeverBroadcasts(t *testi
 			if string(opts["add_inputs"]) != "false" {
 				t.Errorf("wallet must not append unreserved inputs, got add_inputs=%s", opts["add_inputs"])
 			}
-			_, _ = w.Write([]byte(\`{"result":{"psbt":"unsigned-psbt","fee":0.00001000},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"psbt":"unsigned-psbt","fee":0.00001000},"error":null}`))
 		case "decodepsbt":
-			_, _ = w.Write([]byte(\`{"result":{"tx":{"vin":[{"txid":"\`+reservedTxID+\`","vout":2}]}},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"tx":{"vin":[{"txid":"`+reservedTxID+`","vout":2}]}},"error":null}`))
 		case "walletprocesspsbt":
-			_, _ = w.Write([]byte(\`{"result":{"psbt":"signed-psbt","complete":true},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"psbt":"signed-psbt","complete":true},"error":null}`))
 		case "finalizepsbt":
-			_, _ = w.Write([]byte(\`{"result":{"hex":"00","complete":true},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"hex":"00","complete":true},"error":null}`))
 		case "decoderawtransaction":
-			_, _ = w.Write([]byte(\`{"result":{"txid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"error":null}\`))
+			_, _ = w.Write([]byte(`{"result":{"txid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"error":null}`))
 		default:
 			t.Errorf("unexpected RPC method %q; reserved PSBT path must never broadcast", req.Method)
 			http.Error(w, "unexpected method", http.StatusBadRequest)
