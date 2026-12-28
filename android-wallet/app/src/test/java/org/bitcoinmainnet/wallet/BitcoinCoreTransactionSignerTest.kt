@@ -49,6 +49,41 @@ class BitcoinCoreTransactionSignerTest {
     }
 
     @Test
+    fun signsAndSerializesLegacyP2pkhSpendLocally() {
+        val key = BitcoinCoreWif.decodeMainnetWif(wif)
+        try {
+            val publicKey = BitcoinCoreKeyDerivation.derive(key)
+            val prevoutScript = hex("76a914") + hash160(hex(publicKey.publicKeyHex)) + hex("88ac")
+            val destinationScript = hex("76a914" + "55".repeat(20) + "88ac")
+            val signed = BitcoinCoreTransactionSigner.sign(
+                version = 2,
+                inputs = listOf(
+                    BitcoinCoreTransactionSigner.SpendInput(
+                        outpoint = ByteArray(32) { 0x24.toByte() } + byteArrayOf(1, 0, 0, 0),
+                        sequence = 0xffff_ffffL,
+                        previousOutputAmountSatoshis = 75_000L,
+                        previousOutputScriptPubKey = prevoutScript,
+                        spendType = BitcoinCoreTransactionSigner.SpendType.P2PKH,
+                        key = key
+                    )
+                ),
+                outputs = listOf(
+                    BitcoinCoreTransactionSigner.SpendOutput(74_000L, destinationScript)
+                ),
+                lockTime = 0,
+                expectedFeeSatoshis = 1_000L,
+                maximumFeeSatoshis = 2_000L
+            )
+            assertEquals(1_000L, signed.feeSatoshis)
+            assertTrue(signed.rawTransactionHex.isNotEmpty())
+            assertEquals(signed.txid, signed.wtxid)
+            BitcoinCoreTransactionFormat.requireWellFormed(signed.rawTransaction)
+        } finally {
+            key.clear()
+        }
+    }
+
+    @Test
     fun rejectsFeeMismatchBeforeSigning() {
         val key = BitcoinCoreWif.decodeMainnetWif(wif)
         try {
