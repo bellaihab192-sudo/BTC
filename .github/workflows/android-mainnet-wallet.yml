@@ -6,11 +6,6 @@ on:
     paths:
       - "android-wallet/**"
       - ".github/workflows/android-mainnet-wallet.yml"
-  push:
-    branches: [feature/android-mainnet-wallet-app]
-    paths:
-      - "android-wallet/**"
-      - ".github/workflows/android-mainnet-wallet.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,7 +14,7 @@ permissions:
 # Share one CI lane between push and pull_request events for the same branch.
 # This prevents duplicate emulator boots for a single wallet commit.
 concurrency:
-  group: android-mainnet-wallet-${{ github.head_ref || github.ref }}
+  group: android-mainnet-wallet-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -89,8 +84,7 @@ jobs:
   android-release-signed:
     needs: [android-debug-build, android-keystore-instrumentation]
     if: >-
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/feature/android-mainnet-wallet-app')) &&
+      github.event_name == 'workflow_dispatch' &&
       needs.android-debug-build.result == 'success' &&
       needs.android-keystore-instrumentation.result == 'success'
     environment: android-release
