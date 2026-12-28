@@ -1,0 +1,99 @@
+package org.bitcoinmainnet.wallet
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.MessageDigest
+
+class BitcoinCoreMainnetRpcTest {
+    @Test
+    fun verifiesMainChainAndGenesisIdentity() {
+        val methods = mutableListOf<String>()
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            val method = json.getString("method")
+            methods += method
+            val result: Any = when (method) {
+                "getblockchaininfo" -> JSONObject()
+                    .put("chain", "main")
+                    .put("blocks", 900_000)
+                    .put("bestblockhash", "a".repeat(64))
+                "getblockhash" -> BitcoinCoreMainnetRpc.MAINNET_GENESIS_HASH
+                else -> error("Unexpected method")
+            }
+            JSONObject().put("id", "android-mainnet-wallet").put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        val status = rpc.verifyMainnet()
+        assertEquals("main", status.chain)
+        assertEquals(900_000L, status.height)
+        assertEquals(listOf("getblockchaininfo", "getblockhash"), methods)
+    }
+
+    @Test
+    fun rejectsNonMainnetNodeBeforeBroadcast() {
+        var broadcastCalled = false
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val method = JSONObject(request).getString("method")
+            if (method == "sendrawtransaction") broadcastCalled = true
+            val result: Any = if (method == "getblockchaininfo") JSONObject()
+                .put("chain", "test")
+                .put("blocks", 1)
+                .put("bestblockhash", "b".repeat(64))
+            else JSONObject.NULL
+            JSONObject().put("id", "android-mainnet-wallet").put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        var rejected = false
+        try { rpc.verifyMainnet() } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+        assertFalse(broadcastCalled)
+    }
+
+    @Test
+    fun broadcastsOnlyHexAndChecksNodeTxidAgainstRawBytes() {
+        val raw = "01000000000000000000"
+        val expected = txid(raw)
+        var seenMethod = ""
+        val rpc = BitcoinCoreMainnetRpc { request ->
+            val json = JSONObject(request)
+            seenMethod = json.getString("method")
+            assertEquals(raw, json.getJSONArray("params").getString(0))
+            JSONObject().put("id", "android-mainnet-wallet").put("result", expected).put("error", JSONObject.NULL).toString()
+        }
+        val result = rpc.broadcastSignedTransaction(raw)
+        assertEquals("sendrawtransaction", seenMethod)
+        assertEquals(expected, result.txid)
+        assertEquals("accepted_by_bitcoin_core", result.status)
+    }
+
+    @Test
+    fun rejectsMalformedRawTransactionWithoutCallingNode() {
+        var called = false
+        val rpc = BitcoinCoreMainnetRpc {
+            called = true
+            error("RPC must not be called for malformed transaction bytes")
+        }
+        var rejected = false
+        try { rpc.broadcastSignedTransaction("not-hex") } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+        assertFalse(called)
+    }
+
+    @Test
+    fun rejectsNodeTxidMismatch() {
+        val rpc = BitcoinCoreMainnetRpc {
+            JSONObject().put("id", "android-mainnet-wallet").put("result", "0".repeat(64)).put("error", JSONObject.NULL).toString()
+        }
+        var rejected = false
+        try { rpc.broadcastSignedTransaction("01000000000000000000") }
+        catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+    }
+
+    private fun txid(rawHex: String): String {
+        val bytes = ByteArray(rawHex.length / 2) { i -> rawHex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        val digest = MessageDigest.getInstance("SHA-256")
+        return digest.digest(digest.digest(bytes)).reversedArray().joinToString("") { "%02x".format(it) }
+    }
+}
