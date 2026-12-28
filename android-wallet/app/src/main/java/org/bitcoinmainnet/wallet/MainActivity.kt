@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         nodeCard.addView(label("اتصال شبكة Bitcoin Mainnet", 18f, Color.WHITE, true))
         nodeCard.addView(label("عنوان عقدة القراءة عبر HTTPS", 12f, Color.rgb(173, 192, 218), false).apply { setPadding(0, dp(10), 0, dp(5)) })
         apiUrl = EditText(this).apply {
-            setText("https://btc-mainnet-node-mainnet.up.railway.app")
+            setText("https://btc-mainnet-v31-api.up.railway.app")
             hint = "https://node.example"
             setSingleLine(true)
             textSize = 13f
