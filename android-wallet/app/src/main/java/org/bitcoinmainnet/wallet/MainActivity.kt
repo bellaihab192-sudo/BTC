@@ -686,12 +686,12 @@ class MainActivity : Activity() {
                                 dialog.dismiss()
                                 val createdId = created.optString("requestId")
                                 accountSessionReadout.text =
-                                    "تم إنشاء طلب سحب Bitcoin Mainnet. الحالة: ${created.optString("status")}\\n" +
-                                    "رقم الطلب: $createdId\\n" +
+                                    "تم إنشاء طلب سحب Bitcoin Mainnet. الحالة: ${created.optString("status")}\n" +
+                                    "رقم الطلب: $createdId\n" +
                                     "يلزم اعتماد الطلب وتحديد رسوم الشبكة قبل متابعة عرض الرسوم والحجز. لم يتم خصم الرصيد أو حجز UTXO أو توقيع أو بث أي معاملة."
                                 AlertDialog.Builder(this@MainActivity)
                                     .setTitle("طلب السحب قيد المراجعة")
-                                    .setMessage("رقم الطلب:\\n$createdId\\n\\nاحتفظ بهذا الرقم. بعد اعتماد الطلب وتثبيت رسومه، أدخله في شاشة السحب لمتابعة عرض الرسوم وحجز UTXO.")
+                                    .setMessage("رقم الطلب:\n$createdId\n\nاحتفظ بهذا الرقم. بعد اعتماد الطلب وتثبيت رسومه، أدخله في شاشة السحب لمتابعة عرض الرسوم وحجز UTXO.")
                                     .setPositiveButton("حسناً", null)
                                     .show()
                             }
