@@ -2,14 +2,13 @@ package org.bitcoinmainnet.wallet
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BitcoinCoreKeyDerivationTest {
     @Test
-    fun derivesKnownCompressedMainnetPublicKeyAndP2pkhAddress() {
+    fun derivesKnownCompressedMainnetPublicKeyAndAddresses() {
         val imported = BitcoinCoreWif.decodeMainnetWif(
             "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
         )
@@ -21,8 +20,7 @@ class BitcoinCoreKeyDerivationTest {
                 derived.publicKeyHex
             )
             assertEquals("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", derived.p2pkhAddress)
-            assertNotNull(derived.p2wpkhAddress)
-            assertTrue(derived.p2wpkhAddress!!.startsWith("bc1q"))
+            assertEquals("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", derived.p2wpkhAddress)
         } finally {
             imported.clear()
         }
