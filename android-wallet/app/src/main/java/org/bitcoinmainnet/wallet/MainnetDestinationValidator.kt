@@ -81,6 +81,8 @@ internal object MainnetDestinationValidator {
         val program = convertBits(payload.drop(1), 5, 8, false) ?: return false
         if (program.size !in 2..40) return false
         if (witnessVersion == 0 && (program.size != 20 && program.size != 32)) return false
+        // BIP-341 Taproot (witness v1) uses exactly a 32-byte witness program.
+        if (witnessVersion == 1 && program.size != 32) return false
         return true
     }
 
