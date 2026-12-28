@@ -11,17 +11,15 @@ import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
-import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.EdECPrivateKeySpec
-import java.security.spec.NamedParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 
 /**
  * Imports the legacy V31 JSON wallet once, validates it against its embedded
@@ -68,14 +66,11 @@ class LegacyWalletImporter(
             privateBytes.fill(0)
         }
         try {
-            val provider = BouncyCastleProvider()
-            val key = KeyFactory.getInstance("Ed25519", provider).generatePrivate(
-                EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed)
-            )
-            val signature = Signature.getInstance("Ed25519", provider)
-            signature.initSign(key)
-            signature.update(preimage)
-            return signature.sign()
+            val privateKey = Ed25519PrivateKeyParameters(seed, 0)
+            val signer = Ed25519Signer()
+            signer.init(true, privateKey)
+            signer.update(preimage, 0, preimage.size)
+            return signer.generateSignature()
         } finally {
             seed.fill(0)
         }
@@ -181,24 +176,21 @@ class LegacyWalletImporter(
 
     private fun verifyPrivateKeyMatchesPublic(seed: ByteArray, rawPublic: ByteArray) {
         try {
-            val provider = BouncyCastleProvider()
-            val privateKey = KeyFactory.getInstance("Ed25519", provider).generatePrivate(
-                EdECPrivateKeySpec(NamedParameterSpec.ED25519, seed)
-            )
-            val encodedPublic = byteArrayOf(
-                0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
-            ) + rawPublic
-            val publicKey = KeyFactory.getInstance("Ed25519", provider)
-                .generatePublic(java.security.spec.X509EncodedKeySpec(encodedPublic))
+            val privateKey = Ed25519PrivateKeyParameters(seed, 0)
+            val derivedPublic = privateKey.generatePublicKey().encoded
+            require(MessageDigest.isEqual(derivedPublic, rawPublic)) {
+                "Private key does not match public key"
+            }
+            val publicKey = Ed25519PublicKeyParameters(rawPublic, 0)
             val challenge = "V31 legacy wallet import key check".toByteArray(StandardCharsets.UTF_8)
-            val signer = Signature.getInstance("Ed25519", provider)
-            signer.initSign(privateKey)
-            signer.update(challenge)
-            val proof = signer.sign()
-            val verifier = Signature.getInstance("Ed25519", provider)
-            verifier.initVerify(publicKey)
-            verifier.update(challenge)
-            require(verifier.verify(proof)) { "Private key does not match public key" }
+            val signer = Ed25519Signer()
+            signer.init(true, privateKey)
+            signer.update(challenge, 0, challenge.size)
+            val proof = signer.generateSignature()
+            val verifier = Ed25519Signer()
+            verifier.init(false, publicKey)
+            verifier.update(challenge, 0, challenge.size)
+            require(verifier.verifySignature(proof)) { "Private key does not match public key" }
             seed.fill(0)
         } catch (error: Exception) {
             seed.fill(0)
