@@ -82,7 +82,7 @@ class MainActivity : Activity() {
                 status.text = "Creating device-protected wallet…"
                 executor.execute {
                     try {
-                        val identity = signer.createOrLoadIdentity()
+                        val identity = signer.createOrLoadIdentity(this@MainActivity)
                         mainHandler.post {
                             if (!isFinishing && !isDestroyed) {
                                 showIdentity(identity, status, copyAddressButton)
@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         importWalletButton = Button(this).apply {
             text = "Import existing V31 wallet file"
             setOnClickListener {
-                if (receiveAddress != null || signer.hasIdentity() || importer.hasImportedWallet(this@MainActivity)) {
+                if (receiveAddress != null || signer.hasIdentity(this@MainActivity) || importer.hasImportedWallet(this@MainActivity)) {
                     status.text = "A wallet already exists on this device. Import cannot overwrite it."
                     return@setOnClickListener
                 }
@@ -153,7 +153,7 @@ class MainActivity : Activity() {
         importWalletButton.isEnabled = false
         executor.execute {
             try {
-                val deviceIdentity = if (signer.hasIdentity()) signer.loadIdentity() else null
+                val deviceIdentity = if (signer.hasIdentity()) signer.loadIdentity(this@MainActivity) else null
                 val importedIdentity = if (deviceIdentity == null && importer.hasImportedWallet(this)) {
                     importer.loadImportedIdentity(this)
                 } else null
