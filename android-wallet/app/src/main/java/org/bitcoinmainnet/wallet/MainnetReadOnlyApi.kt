@@ -121,7 +121,14 @@ class MainnetReadOnlyApi(baseUrl: String) {
             }
         }
         require(balance.opt("utxos") is JSONArray) {
-            "Wallet balance response is missing the UTXO array"
+            "Wallet balance response is missing the full UTXO array"
+        }
+        require(balance.opt("spendable_utxos") is JSONArray) {
+            "Wallet balance response is missing the node-filtered spendable UTXO array"
+        }
+        val maturity = balance.opt("coinbase_maturity")
+        require(maturity is Number && maturity.toLong() > 0L) {
+            "Wallet balance response is missing a valid coinbase maturity"
         }
         require(history.opt("transactions") is JSONArray) {
             "Wallet history response is missing the transactions array"
