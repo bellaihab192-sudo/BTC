@@ -241,6 +241,15 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(4), dp(4), 0)
         })
         setContentView(scroll)
+        // Resume confirmation tracking after an app restart; never resubmit the transaction.
+        val savedTracking = getSharedPreferences("mainnet_tx_tracking", MODE_PRIVATE)
+        trackedTxid = savedTracking.getString("txid", null)
+        trackedRecipient = savedTracking.getString("recipient", null)
+        if (trackedTxid != null && trackedRecipient != null) {
+            sendButton.isEnabled = false
+            status.text = "استئناف تتبع معاملة Mainnet السابقة دون إعادة إرسالها..."
+            mainHandler.postDelayed(confirmationTracker, 1_500L)
+        }
 
         // Restore an existing public identity off the UI thread; never silently create a key.
         createWalletButton.isEnabled = false
@@ -606,8 +615,10 @@ class MainActivity : Activity() {
                     if (!isFinishing && !isDestroyed) {
                         trackedTxid = result.txid
                         trackedRecipient = review.recipient
+                        getSharedPreferences("mainnet_tx_tracking", MODE_PRIVATE).edit()
+                            .putString("txid", result.txid).putString("recipient", review.recipient).apply()
                         status.text = "قبلت العقدة المعاملة محلياً، وهذا ليس تأكيداً نهائياً.\nTXID: ${result.txid}\nإقرارات الأقران: ${result.peersAccepted}/${result.peersAttempted}\nجارٍ تتبع التأكيدات وتحديث بيانات المستلم..."
-                        sendButton.isEnabled = true
+                        sendButton.isEnabled = false
                         refreshWallet()
                         mainHandler.removeCallbacks(confirmationTracker)
                         mainHandler.post(confirmationTracker)
@@ -667,6 +678,8 @@ class MainActivity : Activity() {
                         if (txStatus == "confirmed" && confirmations >= FINAL_CONFIRMATIONS) {
                             trackedTxid = null
                             trackedRecipient = null
+                            getSharedPreferences("mainnet_tx_tracking", MODE_PRIVATE).edit().clear().apply()
+                            sendButton.isEnabled = true
                             mainHandler.removeCallbacks(confirmationTracker)
                         } else mainHandler.postDelayed(confirmationTracker, CONFIRMATION_POLL_INTERVAL_MS)
                     }
