@@ -161,7 +161,7 @@ class MainActivity : Activity() {
             }
         }
         walletCard.addView(copyAddressButton, matchParams(bottom = 9))
-        sendButton = actionButton("إرسال BTC").apply {
+        sendButton = actionButton("إرسال BTC على V31").apply {
             isEnabled = false
             setOnClickListener { showSendDialog() }
         }
@@ -238,7 +238,7 @@ class MainActivity : Activity() {
         layout.addView(label("حماية الأصول أولاً", 14f, Color.rgb(255, 198, 116), true).apply {
             setPadding(dp(4), dp(6), dp(4), dp(4))
         })
-        layout.addView(label("الإرسال الأصلي BTC متاح عبر مراجعة وتأكيد صريحين لكل معاملة. التبديل والتداول وWeb3 وStaking غير مفعّلة. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
+        layout.addView(label("إرسال V31 فقط عبر مراجعة وتأكيد صريحين. الإرسال إلى Bitcoin Core Mainnet الخارجي غير مفعّل بعد. التبديل والتداول وWeb3 وStaking غير مفعّلة. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
             setPadding(dp(4), dp(4), dp(4), 0)
         })
         setContentView(scroll)
@@ -533,7 +533,7 @@ class MainActivity : Activity() {
 
     private fun showSendDialog() {
         val recipientInput = EditText(this).apply {
-            hint = "عنوان BTC Mainnet للمستلم"
+            hint = "عنوان V31 (btc + 64 حرفاً سداسياً)"
             setSingleLine(true)
             textSize = 14f
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -552,8 +552,8 @@ class MainActivity : Activity() {
             addView(amountInput, matchParams())
         }
         AlertDialog.Builder(this)
-            .setTitle("إرسال BTC على الشبكة الرئيسية")
-            .setMessage("أدخل عنوان Bitcoin Mainnet صالحاً والمبلغ. لن يتم الإرسال قبل عرض تفاصيل المعاملة وتأكيدك.")
+            .setTitle("إرسال BTC على V31 على الشبكة الرئيسية")
+            .setMessage("هذا المسار مخصص حصراً لشبكة V31 المستقلة. عناوين Bitcoin Core (1... و3... وbc1...) لا تُرسل عبر هذا المسار. لن يتم الإرسال قبل عرض التفاصيل وتأكيدك.")
             .setView(form)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("مراجعة المعاملة") { _, _ ->
@@ -563,6 +563,17 @@ class MainActivity : Activity() {
     }
 
     private fun prepareSendReview(recipient: String, amount: String) {
+        // This button currently submits only to the independent V31 ledger.
+        // Reject external Bitcoin Core destinations explicitly; never route them to V31.
+        if (!MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.V31_BTC, recipient)) {
+            status.text = if (MainnetDestinationValidator.validate(MainnetDestinationValidator.Network.BITCOIN_CORE, recipient)) {
+                "هذا عنوان Bitcoin Core Mainnet خارجي. الإرسال المباشر إلى عقدة Bitcoin Core لم يكتمل بعد؛ لم تُنشأ معاملة ولم يُبث شيء."
+            } else {
+                "العنوان ليس عنوان V31 صالحاً. اختر شبكة الإرسال الصحيحة؛ لم تُنشأ معاملة ولم يُبث شيء."
+            }
+            sendButton.isEnabled = true
+            return
+        }
         val sender = receiveAddress ?: return
         sendButton.isEnabled = false
         status.text = "جارٍ تجهيز المعاملة محلياً والتحقق من المدخلات القابلة للإنفاق..."
@@ -584,7 +595,7 @@ class MainActivity : Activity() {
                 val review = client.build(snapshot.balance, sender, publicKey, recipient, amount, 0L)
                 mainHandler.post {
                     if (isFinishing || isDestroyed) return@post
-                    val details = "الشبكة: Bitcoin Mainnet V31\n" +
+                    val details = "الشبكة: V31 Mainnet (مستقلة عن Bitcoin Core)\n" +
                         "من: $sender\n" +
                         "إلى: ${review.recipient}\n" +
                         "المبلغ: ${btc(review.amountSatoshi)} BTC\n" +
@@ -614,7 +625,7 @@ class MainActivity : Activity() {
 
     private fun submitReviewedTransaction(client: V31TransactionClient, review: V31TransactionClient.Review) {
         sendButton.isEnabled = false
-        status.text = "تم التأكيد. جارٍ توقيع المعاملة محلياً ثم إرسالها إلى Bitcoin Mainnet..."
+        status.text = "تم التأكيد. جارٍ توقيع معاملة V31 محلياً ثم إرسالها إلى عقدة V31..."
         executor.execute {
             try {
                 val signedReview = client.sign(review)
