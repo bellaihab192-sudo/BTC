@@ -167,3 +167,68 @@ func TestReleasePSBTInputsRefusesEmptyInputList(t *testing.T) {
 		t.Fatal("empty PSBT input list must not trigger unlock-all")
 	}
 }
+
+
+func TestCreateSignReservedPSBTUsesOnlyReservedInputsAndNeverBroadcasts(t *testing.T) {
+	const reservedTxID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	methods := make([]string, 0, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		methods = append(methods, req.Method)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "getblockchaininfo":
+			_, _ = w.Write([]byte(\`{"result":{"chain":"main","blocks":900000,"headers":900000,"initialblockdownload":false},"error":null}\`))
+		case "getwalletinfo":
+			_, _ = w.Write([]byte(\`{"result":{"walletname":"reserve","private_keys_enabled":true},"error":null}\`))
+		case "walletcreatefundedpsbt":
+			var params []json.RawMessage
+			if err := json.Unmarshal(mustMarshalForTest(t, req.Params), &params); err != nil { t.Fatal(err) }
+			var opts map[string]json.RawMessage
+			if err := json.Unmarshal(params[3], &opts); err != nil { t.Fatal(err) }
+			if len(opts["fee_rate"]) == 0 || opts["fee_rate"][0] == '"' {
+				t.Errorf("fee_rate must be a JSON number in BTC/kvB, got %s", opts["fee_rate"])
+			}
+			if string(opts["add_inputs"]) != "false" {
+				t.Errorf("wallet must not append unreserved inputs, got add_inputs=%s", opts["add_inputs"])
+			}
+			_, _ = w.Write([]byte(\`{"result":{"psbt":"unsigned-psbt","fee":0.00001000},"error":null}\`))
+		case "decodepsbt":
+			_, _ = w.Write([]byte(\`{"result":{"tx":{"vin":[{"txid":"\`+reservedTxID+\`","vout":2}]}},"error":null}\`))
+		case "walletprocesspsbt":
+			_, _ = w.Write([]byte(\`{"result":{"psbt":"signed-psbt","complete":true},"error":null}\`))
+		case "finalizepsbt":
+			_, _ = w.Write([]byte(\`{"result":{"hex":"00","complete":true},"error":null}\`))
+		case "decoderawtransaction":
+			_, _ = w.Write([]byte(\`{"result":{"txid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"error":null}\`))
+		default:
+			t.Errorf("unexpected RPC method %q; reserved PSBT path must never broadcast", req.Method)
+			http.Error(w, "unexpected method", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewCoreClient(server.URL, "rpc-user", "rpc-pass", "reserve")
+	if err != nil { t.Fatal(err) }
+	got, err := client.CreateSignReservedPSBT(context.Background(), "bc1qexample", 100000, 2000, 2, []CoreOutpoint{{TxID: reservedTxID, Vout: 2}})
+	if err != nil { t.Fatal(err) }
+	if got.TxID != strings.Repeat("b", 64) || got.RawTxHex != "00" || got.FeeSats != 1000 {
+		t.Fatalf("unexpected signed withdrawal: %+v", got)
+	}
+	want := []string{"getblockchaininfo", "getwalletinfo", "walletcreatefundedpsbt", "decodepsbt", "walletprocesspsbt", "finalizepsbt", "decoderawtransaction"}
+	if strings.Join(methods, ",") != strings.Join(want, ",") {
+		t.Fatalf("unexpected RPC call sequence: %v", methods)
+	}
+}
+
+func mustMarshalForTest(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil { t.Fatal(err) }
+	return raw
+}
