@@ -31,7 +31,7 @@ class AndroidKeystoreEd25519Signer(
 
     fun hasIdentity(context: Context): Boolean {
         val prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-        return prefs.contains(CIPHERTEXT_KEY) || keyStore().containsAlias(alias)
+        return prefs.contains(CIPHERTEXT_KEY) || keyStore().containsAlias(alias) || keyStore().containsAlias(LEGACY_NATIVE_ALIAS)
     }
 
     fun loadIdentity(context: Context): Identity {
@@ -48,7 +48,7 @@ class AndroidKeystoreEd25519Signer(
             return Identity(publicHex, address)
         }
         // Preserve detection of keys created by the earlier native-Keystore build.
-        if (keyStore().containsAlias(alias)) {
+        if (keyStore().containsAlias(alias) || keyStore().containsAlias(LEGACY_NATIVE_ALIAS)) {
             throw IllegalStateException("A legacy device-bound key exists but cannot be exported for safe migration. It was not replaced.")
         }
         throw IllegalStateException("Wallet key has not been created on this device")
@@ -145,5 +145,6 @@ class AndroidKeystoreEd25519Signer(
         const val ADDRESS_KEY = "address"
         const val IV_KEY = "iv"
         const val CIPHERTEXT_KEY = "seed_aes_gcm"
+        const val LEGACY_NATIVE_ALIAS = "btc-mainnet-v31-wallet-key"
     }
 }
