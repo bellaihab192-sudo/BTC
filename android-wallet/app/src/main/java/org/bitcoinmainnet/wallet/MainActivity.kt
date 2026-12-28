@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +21,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val signer by lazy { AndroidKeystoreEd25519Signer() }
+    private val importer by lazy { LegacyWalletImporter() }
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var receiveAddress: String? = null
@@ -91,6 +94,21 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(create, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val importWallet = Button(this).apply {
+            text = "Import existing V31 wallet file"
+            setOnClickListener {
+                if (receiveAddress != null || signer.hasIdentity() || importer.hasImportedWallet(this@MainActivity)) {
+                    status.text = "A wallet already exists on this device. Import cannot overwrite it."
+                    return@setOnClickListener
+                }
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                }
+                startActivityForResult(picker, REQUEST_IMPORT_WALLET)
+            }
+        }
+        layout.addView(importWallet, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         layout.addView(copyAddress, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
         layout.addView(TextView(this).apply {
@@ -125,24 +143,95 @@ class MainActivity : Activity() {
 
         // Restore an existing public identity off the UI thread; never silently create a key.
         create.isEnabled = false
+        importWallet.isEnabled = false
         executor.execute {
             try {
-                val identity = if (signer.hasIdentity()) signer.loadIdentity() else null
+                val deviceIdentity = if (signer.hasIdentity()) signer.loadIdentity() else null
+                val importedIdentity = if (deviceIdentity == null && importer.hasImportedWallet(this)) {
+                    importer.loadImportedIdentity(this)
+                } else null
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        if (identity != null) showIdentity(identity, status, copyAddress)
-                        create.isEnabled = true
+                        when {
+                            deviceIdentity != null -> {
+                                showIdentity(deviceIdentity, status, copyAddress)
+                                create.isEnabled = false
+                                importWallet.isEnabled = false
+                            }
+                            importedIdentity != null -> {
+                                showImportedIdentity(importedIdentity, status, copyAddress)
+                                create.isEnabled = false
+                                importWallet.isEnabled = false
+                            }
+                            else -> {
+                                create.isEnabled = true
+                                importWallet.isEnabled = true
+                            }
+                        }
                     }
                 }
             } catch (error: Exception) {
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
-                        status.text = "Existing wallet key cannot be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
-                        create.isEnabled = true
+                        status.text = "Existing wallet could not be loaded: ${error.message ?: "Keystore error"}. No replacement key was created."
+                        create.isEnabled = false
+                        importWallet.isEnabled = false
                     }
                 }
             }
         }
+    }
+
+    @Deprecated("Use Activity Result APIs when migrating the minimum Android dependency set")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_IMPORT_WALLET || resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: run {
+            Toast.makeText(this, "No wallet file selected", Toast.LENGTH_SHORT).show()
+            return
+        }
+        status.text = "Validating V31 wallet file and encrypting it locally…"
+        executor.execute {
+            try {
+                val identity = importer.importLegacy(uri, contentResolver, this, signer.hasIdentity())
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        showImportedIdentity(identity, status, findCopyAddressButton())
+                        status.append("\nPrivate key is encrypted with an Android Keystore AES-256-GCM key. No key material was uploaded.")
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Wallet import rejected: ${error.message ?: "validation or encryption failed"}. Existing wallet data was not replaced."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findCopyAddressButton(): Button {
+        val root = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as? ViewGroup
+        fun search(group: ViewGroup): Button? {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child is Button && child.text == "Copy receive address") return child
+                if (child is ViewGroup) search(child)?.let { return it }
+            }
+            return null
+        }
+        return root?.let { search(it) } ?: Button(this).apply { isEnabled = false }
+    }
+
+    private fun showImportedIdentity(
+        identity: LegacyWalletImporter.ImportedIdentity,
+        status: TextView,
+        copyAddress: Button
+    ) {
+        receiveAddress = identity.address
+        copyAddress.isEnabled = true
+        refreshButton.isEnabled = true
+        status.text = "Existing V31 wallet imported and encrypted on this device.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nPrivate key remains encrypted locally. Transaction signing and broadcast are not enabled."
     }
 
     override fun onResume() {
@@ -224,6 +313,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REFRESH_INTERVAL_MS = 30_000L
+        const val REQUEST_IMPORT_WALLET = 3101
     }
 
     private fun showIdentity(
