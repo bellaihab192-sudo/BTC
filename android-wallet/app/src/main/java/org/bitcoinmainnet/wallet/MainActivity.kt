@@ -167,7 +167,7 @@ class MainActivity : Activity() {
                             }
                             importedIdentity != null -> {
                                 showImportedIdentity(importedIdentity, status, copyAddressButton)
-                                create.isEnabled = false
+                                createWalletButton.isEnabled = false
                                 importWalletButton.isEnabled = false
                             }
                             else -> {
