@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var createWalletButton: Button
     private lateinit var importWalletButton: Button
     private lateinit var copyAddressButton: Button
+    private lateinit var sendButton: Button
+    private var walletUsesImportedKey: Boolean = false
     private val refreshTicker = object : Runnable {
         override fun run() {
             if (receiveAddress != null && refreshButton.isEnabled) refreshWallet()
@@ -151,7 +153,12 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "تم نسخ عنوان الاستقبال", Toast.LENGTH_SHORT).show()
             }
         }
-        walletCard.addView(copyAddressButton, matchParams())
+        walletCard.addView(copyAddressButton, matchParams(bottom = 9))
+        sendButton = actionButton("إرسال BTC").apply {
+            isEnabled = false
+            setOnClickListener { showSendDialog() }
+        }
+        walletCard.addView(sendButton, matchParams())
         layout.addView(walletCard, marginParams(bottom = 16))
 
         val features = panel()
@@ -224,7 +231,7 @@ class MainActivity : Activity() {
         layout.addView(label("حماية الأصول أولاً", 14f, Color.rgb(255, 198, 116), true).apply {
             setPadding(dp(4), dp(6), dp(4), dp(4))
         })
-        layout.addView(label("الإصدار الحالي يقرأ هوية الشبكة والرصيد وUTXO وسجل المعاملات فقط. إرسال المعاملات والتداول والتبديل وWeb3 غير مفعّلة بعد. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
+        layout.addView(label("الإرسال الأصلي BTC متاح عبر مراجعة وتأكيد صريحين لكل معاملة. التبديل والتداول وWeb3 وStaking غير مفعّلة. لا تشارك ملف محفظتك أو عبارة الاسترداد أو كلمة المرور مع أي جهة.", 12f, Color.rgb(143, 164, 193), false).apply {
             setPadding(dp(4), dp(4), dp(4), 0)
         })
         setContentView(scroll)
@@ -420,7 +427,9 @@ class MainActivity : Activity() {
         copyAddress: Button
     ) {
         receiveAddress = identity.address
+        walletUsesImportedKey = true
         copyAddress.isEnabled = true
+        sendButton.isEnabled = true
         refreshButton.isEnabled = true
         status.text = "Existing V31 wallet imported and encrypted on this device.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nPrivate key remains encrypted locally. Transaction signing and broadcast are not enabled."
     }
@@ -495,6 +504,112 @@ class MainActivity : Activity() {
                 }
             } finally {
                 connection?.disconnect()
+            }
+        }
+    }
+
+    private fun showSendDialog() {
+        val recipientInput = EditText(this).apply {
+            hint = "عنوان BTC Mainnet للمستلم"
+            setSingleLine(true)
+            textSize = 14f
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val amountInput = EditText(this).apply {
+            hint = "المبلغ بـ BTC (حتى 8 منازل عشرية)"
+            setSingleLine(true)
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(recipientInput, matchParams(bottom = 12))
+            addView(amountInput, matchParams())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("إرسال BTC على الشبكة الرئيسية")
+            .setMessage("أدخل عنوان Bitcoin Mainnet صالحاً والمبلغ. لن يتم الإرسال قبل عرض تفاصيل المعاملة وتأكيدك.")
+            .setView(form)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("مراجعة المعاملة") { _, _ ->
+                prepareSendReview(recipientInput.text.toString().trim(), amountInput.text.toString().trim())
+            }
+            .show()
+    }
+
+    private fun prepareSendReview(recipient: String, amount: String) {
+        val sender = receiveAddress ?: return
+        sendButton.isEnabled = false
+        status.text = "جارٍ تجهيز المعاملة محلياً والتحقق من المدخلات القابلة للإنفاق..."
+        executor.execute {
+            try {
+                val base = apiUrl.text.toString().trim()
+                val snapshot = MainnetReadOnlyApi(base).readWallet(sender)
+                val imported = walletUsesImportedKey
+                val publicKey = if (imported) {
+                    importer.loadImportedIdentity(this@MainActivity).publicKeyHex
+                } else {
+                    signer.loadIdentity(this@MainActivity).publicKeyHex
+                }
+                val client = V31TransactionClient(base) { preimage ->
+                    if (imported) importer.signImportedV31Preimage(this@MainActivity, preimage)
+                    else signer.signV31Preimage(this@MainActivity, preimage)
+                }
+                // V31 currently has no mandatory fee schedule: show zero explicitly, never invent one.
+                val review = client.build(snapshot.balance, sender, publicKey, recipient, amount, 0L)
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    val details = "الشبكة: Bitcoin Mainnet V31\n" +
+                        "من: $sender\n" +
+                        "إلى: \${review.recipient}\n" +
+                        "المبلغ: \${btc(review.amountSatoshi)} BTC\n" +
+                        "الرسوم: \${btc(review.feeSatoshi)} BTC\n" +
+                        "الباقي: \${btc(review.changeSatoshi)} BTC\n" +
+                        "إجمالي المدخلات: \${btc(review.inputSatoshi)} BTC\n" +
+                        "TXID: \${review.txid}\n\n" +
+                        "تحقق من العنوان والمبلغ. الضغط على «تأكيد وإرسال» سيبث المعاملة إلى Mainnet."
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("مراجعة نهائية قبل الإرسال")
+                        .setMessage(details)
+                        .setNegativeButton("إلغاء") { _, _ -> sendButton.isEnabled = true }
+                        .setPositiveButton("تأكيد وإرسال") { _, _ -> submitReviewedTransaction(client, review) }
+                        .setOnCancelListener { sendButton.isEnabled = true }
+                        .show()
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "تعذر تجهيز المعاملة: \${error.message ?: "خطأ تحقق"}. لم يتم إرسال أي شيء."
+                        sendButton.isEnabled = true
+                    }
+                }
+            }
+        }
+    }
+
+    private fun submitReviewedTransaction(client: V31TransactionClient, review: V31TransactionClient.Review) {
+        sendButton.isEnabled = false
+        status.text = "جارٍ إرسال المعاملة الموقعة إلى عقدة Bitcoin Mainnet..."
+        executor.execute {
+            try {
+                val result = client.submit(review)
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "قبلت العقدة المعاملة محلياً.\nTXID: \${result.txid}\nالحالة: \${result.status}\nإقرارات الأقران: \${result.peersAccepted}/\${result.peersAttempted}\nجارٍ تحديث الرصيد والسجل."
+                        sendButton.isEnabled = true
+                        refreshWallet()
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "لم يتأكد قبول المعاملة: \${error.message ?: "انقطاع اتصال"}. لا تعاود الإرسال تلقائياً؛ حدّث السجل أولاً للتحقق."
+                        sendButton.isEnabled = true
+                        refreshWallet()
+                    }
+                }
             }
         }
     }
@@ -576,7 +691,9 @@ class MainActivity : Activity() {
         copyAddress: Button
     ) {
         receiveAddress = identity.address
+        walletUsesImportedKey = false
         copyAddress.isEnabled = true
+        sendButton.isEnabled = true
         refreshButton.isEnabled = true
         status.text = "Wallet key available in Android Keystore.\nReceive address:\n${identity.address}\n\nPublic key:\n${identity.publicKeyHex}\n\nRecovery export is not implemented. Do not uninstall the app or reset this device if you need this key."
     }
