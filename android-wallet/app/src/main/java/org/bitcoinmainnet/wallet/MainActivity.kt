@@ -664,7 +664,7 @@ class MainActivity : Activity() {
                         append("Fee ${btc(tx.optLong("fee_satoshi"))} BTC\n")
                     }
                     append("Mainnet height: $height\n")
-                    append("\nRead-only connection successful. No transaction was signed or broadcast.")
+                    append("\nتم تحديث بيانات محفظة Bitcoin Mainnet V31.")
                 }
                 mainHandler.post {
                     walletReadout.text = report
