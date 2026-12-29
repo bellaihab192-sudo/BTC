@@ -111,3 +111,33 @@ Phase E — Controlled withdrawal:
 ## 9. Explicit non-goals
 
 This change does not alter V31 consensus, genesis, supply, balances, or existing addresses; does not bridge or wrap assets; does not convert internal credits into external BTC; and does not enable a withdrawal merely because a feature flag is true.
+
+
+## 10. V31 source audit — 2026-12-29
+
+The following are direct observations from the V31 `main` source, not deployment claims:
+
+### Existing key and address implementation
+
+- `node/internal/core/types.go` derives native addresses as `btc` + SHA-256(public Ed25519 key), and `SignInput` verifies Ed25519 signatures. This is the V31 identity domain; it is not a Bitcoin Core key/address implementation.
+- `node/internal/wallet/wallet.go` creates Ed25519 keypairs and writes the private key as hex in a JSON file with mode 0600. That file format is not a Bitcoin Core wallet backup and is not suitable as an Android recovery format.
+- The Android `MainActivity.kt` labels the network `btc-mainnet-v10`, creates/loads an Ed25519 Keystore identity, and explicitly states that transaction submission, broadcast, recovery export, and reviewed transaction signing are unavailable.
+- The Android source tree currently exposes only `MainActivity.kt` under its wallet package. Its references to `AndroidKeystoreEd25519Signer` and `MainnetReadOnlyApi` do not resolve to files in that package on `main`. The expected Gradle build files at `android-wallet/app/build.gradle.kts`, `android-wallet/build.gradle.kts`, and `android-wallet/settings.gradle.kts` were not found. Therefore an official, reproducible Android build is not established by the current source tree.
+
+### Existing Bitcoin Core signing path
+
+- `node/internal/bitcoinrpc/core_wallet.go` contains a Bitcoin Core Mainnet PSBT signer. It checks the Core chain is `main`, refuses initial block download, checks the configured wallet is unlocked, creates/finalizes a PSBT, and verifies the finalized input set and exact destination amount. It returns signed bytes and deliberately does not broadcast.
+- `node/cmd/node/main.go` exposes `POST /api/v1/bitcoin/mainnet/withdrawals/sign`, protected by `X-Bitcoin-Signer-Token` and the `BITCOIN_MAINNET_SIGNER_API_TOKEN` environment variable (minimum 32 characters). It pins the change address to `BITCOIN_CORE_CHANGE_ADDRESS`.
+- `node/internal/withdrawal/intents.go` still persists every request with status `blocked_adapter_unavailable` and `execution_enabled=false`; it explicitly does not reserve funds, sign, or broadcast.
+- `node/internal/withdrawal/registry.go` sets Bitcoin Mainnet `ExecutionEnabled=false`. The HTTP withdrawal registry also reports `execution_enabled=false`.
+- `POST /api/v1/bitcoin/mainnet/broadcast` is separately gated by `BITCOIN_MAINNET_BROADCAST_ENABLED`; it broadcasts raw signed transaction bytes through the configured Bitcoin RPC endpoint. This is not wired into the withdrawal intent lifecycle.
+
+### Blocking integration and safety gaps before any Mainnet send
+
+1. No durable database-backed treasury UTXO reservation is connected to `CreateIntent` or the PSBT signer. The signer accepts caller-supplied outpoints but does not itself query `gettxout` to prove each outpoint remains unspent/confirmed or reconcile it with a durable reservation record before signing.
+2. The signer validates the exact recipient amount and forbids non-change outputs, but a production approval record must also bind the request ID, reserved outpoints, destination, amount, fee ceiling, change policy, expiry, and one-time authorization. The current signer request has no withdrawal-intent ID or approval nonce.
+3. The signing endpoint and broadcast endpoint are separate APIs; no worker state machine is present in these inspected files to persist the signed raw transaction and txid, broadcast idempotently, then track confirmations/replacements/reorgs.
+4. The Android source presently has no Bitcoin secp256k1/BIP-39/BIP-32 signing or restore implementation, no transaction submission flow, and no complete Gradle project definition in the expected paths.
+5. The external reserve wallet's actual Bitcoin Mainnet UTXOs, ownership, confirmations, spendable amount, and change address have not been proven by this source audit. The stated 5,000,000 BTC reserve must remain an unverified claim until reconciled to live Bitcoin Mainnet UTXOs controlled by the configured treasury wallet.
+
+**Disposition:** keep this PR draft and keep withdrawal execution disabled. Do not enable either broadcast or withdrawal flags, do not migrate or relabel V31 balances, and do not issue a wallet APK until the gaps above are implemented and tested. This audit does not claim that any transaction has been signed or broadcast.
