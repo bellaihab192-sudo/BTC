@@ -47,3 +47,9 @@ The node exposes `POST /internal/bitcoin-mainnet/withdrawals/broadcast` for the 
 It is fail-closed by default. The endpoint returns 503 unless `BITCOIN_MAINNET_WITHDRAWAL_BROADCAST_ENABLED=true`, and it additionally requires the separate `x-bitcoin-broadcast-token` matching `BITCOIN_MAINNET_BROADCAST_API_TOKEN`. Configure the token only on private Railway services; never expose it to browsers. This endpoint does not approve withdrawals, select UTXOs, or persist database state. The custody broadcaster must read only signed-persisted executions, durably record the RPC acknowledgement via `mark_bitcoin_mainnet_withdrawal_broadcast`, and implement recovery for an ambiguous RPC timeout before it is enabled.
 
 No broadcast is enabled by this code change.
+
+## Chainstack Bitcoin Mainnet RPC
+
+Set `BITCOIN_RPC_URL` on the private Railway service to the authenticated HTTPS Bitcoin Mainnet endpoint supplied by Chainstack. The existing `/api/v1/bitcoin/mainnet/status` and signed-raw-transaction broadcast gateway use this variable (with the legacy QuickNode variable retained only as a fallback). Keep the endpoint credential in Railway variables; never put it in source control, client code, logs, or a public response.
+
+Chainstack provides Bitcoin Core JSON-RPC over HTTPS for chain status, block/transaction reads, fee/mempool queries, and `sendrawtransaction` of an already signed transaction. It does not provide the application's custody private keys or a wallet RPC signer. The separate private signer path therefore still requires an independently controlled Bitcoin Core wallet/signing service; do not point `BITCOIN_CORE_RPC_URL` at a Chainstack shared RPC endpoint and assume wallet signing is available.
