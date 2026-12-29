@@ -129,7 +129,7 @@ func TestCoreWalletRejectsUnconfirmedOrInsufficientReserveUTXOs(t *testing.T) {
 	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "do not cover") {
 		t.Fatalf("expected insufficient reserve input refusal, got %v", err)
 	}
-	if strings.Join(*methods, ",") != "getblockchaininfo,getwalletinfo,gettxout" {
+	if strings.Join(*methods, ",") != "getblockchaininfo,getwalletinfo,validateaddress,gettxout" {
 		t.Fatalf("insufficient input must be rejected before PSBT creation: %v", *methods)
 	}
 }
