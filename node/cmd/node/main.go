@@ -299,6 +299,65 @@ func main() {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": bitcoinMainnetBroadcastEnabled() && info.Chain == "main" && !info.InitialBlockDownload})
 	})
+	// Bitcoin Core PSBT signer API. The authenticated exchange withdrawal worker
+	// calls this V31 endpoint; V31 delegates PSBT creation/signing to its configured
+	// Bitcoin Core Mainnet reserve wallet and never broadcasts from this handler.
+	mux.HandleFunc("/api/v1/bitcoin/mainnet/withdrawals/sign", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		expectedToken := strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_SIGNER_API_TOKEN"))
+		providedToken := strings.TrimSpace(r.Header.Get("X-Bitcoin-Signer-Token"))
+		if len(expectedToken) < 32 || len(providedToken) != len(expectedToken) ||
+			subtle.ConstantTimeCompare([]byte(providedToken), []byte(expectedToken)) != 1 {
+			http.Error(w, "unauthorized signer request", http.StatusUnauthorized)
+			return
+		}
+		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			http.Error(w, "application/json required", http.StatusUnsupportedMediaType)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		var request bitcoinrpc.MainnetSignRequest
+		if err := dec.Decode(&request); err != nil {
+			http.Error(w, "invalid Bitcoin Mainnet PSBT signing request", http.StatusBadRequest)
+			return
+		}
+		if request.Network != "bitcoin-mainnet" {
+			http.Error(w, "Bitcoin Mainnet is the only supported signing network", http.StatusBadRequest)
+			return
+		}
+		configuredChange := strings.TrimSpace(os.Getenv("BITCOIN_CORE_CHANGE_ADDRESS"))
+		if configuredChange == "" || (request.ChangeAddress != "" && request.ChangeAddress != configuredChange) {
+			http.Error(w, "Bitcoin Core reserve change address is not configured or does not match", http.StatusServiceUnavailable)
+			return
+		}
+		request.ChangeAddress = configuredChange
+		coreWallet, err := bitcoinrpc.NewCoreWallet(bitcoinrpc.CoreWalletConfig{
+			URL: os.Getenv("BITCOIN_CORE_RPC_URL"),
+			Username: os.Getenv("BITCOIN_CORE_RPC_USERNAME"),
+			Password: os.Getenv("BITCOIN_CORE_RPC_PASSWORD"),
+			Wallet: os.Getenv("BITCOIN_CORE_WALLET_NAME"),
+		})
+		if err != nil {
+			http.Error(w, "Bitcoin Core signer is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		result, err := coreWallet.SignMainnetPSBT(ctx, request)
+		if err != nil {
+			log.Printf("Bitcoin Mainnet PSBT signing rejected: %v", err)
+			http.Error(w, "Bitcoin Mainnet PSBT signing failed: "+err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
