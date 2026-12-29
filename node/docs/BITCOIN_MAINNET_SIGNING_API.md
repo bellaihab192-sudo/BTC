@@ -8,7 +8,10 @@ The exchange withdrawal signer calls the V31 node API. V31 is the API boundary a
 
 Headers:
 - `Content-Type: application/json`
-- `X-Bitcoin-Signer-Token: <shared high-entropy token>`
+- `X-Token: <V31 RPC_AUTH_TOKEN>` — required by the node's outer RPC authentication middleware.
+- `X-Bitcoin-Signer-Token: <shared high-entropy token>` — dedicated signing authorization, checked in constant time by this endpoint.
+
+Both tokens are required. The exchange worker sends `X-Token` from `BTC_NODE_RPC_TOKEN` (falling back to `RPC_AUTH_TOKEN`) and `X-Bitcoin-Signer-Token` from `BITCOIN_MAINNET_SIGNER_API_TOKEN`. These are separate credentials and must be configured to match the V31 service.
 
 Request body:
 ```json
