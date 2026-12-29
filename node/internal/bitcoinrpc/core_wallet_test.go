@@ -35,6 +35,7 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 			var options map[string]any
 			if err:=json.Unmarshal(req.Params[3],&options); err!=nil { t.Errorf("decode options: %v",err) }
 			if options["add_inputs"] != false { t.Errorf("PSBT must not add unreserved inputs: %#v",options) }
+			if options["fee_rate"] != float64(1) { t.Errorf("fee_rate must be passed as 1 sat/vB, got %#v",options["fee_rate"]) }
 			result = map[string]any{"psbt":"funded-psbt","fee":0.00001}
 		case "walletprocesspsbt":
 			result = map[string]any{"psbt":"signed-psbt"}
