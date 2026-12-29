@@ -589,13 +589,13 @@ class MainActivity : Activity() {
                 } else {
                     signer.loadIdentity(this@MainActivity).publicKeyHex
                 }
-                val client = WalletSessionClient(base) { message ->
+                val client = WalletSessionClient(base, signLoginMessage = { message ->
                     if (walletUsesImportedKey) {
                         importer.signImportedV31Preimage(this@MainActivity, message)
                     } else {
                         signer.signV31Preimage(this@MainActivity, message)
                     }
-                }
+                })
                 val login = client.login(address, publicKey)
                 val current = client.currentUser().optJSONObject("user")
                     ?: throw IllegalStateException("Authenticated session could not be read back")
