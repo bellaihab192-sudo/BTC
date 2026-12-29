@@ -205,7 +205,7 @@ class MainActivity : Activity() {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         }
         accountCard.addView(accountSessionReadout, matchParams(bottom = 10))
-        accountCard.addView(actionButton("تحضير سحب إلى Bitcoin Core Mainnet").apply {
+        accountCard.addView(actionButton("إرسال BTC · Bitcoin Core Mainnet").apply {
             setOnClickListener { showBitcoinMainnetWithdrawalDialog() }
         }, matchParams())
         layout.addView(accountCard, marginParams(bottom = 16))
