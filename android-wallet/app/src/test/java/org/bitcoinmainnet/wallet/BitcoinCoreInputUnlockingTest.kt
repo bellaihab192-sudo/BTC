@@ -23,7 +23,7 @@ class BitcoinCoreInputUnlockingTest {
             // Minimal push of DER signature + SIGHASH_ALL, then public key.
             val signatureLength = unlocking.scriptSig[0].toInt() and 0xff
             assertEquals(1 + signatureLength + 1 + 33, unlocking.scriptSig.size)
-            assertEquals(0x01, unlocking.scriptSig[signatureLength + 1].toInt() and 0xff)
+            assertEquals(0x01, unlocking.scriptSig[signatureLength].toInt() and 0xff)
             assertArrayEquals(hex(publicKey.publicKeyHex),
                 unlocking.scriptSig.copyOfRange(signatureLength + 2, unlocking.scriptSig.size))
         } finally {
