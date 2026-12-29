@@ -141,3 +141,10 @@ The following are direct observations from the V31 `main` source, not deployment
 5. The external reserve wallet's actual Bitcoin Mainnet UTXOs, ownership, confirmations, spendable amount, and change address have not been proven by this source audit. The stated 5,000,000 BTC reserve must remain an unverified claim until reconciled to live Bitcoin Mainnet UTXOs controlled by the configured treasury wallet.
 
 **Disposition:** keep this PR draft and keep withdrawal execution disabled. Do not enable either broadcast or withdrawal flags, do not migrate or relabel V31 balances, and do not issue a wallet APK until the gaps above are implemented and tested. This audit does not claim that any transaction has been signed or broadcast.
+
+
+### 11. Incremental signer hardening — confirmed UTXO preflight
+
+On the compatibility branch, `node/internal/bitcoinrpc/core_wallet.go` now queries Bitcoin Core `gettxout(txid, vout, false)` for every requested reserve outpoint before creating a PSBT. It refuses missing/spent outputs, outputs without at least one confirmation, invalid/non-positive values, integer overflow, and a confirmed-input total that does not cover the approved recipient amount plus the maximum fee. Passing `false` for `include_mempool` excludes mempool-only outputs from this preflight.
+
+The signer test fixture now asserts that `gettxout` is called before PSBT creation. This is a source-level hardening change only; it does **not** replace a durable database reservation or prove that two concurrent withdrawal workers cannot race for the same UTXO. A database-backed unique reservation/lease with atomic state transition is still mandatory, and CI/test execution has not been claimed here.
