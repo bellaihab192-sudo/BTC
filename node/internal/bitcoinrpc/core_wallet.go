@@ -116,6 +116,9 @@ type unspentOutput struct {
 }
 type coreAddressInfo struct {
 	IsMine bool `json:"ismine"`
+}
+type coreValidatedAddress struct {
+	IsMine bool `json:"ismine"`
 	IsValid bool `json:"isvalid"`
 }
 
@@ -168,8 +171,8 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if wallet.WalletName=="" { return result,errors.New("configured Bitcoin Core reserve wallet is unavailable") }
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
 	// The configured change destination must belong to this exact Core wallet.
-	var changeInfo coreAddressInfo
-	if err := c.call(ctx, true, "getaddressinfo", []any{req.ChangeAddress}, &changeInfo); err != nil {
+	var changeInfo coreValidatedAddress
+	if err := c.call(ctx, false, "validateaddress", []any{req.ChangeAddress}, &changeInfo); err != nil {
 		return result, fmt.Errorf("cannot verify configured reserve change address: %w", err)
 	}
 	if !changeInfo.IsMine || !changeInfo.IsValid {
@@ -198,7 +201,7 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 		if err := c.call(ctx, true, "getaddressinfo", []any{inputAddress}, &inputInfo); err != nil {
 			return result, fmt.Errorf("cannot verify ownership of reserve outpoint %s:%d: %w", in.TxID, in.Vout, err)
 		}
-		if !inputInfo.IsMine || !inputInfo.IsValid {
+		if !inputInfo.IsMine {
 			return result, fmt.Errorf("reserved outpoint %s:%d is not controlled by the configured reserve wallet", in.TxID, in.Vout)
 		}
 		value, err := btcToSats(utxo.Value)
