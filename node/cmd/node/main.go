@@ -357,6 +357,61 @@ func main() {
 			"next_step": "Persist raw_tx_hex and txid atomically in the withdrawal execution row before any broadcast.",
 		})
 	})
+	// Internal withdrawal broadcaster. Disabled unless explicitly enabled after release checks.
+	// It accepts only the exact raw transaction and TXID already persisted by the custody database.
+	mux.HandleFunc("/internal/bitcoin-mainnet/withdrawals/broadcast", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		if strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_WITHDRAWAL_BROADCAST_ENABLED")) != "true" {
+			http.Error(w, "Bitcoin Mainnet withdrawal broadcast is disabled", http.StatusServiceUnavailable)
+			return
+		}
+		broadcastToken := strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_BROADCAST_API_TOKEN"))
+		supplied := r.Header.Get("x-bitcoin-broadcast-token")
+		if broadcastToken == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(broadcastToken)) != 1 {
+			http.Error(w, "unauthorized withdrawal broadcast request", http.StatusUnauthorized)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		var body struct {
+			RawTxHex string `json:"raw_tx_hex"`
+			ExpectedTxID string `json:"expected_txid"`
+		}
+		if err := dec.Decode(&body); err != nil {
+			http.Error(w, "invalid broadcast request", http.StatusBadRequest)
+			return
+		}
+		if body.RawTxHex == "" || len(body.ExpectedTxID) != 64 {
+			http.Error(w, "persisted raw transaction and expected TXID are required", http.StatusBadRequest)
+			return
+		}
+		client, err := bitcoinrpc.NewCoreClient(
+			strings.TrimSpace(os.Getenv("BITCOIN_CORE_RPC_URL")),
+			os.Getenv("BITCOIN_CORE_RPC_USER"),
+			os.Getenv("BITCOIN_CORE_RPC_PASSWORD"),
+			os.Getenv("BITCOIN_CORE_WALLET"),
+		)
+		if err != nil {
+			http.Error(w, "Bitcoin Core wallet RPC is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		txid, err := client.BroadcastRaw(ctx, body.RawTxHex, body.ExpectedTxID)
+		if err != nil {
+			http.Error(w, "Bitcoin Core withdrawal broadcast failed", http.StatusUnprocessableEntity)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"network": "bitcoin-mainnet", "txid": txid, "broadcast": true,
+		})
+	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
