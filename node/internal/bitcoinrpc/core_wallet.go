@@ -172,7 +172,7 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
 	// The configured change destination must belong to this exact Core wallet.
 	var changeInfo coreValidatedAddress
-	if err := c.call(ctx, false, "validateaddress", []any{req.ChangeAddress}, &changeInfo); err != nil {
+	if err := c.call(ctx, true, "validateaddress", []any{req.ChangeAddress}, &changeInfo); err != nil {
 		return result, fmt.Errorf("cannot verify configured reserve change address: %w", err)
 	}
 	if !changeInfo.IsMine || !changeInfo.IsValid {
