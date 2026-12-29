@@ -24,3 +24,18 @@ This adapter does not own account balances or approval state. The caller must co
 Do not set `BITCOIN_MAINNET_BROADCAST_ENABLED=true` on the existing raw-transaction gateway as a substitute for this worker. Do not deploy with public RPC exposure. Do not store wallet passphrases or private keys in source control or client-side application code.
 
 No live broadcast is performed by package tests.
+
+## Internal sign-only HTTP adapter
+
+The node exposes `POST /internal/bitcoin-mainnet/withdrawals/sign` for the exchange withdrawal worker. It requires both the node's normal `x-token` authentication and a separate `x-bitcoin-signer-token` matching `BITCOIN_MAINNET_SIGNER_API_TOKEN`.
+
+Required private Railway service variables:
+- `BITCOIN_CORE_RPC_URL`
+- `BITCOIN_CORE_RPC_USER`
+- `BITCOIN_CORE_RPC_PASSWORD`
+- `BITCOIN_CORE_WALLET`
+- `BITCOIN_MAINNET_SIGNER_API_TOKEN`
+
+Request fields: `destination`, `amount_sats`, `max_fee_sats`, `fee_rate_sat_vbyte`, and `reserved_inputs` (the exact `txid`/`vout` list returned by the database reservation step).
+
+The endpoint calls `CreateSignReservedPSBT`, refuses non-Mainnet/IBD and watch-only wallets, enforces the fee ceiling and exact input set, then returns finalized raw transaction bytes and the locally decoded TXID. It always returns `broadcast: false`. The exchange worker must persist both values using `persist_bitcoin_mainnet_signed_withdrawal` before any broadcast path is considered. Keep this endpoint private; never put either token in browser code.
