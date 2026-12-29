@@ -14,8 +14,8 @@ import (
 // CoreOutpoint is an exact reserve UTXO selected and locked by the platform
 // ledger. The adapter must never silently add wallet inputs.
 type CoreOutpoint struct {
-	TxID string
-	Vout uint32
+	TxID string `json:"txid"`
+	Vout uint32 `json:"vout"`
 }
 
 // CoreSignedWithdrawal is returned to the custody worker. The worker must
