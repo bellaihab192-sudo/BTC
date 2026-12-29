@@ -32,7 +32,9 @@ func coreRPCFixtureWithUTXO(t *testing.T, chain string, unlocked int64, utxoValu
 		case "getwalletinfo":
 			result = map[string]any{"walletname":"reserve-main","unlocked_until":unlocked}
 		case "gettxout":
-			result = map[string]any{"value":utxoValue,"confirmations":utxoConfirmations}
+			result = map[string]any{"value":utxoValue,"confirmations":utxoConfirmations,"scriptPubKey":map[string]any{"address":coreTestChange}}
+		case "getaddressinfo":
+			result = map[string]any{"ismine":true,"isvalid":true}
 		case "walletcreatefundedpsbt":
 			var options map[string]any
 			if err:=json.Unmarshal(req.Params[3],&options); err!=nil { t.Errorf("decode options: %v",err) }
@@ -85,7 +87,7 @@ func TestCoreWalletSignsReservedMainnetPSBTWithoutBroadcast(t *testing.T) {
 	if result.Network!="bitcoin-mainnet" || !result.Signed || result.Broadcast || result.TxID=="" || result.RawTxHex!="0200000001" || result.FeeSats!="1000" {
 		t.Fatalf("unexpected signed result: %#v",result)
 	}
-	want:=[]string{"getblockchaininfo","getwalletinfo","gettxout","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
+	want:=[]string{"getblockchaininfo","getwalletinfo","getaddressinfo","gettxout","getaddressinfo","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
 	if strings.Join(*methods,",")!=strings.Join(want,",") { t.Fatalf("RPC sequence = %v, want %v",*methods,want) }
 }
 
