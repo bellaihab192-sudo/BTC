@@ -148,3 +148,15 @@ The following are direct observations from the V31 `main` source, not deployment
 On the compatibility branch, `node/internal/bitcoinrpc/core_wallet.go` now queries Bitcoin Core `gettxout(txid, vout, false)` for every requested reserve outpoint before creating a PSBT. It refuses missing/spent outputs, outputs without at least one confirmation, invalid/non-positive values, integer overflow, and a confirmed-input total that does not cover the approved recipient amount plus the maximum fee. Passing `false` for `include_mempool` excludes mempool-only outputs from this preflight.
 
 The signer test fixture now asserts that `gettxout` is called before PSBT creation. This is a source-level hardening change only; it does **not** replace a durable database reservation or prove that two concurrent withdrawal workers cannot race for the same UTXO. A database-backed unique reservation/lease with atomic state transition is still mandatory, and CI/test execution has not been claimed here.
+
+
+### 12. BTC1 database migration cross-check
+
+The current `bellaihab192-sudo/BTC1` `main` branch already includes migrations 026–034 in `db/postgresql_setup.sql`; a second competing reservation schema must not be invented.
+
+- Migration 014 defines reserve addresses, reserve UTXOs, proof/confirmation status, and the verified-unspent balance view.
+- Migrations 026–033 define atomic user-ledger holds, unique active UTXO reservations, six-confirmation maturity enforcement, durable signing/broadcast queues, and signed-TX persistence primitives.
+- Migration 034 defines the official reserve as `single_non_additive` and deliberately leaves `external_reserve_address_id` unset until the external Bitcoin address and control are verified. Its reconciliation view therefore cannot currently report a reconciled external reserve merely from the internal V31 reserve balance.
+- The BTC1 setup file includes these migrations, but the GitHub source search found no matching implementation references to `BITCOIN_MAINNET_SIGNER_API_TOKEN`, the V31 `/api/v1/bitcoin/mainnet/withdrawals/sign` endpoint, or the SQL worker claim functions. This indicates that database primitives exist in source but their end-to-end worker wiring is not established by this inspection.
+
+**Implementation consequence:** reuse and integrate the existing BTC1 migrations 014 and 026–034; do not create another reservation migration or run these migrations against production as part of this source-only change. The next integration must bind each SQL reservation row to the exact signer request and make worker lease ownership, approval, reserved outpoints, destination, amount, fee cap, signed raw transaction, and locally derived TXID verifiable end to end.
