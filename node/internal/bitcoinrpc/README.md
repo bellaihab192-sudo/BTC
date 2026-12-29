@@ -39,3 +39,11 @@ Required private Railway service variables:
 Request fields: `destination`, `amount_sats`, `max_fee_sats`, `fee_rate_sat_vbyte`, and `reserved_inputs` (the exact `txid`/`vout` list returned by the database reservation step).
 
 The endpoint calls `CreateSignReservedPSBT`, refuses non-Mainnet/IBD and watch-only wallets, enforces the fee ceiling and exact input set, then returns finalized raw transaction bytes and the locally decoded TXID. It always returns `broadcast: false`. The exchange worker must persist both values using `persist_bitcoin_mainnet_signed_withdrawal` before any broadcast path is considered. Keep this endpoint private; never put either token in browser code.
+
+## Private Bitcoin Mainnet withdrawal broadcast endpoint
+
+The node exposes `POST /internal/bitcoin-mainnet/withdrawals/broadcast` for the custody broadcaster only. It accepts the exact persisted `raw_tx_hex` and `expected_txid`, re-decodes the raw transaction locally, checks that the decoded TXID matches the persisted value, and then calls Bitcoin Core `sendrawtransaction`.
+
+It is fail-closed by default. The endpoint returns 503 unless `BITCOIN_MAINNET_WITHDRAWAL_BROADCAST_ENABLED=true`, and it additionally requires the separate `x-bitcoin-broadcast-token` matching `BITCOIN_MAINNET_BROADCAST_API_TOKEN`. Configure the token only on private Railway services; never expose it to browsers. This endpoint does not approve withdrawals, select UTXOs, or persist database state. The custody broadcaster must read only signed-persisted executions, durably record the RPC acknowledgement via `mark_bitcoin_mainnet_withdrawal_broadcast`, and implement recovery for an ambiguous RPC timeout before it is enabled.
+
+No broadcast is enabled by this code change.
