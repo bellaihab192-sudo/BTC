@@ -299,6 +299,64 @@ func main() {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": bitcoinMainnetBroadcastEnabled() && info.Chain == "main" && !info.InitialBlockDownload})
 	})
+	// Internal signing adapter. It signs only database-reserved outpoints and never broadcasts.
+	mux.HandleFunc("/internal/bitcoin-mainnet/withdrawals/sign", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		signerToken := strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_SIGNER_API_TOKEN"))
+		supplied := r.Header.Get("x-bitcoin-signer-token")
+		if signerToken == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(signerToken)) != 1 {
+			http.Error(w, "unauthorized signer request", http.StatusUnauthorized)
+			return
+		}
+		endpoint := strings.TrimSpace(os.Getenv("BITCOIN_CORE_RPC_URL"))
+		username := os.Getenv("BITCOIN_CORE_RPC_USER")
+		password := os.Getenv("BITCOIN_CORE_RPC_PASSWORD")
+		walletName := os.Getenv("BITCOIN_CORE_WALLET")
+		client, err := bitcoinrpc.NewCoreClient(endpoint, username, password, walletName)
+		if err != nil {
+			http.Error(w, "Bitcoin Core wallet RPC is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		var body struct {
+			Destination string `json:"destination"`
+			AmountSats int64 `json:"amount_sats"`
+			MaxFeeSats int64 `json:"max_fee_sats"`
+			FeeRateSatVByte int64 `json:"fee_rate_sat_vbyte"`
+			ReservedInputs []bitcoinrpc.CoreOutpoint `json:"reserved_inputs"`
+		}
+		if err := dec.Decode(&body); err != nil {
+			http.Error(w, "invalid signing request", http.StatusBadRequest)
+			return
+		}
+		if body.AmountSats <= 0 || body.MaxFeeSats <= 0 || body.FeeRateSatVByte <= 0 ||
+			len(body.ReservedInputs) == 0 || len(body.ReservedInputs) > 100 ||
+			strings.TrimSpace(body.Destination) == "" {
+			http.Error(w, "destination, positive amount/fee policy, and 1-100 reserved inputs are required", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		signed, err := client.CreateSignReservedPSBT(ctx, body.Destination, body.AmountSats,
+			body.MaxFeeSats, body.FeeRateSatVByte, body.ReservedInputs)
+		if err != nil {
+			http.Error(w, "reserved-input signing failed: "+err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"network": "bitcoin-mainnet", "txid": signed.TxID,
+			"raw_tx_hex": signed.RawTxHex, "fee_sats": signed.FeeSats,
+			"reserved_inputs": signed.ReservedInputs, "signed": true, "broadcast": false,
+			"next_step": "Persist raw_tx_hex and txid atomically in the withdrawal execution row before any broadcast.",
+		})
+	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
