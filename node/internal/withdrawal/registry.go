@@ -30,7 +30,7 @@ type Request struct {
 
 var networks = []Network{
 	{ID:"btc-native-v31",Name:"BTC Native V31",Asset:"BTC",AddressFormat:"btc + 64 lowercase hex",ExecutionEnabled:false,Reason:"Native-chain withdrawal requires a configured, audited signing and custody adapter; no external exchange deposit is implied."},
-	{ID:"bitcoin-mainnet",Name:"Bitcoin Mainnet",Asset:"BTC",AddressFormat:"Base58Check or Bech32/Bech32m mainnet address",ExecutionEnabled:false,Reason:"The existing endpoint only broadcasts externally signed raw transactions; this service does not create or sign Bitcoin transactions."},
+	{ID:"bitcoin-mainnet",Name:"Bitcoin Mainnet",Asset:"BTC",AddressFormat:"Base58Check or Bech32/Bech32m mainnet address",ExecutionEnabled:false,Reason:"V31 exposes an authenticated Bitcoin Core PSBT signing endpoint, but execution remains disabled until the dedicated reserve wallet, external UTXO reservations, broadcaster, finality observer, and exchange mapping are verified."},
 	{ID:"ethereum-mainnet",Name:"Ethereum Mainnet",Asset:"ETH",AddressFormat:"EVM 0x address",ExecutionEnabled:false,Reason:"Geth integration is not yet an enabled external withdrawal signer/broadcaster."},
 	{ID:"bnb-smart-chain",Name:"BNB Smart Chain",Asset:"BNB",AddressFormat:"EVM 0x address",ExecutionEnabled:false,Reason:"No verified BSC RPC, signer, or withdrawal adapter is configured."},
 }
