@@ -101,7 +101,12 @@ class MainActivity : Activity() {
         heroText.addView(label("محفظتك الرقمية", 25f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(5)) })
         heroText.addView(label("V31 · الشبكة الرئيسية", 13f, Color.rgb(176, 197, 224), false))
         hero.addView(heroText)
-        hero.addView(ThreeDCoinView(this), LinearLayout.LayoutParams(dp(112), dp(112)))
+        hero.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Bitcoin Mainnet"
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }, LinearLayout.LayoutParams(dp(112), dp(112)))
         layout.addView(hero, marginParams(bottom = 18))
 
         val networkPill = label("●  MAINNET · قراءة الرصيد والإرسال بعد التأكيد", 12f, Color.rgb(142, 220, 190), true).apply {
