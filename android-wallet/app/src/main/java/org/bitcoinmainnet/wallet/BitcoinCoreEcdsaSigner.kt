@@ -2,7 +2,7 @@ package org.bitcoinmainnet.wallet
 
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.ec.CustomNamedCurves
-import org.bouncycastle.crypto.generators.DSAKCalculator
+import org.bouncycastle.crypto.signers.DSAKCalculator
 import org.bouncycastle.crypto.params.ECDomainParameters
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters
 import org.bouncycastle.crypto.params.ECPublicKeyParameters
