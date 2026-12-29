@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -186,4 +185,3 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	return MainnetSignedResult{Network:"bitcoin-mainnet",Signed:true,Broadcast:false,TxID:strings.ToLower(decoded.TxID),RawTxHex:strings.ToLower(finalized.Hex),FeeSats:strconv.FormatInt(feeSats,10),ReservedInputs:req.ReservedInputs},nil
 }
 
-var _ = net.IPv4len
