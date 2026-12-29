@@ -160,3 +160,10 @@ The current `bellaihab192-sudo/BTC1` `main` branch already includes migrations 0
 - The BTC1 setup file includes these migrations, but the GitHub source search found no matching implementation references to `BITCOIN_MAINNET_SIGNER_API_TOKEN`, the V31 `/api/v1/bitcoin/mainnet/withdrawals/sign` endpoint, or the SQL worker claim functions. This indicates that database primitives exist in source but their end-to-end worker wiring is not established by this inspection.
 
 **Implementation consequence:** reuse and integrate the existing BTC1 migrations 014 and 026–034; do not create another reservation migration or run these migrations against production as part of this source-only change. The next integration must bind each SQL reservation row to the exact signer request and make worker lease ownership, approval, reserved outpoints, destination, amount, fee cap, signed raw transaction, and locally derived TXID verifiable end to end.
+
+
+### 13. Treasury wallet ownership checks
+
+The signer preflight now additionally requires Bitcoin Core wallet ownership of each selected input address via wallet-scoped `getaddressinfo`, and requires the configured change address to pass wallet-scoped `validateaddress` with both `isvalid` and `ismine` true. This is a fail-closed check: if Core cannot map a selected UTXO script to one unambiguous address, signing is refused. Tests' RPC fixture now models these ownership checks and verifies they occur before PSBT creation.
+
+This still is not a durable UTXO lock. There remains a race between preflight and PSBT creation unless the production worker claims the exact outpoints in BTC1's existing unique reservation table and passes a signed, one-time approval binding to the signer. CI has not run for the latest commits (no workflow run was returned by GitHub for the head SHA); do not treat source changes as passing tests.
