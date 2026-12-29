@@ -20,7 +20,7 @@ class BitcoinCoreKeyDerivationTest {
                 derived.publicKeyHex
             )
             assertEquals("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", derived.p2pkhAddress)
-            assertEquals("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080", derived.p2wpkhAddress)
+            assertEquals("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", derived.p2wpkhAddress)
         } finally {
             imported.clear()
         }
