@@ -986,8 +986,9 @@ func main() {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
-		if rpcToken == "" || len(r.Header.Get("x-token")) != len(rpcToken) ||
-			subtle.ConstantTimeCompare([]byte(r.Header.Get("x-token")), []byte(rpcToken)) != 1 {
+		expectedRPCToken := strings.TrimSpace(os.Getenv("RPC_AUTH_TOKEN"))
+		if len(expectedRPCToken) < 32 || len(r.Header.Get("x-token")) != len(expectedRPCToken) ||
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("x-token")), []byte(expectedRPCToken)) != 1 {
 			http.Error(w, "unauthorized AMM submit request", http.StatusUnauthorized)
 			return
 		}
