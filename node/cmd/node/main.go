@@ -433,14 +433,22 @@ func main() {
 			http.Error(w, "GET required", http.StatusMethodNotAllowed)
 			return
 		}
+		reserves, err := c.AMMReservesChecked()
+		if err != nil {
+			http.Error(w, "canonical AMM reserve state failed validation", http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"network_id": core.NetworkID, "height": len(c.Blocks) - 1,
-			"tip_hash":          c.Blocks[len(c.Blocks)-1].Hash,
-			"reserves":          c.AMMReserves(),
-			"state_source":      "canonical_tagged_utxo_scan",
-			"lp_shares_enabled": false,
-			"swaps_enabled":     false,
-			"warning":           "Only consensus-locked reserve UTXOs are reported; this endpoint does not imply LP ownership, pricing, swap execution, or external bridge backing",
+			"tip_hash": c.Blocks[len(c.Blocks)-1].Hash,
+			"reserves": reserves,
+			"state_source": "canonical_tagged_utxo_scan",
+			"lp_shares_enabled": true,
+			"swap_validation_supported": true,
+			"swaps_enabled": false,
+			"execution_available": false,
+			"execution_reason": "Consensus validates pool_swap and LP transitions, but production execution remains disabled until a secure reserve-owner signing path is deployed.",
+			"warning": "Consensus LP and swap validation support does not imply that a pool is funded or that a production reserve signer is available.",
 		})
 	})
 	mux.HandleFunc("/api/v1/amm/state", func(w http.ResponseWriter, r *http.Request) {
@@ -450,16 +458,26 @@ func main() {
 			http.Error(w, "GET required", http.StatusMethodNotAllowed)
 			return
 		}
+		canonicalPools := make([]core.AMMPoolRegistration, 0, len(c.AMMPools))
+		for _, pool := range c.AMMPools {
+			canonicalPools = append(canonicalPools, pool)
+		}
+		sort.Slice(canonicalPools, func(i, j int) bool { return canonicalPools[i].ID < canonicalPools[j].ID })
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"network_id":           core.NetworkID,
-			"height":               len(c.Blocks) - 1,
-			"tip_hash":             c.Blocks[len(c.Blocks)-1].Hash,
-			"pools":                ammEngine.Pools(),
-			"state_source":         "checksummed_local_development_snapshot",
-			"consensus_integrated": false,
-			"execution_available":  false,
-			"warning":              "AMM snapshot is local development data, not consensus state or proof of funded on-chain reserves",
+			"network_id": core.NetworkID,
+			"height": len(c.Blocks) - 1,
+			"tip_hash": c.Blocks[len(c.Blocks)-1].Hash,
+			"pools": canonicalPools,
+			"development_snapshot_pools": ammEngine.Pools(),
+			"state_source": "canonical_block_replay",
+			"consensus_integrated": true,
+			"lp_shares_enabled": true,
+			"swap_validation_supported": true,
+			"swaps_enabled": false,
+			"execution_available": false,
+			"execution_reason": "Production swap execution requires a secure reserve-owner signing path; no automated reserve signer is deployed.",
+			"warning": "Canonical pool registrations and reserve transitions are consensus-derived. Development snapshot pools are reported separately and are not canonical liquidity.",
 		})
 	})
 	// Same-origin swap website. A quote is never fabricated: executable routes

@@ -373,9 +373,10 @@ func validateAMMMetadata(tx Transaction) error {
 	return nil
 }
 
-// validateAMMTransition makes pool funding and full closure canonical UTXO
-// transitions. Partial withdrawals and swaps remain disabled until LP shares
-// and fee accounting are implemented in a later consensus upgrade.
+// validateAMMTransition validates canonical UTXO transitions for pool
+// funding, LP issuance/transfers, liquidity changes, swaps, fee claims, and
+// pool closure. Production execution still depends on the reserve owner's
+// signatures for every reserve input; consensus validation alone is not a signer.
 func validateAMMTransition(tx Transaction, utxos map[string]UTXO, pools map[string]AMMPoolRegistration) error {
 	lpInputs := map[string]int64{}
 	lpOutputs := map[string]int64{}
