@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const maxRawTransactionBytes = 400_000
-
 // Client broadcasts already-signed Bitcoin Mainnet transactions through a
 // QuickNode-compatible Bitcoin JSON-RPC endpoint. It never handles private keys.
 type Client struct {
@@ -120,42 +118,4 @@ func (c *Client) BlockchainInfo(ctx context.Context) (BlockchainInfo, error) {
 		return info, err
 	}
 	return info, nil
-}
-
-// BroadcastMainnet rejects non-mainnet endpoints and only accepts raw signed
-// transactions. Key creation, signing, custody and coin conversion are out of scope.
-func (c *Client) BroadcastMainnet(ctx context.Context, rawHex string) (string, BlockchainInfo, error) {
-	var zero BlockchainInfo
-	rawHex = strings.TrimSpace(rawHex)
-	if rawHex == "" || len(rawHex)%2 != 0 || len(rawHex) > maxRawTransactionBytes*2 {
-		return "", zero, errors.New("raw transaction must be even-length hex and no larger than 400 KB")
-	}
-	for _, ch := range rawHex {
-		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f' || ch >= 'A' && ch <= 'F') {
-			return "", zero, errors.New("raw transaction contains non-hex characters")
-		}
-	}
-	info, err := c.BlockchainInfo(ctx)
-	if err != nil {
-		return "", zero, err
-	}
-	if info.Chain != "main" {
-		return "", info, fmt.Errorf("refusing broadcast: QuickNode reports chain %q, not Bitcoin Mainnet", info.Chain)
-	}
-	if info.InitialBlockDownload {
-		return "", info, errors.New("refusing broadcast: QuickNode node is still in initial block download")
-	}
-	var txid string
-	if err := c.call(ctx, "sendrawtransaction", []any{rawHex}, &txid); err != nil {
-		return "", info, err
-	}
-	if len(txid) != 64 {
-		return "", info, errors.New("Bitcoin node returned an invalid transaction id")
-	}
-	for _, ch := range txid {
-		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f' || ch >= 'A' && ch <= 'F') {
-			return "", info, errors.New("Bitcoin node returned an invalid transaction id")
-		}
-	}
-	return strings.ToLower(txid), info, nil
 }
