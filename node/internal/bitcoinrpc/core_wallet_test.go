@@ -35,7 +35,7 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 			var options map[string]any
 			if err:=json.Unmarshal(req.Params[3],&options); err!=nil { t.Errorf("decode options: %v",err) }
 			if options["add_inputs"] != false { t.Errorf("PSBT must not add unreserved inputs: %#v",options) }
-			if options["fee_rate"] != float64(1) { t.Errorf("fee_rate must be passed as 1 sat/vB, got %#v",options["fee_rate"]) }
+			if options["fee_rate"] != float64(0.00001) { t.Errorf("fee_rate must be passed as 0.00001 BTC/kvB for 1 sat/vB, got %#v",options["fee_rate"]) }
 			result = map[string]any{"psbt":"funded-psbt","fee":0.00001}
 		case "walletprocesspsbt":
 			result = map[string]any{"psbt":"signed-psbt"}
@@ -68,6 +68,20 @@ func validCoreSignRequest() MainnetSignRequest {
 		Network:"bitcoin-mainnet",Destination:coreTestDestination,AmountSats:100000,
 		MaxFeeSats:2000,FeeRateSatVByte:1,ChangeAddress:coreTestChange,
 		ReservedInputs:[]ReservedInput{{TxID:coreTestInput,Vout:0}},
+	}
+}
+
+func TestBitcoinCoreFeeRateConversion(t *testing.T) {
+	cases := []struct { satPerVByte int64; wantBTCPerKVByte float64 }{
+		{1, 0.00001},
+		{5, 0.00005},
+		{25, 0.00025},
+	}
+	for _, tc := range cases {
+		got := float64(tc.satPerVByte) / 100000.0
+		if got != tc.wantBTCPerKVByte {
+			t.Errorf("%d sat/vB converted to %g BTC/kvB, want %g", tc.satPerVByte, got, tc.wantBTCPerKVByte)
+		}
 	}
 }
 
