@@ -26,7 +26,6 @@ import (
 	"bitcoin-core-v3/internal/p2p"
 	"bitcoin-core-v3/internal/store"
 	"bitcoin-core-v3/internal/wallet"
-	"bitcoin-core-v3/internal/withdrawal"
 )
 
 //go:embed web/index.html web/swap.html web/wallet.html
@@ -38,10 +37,6 @@ func persistMempoolLocked(path string, mempool map[string]core.Transaction) erro
 		txs = append(txs, tx)
 	}
 	return store.SaveMempool(path, txs)
-}
-
-func bitcoinMainnetBroadcastEnabled() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_BROADCAST_ENABLED")), "true")
 }
 
 type walletSendRateWindow struct {
@@ -84,26 +79,6 @@ func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 	walletSendRateByIP[key] = window
 	return true
 }
-
-var withdrawalRateMu sync.Mutex
-var withdrawalRateByIP = map[string]walletSendRateWindow{}
-
-func allowWithdrawalRequest(remoteAddr string) bool {
-	ip, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil { ip = remoteAddr }
-	now := time.Now()
-	withdrawalRateMu.Lock()
-	defer withdrawalRateMu.Unlock()
-	window := withdrawalRateByIP[ip]
-	if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
-		window = walletSendRateWindow{started: now}
-	}
-	if window.count >= 10 { withdrawalRateByIP[ip] = window; return false }
-	window.count++
-	withdrawalRateByIP[ip] = window
-	return true
-}
-
 
 // networkStatusForNode only reports Mainnet active when the running chain has
 // the exact deterministic Genesis for this network and a fresh peer has
@@ -194,55 +169,6 @@ func main() {
 	mempool := map[string]core.Transaction{}
 	mempoolPath := filepath.Join(*data, "mempool.json")
 	errInputReserved := errors.New("input already reserved by pending transaction")
-	mux.HandleFunc("/api/v1/withdrawal/networks", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodGet { http.Error(w, "GET required", http.StatusMethodNotAllowed); return }
-		_ = json.NewEncoder(w).Encode(map[string]any{"networks": withdrawal.Networks(), "execution_enabled": false, "note": "Preflight registry only. No exchange deposit is initiated or represented as confirmed."})
-	})
-	mux.HandleFunc("/api/v1/withdrawal/validate", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodPost { http.Error(w, "POST required", http.StatusMethodNotAllowed); return }
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
-		var request withdrawal.Request
-		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
-		request = withdrawal.NormalizeRequest(request)
-		if err := withdrawal.Validate(request); err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
-		var selected *withdrawal.Network
-		for _, network := range withdrawal.Networks() { if network.ID == request.NetworkID { n := network; selected = &n; break } }
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status": "preflight_validated_not_submitted", "exchange": request.Exchange,
-			"network": selected, "asset": request.Asset, "address": request.Address,
-			"amount_base_units": request.AmountBaseUnits, "idempotency_key": request.IdempotencyKey,
-			"execution_enabled": false,
-			"next_requirement": "A verified network-specific signer, broadcaster, finality observer, and exchange deposit-network mapping must be configured before any withdrawal can be submitted.",
-		})
-	})
-	mux.HandleFunc("/api/v1/withdrawal/intents", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method == http.MethodGet {
-			if !allowWithdrawalRequest(r.RemoteAddr) { http.Error(w, "withdrawal preflight rate limit exceeded", http.StatusTooManyRequests); return }
-			intent, err := withdrawal.GetIntent(*data, r.URL.Query().Get("id"))
-			if err != nil { http.Error(w, "withdrawal intent not found", http.StatusNotFound); return }
-			_ = json.NewEncoder(w).Encode(map[string]any{"intent": intent, "funds_moved": false})
-			return
-		}
-		if r.Method != http.MethodPost { http.Error(w, "GET or POST required", http.StatusMethodNotAllowed); return }
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		dec := json.NewDecoder(r.Body); dec.DisallowUnknownFields()
-		var request withdrawal.Request
-		if err := dec.Decode(&request); err != nil { http.Error(w, "invalid withdrawal request", http.StatusBadRequest); return }
-		if !allowWithdrawalRequest(r.RemoteAddr) { http.Error(w, "withdrawal preflight rate limit exceeded", http.StatusTooManyRequests); return }
-		intent, duplicate, err := withdrawal.CreateIntent(*data, request)
-		if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
-		status := http.StatusAccepted
-		if duplicate { status = http.StatusOK }
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"intent": intent, "duplicate": duplicate, "funds_moved": false})
-	})
 	mux.HandleFunc("/api/v1/gross-chain/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -284,7 +210,7 @@ func main() {
 			rpcToken = os.Getenv("QUICKNODE_BITCOIN_RPC_TOKEN")
 		}
 		if endpoint == "" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"configured": false, "chain": "unknown", "broadcast_enabled": false, "reason": "BITCOIN_RPC_URL is not configured"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"configured": false, "chain": "unknown", "withdrawals_enabled": false, "reason": "BITCOIN_RPC_URL is not configured"})
 			return
 		}
 		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
@@ -297,116 +223,9 @@ func main() {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "broadcast_enabled": bitcoinMainnetBroadcastEnabled() && info.Chain == "main" && !info.InitialBlockDownload})
+		_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "chain": info.Chain, "blocks": info.Blocks, "headers": info.Headers, "initial_block_download": info.InitialBlockDownload, "withdrawals_enabled": false})
 	})
-	// Bitcoin Core PSBT signer API. The authenticated exchange withdrawal worker
-	// calls this V31 endpoint; V31 delegates PSBT creation/signing to its configured
-	// Bitcoin Core Mainnet reserve wallet and never broadcasts from this handler.
-	mux.HandleFunc("/api/v1/bitcoin/mainnet/withdrawals/sign", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST required", http.StatusMethodNotAllowed)
-			return
-		}
-		expectedToken := strings.TrimSpace(os.Getenv("BITCOIN_MAINNET_SIGNER_API_TOKEN"))
-		providedToken := strings.TrimSpace(r.Header.Get("X-Bitcoin-Signer-Token"))
-		if len(expectedToken) < 32 || len(providedToken) != len(expectedToken) ||
-			subtle.ConstantTimeCompare([]byte(providedToken), []byte(expectedToken)) != 1 {
-			http.Error(w, "unauthorized signer request", http.StatusUnauthorized)
-			return
-		}
-		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
-			http.Error(w, "application/json required", http.StatusUnsupportedMediaType)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		var request bitcoinrpc.MainnetSignRequest
-		if err := dec.Decode(&request); err != nil {
-			http.Error(w, "invalid Bitcoin Mainnet PSBT signing request", http.StatusBadRequest)
-			return
-		}
-		if request.Network != "bitcoin-mainnet" {
-			http.Error(w, "Bitcoin Mainnet is the only supported signing network", http.StatusBadRequest)
-			return
-		}
-		configuredChange := strings.TrimSpace(os.Getenv("BITCOIN_CORE_CHANGE_ADDRESS"))
-		if configuredChange == "" || (request.ChangeAddress != "" && request.ChangeAddress != configuredChange) {
-			http.Error(w, "Bitcoin Core reserve change address is not configured or does not match", http.StatusServiceUnavailable)
-			return
-		}
-		request.ChangeAddress = configuredChange
-		coreWallet, err := bitcoinrpc.NewCoreWallet(bitcoinrpc.CoreWalletConfig{
-			URL: os.Getenv("BITCOIN_CORE_RPC_URL"),
-			Username: os.Getenv("BITCOIN_CORE_RPC_USERNAME"),
-			Password: os.Getenv("BITCOIN_CORE_RPC_PASSWORD"),
-			Wallet: os.Getenv("BITCOIN_CORE_WALLET_NAME"),
-		})
-		if err != nil {
-			http.Error(w, "Bitcoin Core signer is not configured", http.StatusServiceUnavailable)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
-		defer cancel()
-		result, err := coreWallet.SignMainnetPSBT(ctx, request)
-		if err != nil {
-			log.Printf("Bitcoin Mainnet PSBT signing rejected: %v", err)
-			http.Error(w, "Bitcoin Mainnet PSBT signing failed: "+err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(result)
-	})
-	mux.HandleFunc("/api/v1/bitcoin/mainnet/broadcast", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST required", http.StatusMethodNotAllowed)
-			return
-		}
-		if !bitcoinMainnetBroadcastEnabled() {
-			http.Error(w, "Bitcoin Mainnet broadcast is disabled; enable it only after release verification", http.StatusServiceUnavailable)
-			return
-		}
-		endpoint := os.Getenv("BITCOIN_RPC_URL")
-		if endpoint == "" {
-			endpoint = os.Getenv("QUICKNODE_BITCOIN_RPC_URL")
-		}
-		rpcToken := os.Getenv("BITCOIN_RPC_TOKEN")
-		if rpcToken == "" {
-			rpcToken = os.Getenv("QUICKNODE_BITCOIN_RPC_TOKEN")
-		}
-		if endpoint == "" {
-			http.Error(w, "QuickNode Bitcoin Mainnet RPC is not configured", http.StatusServiceUnavailable)
-			return
-		}
-		client, err := bitcoinrpc.NewWithToken(endpoint, rpcToken)
-		if err != nil {
-			http.Error(w, "Bitcoin RPC configuration is invalid", http.StatusServiceUnavailable)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		var body struct {
-			RawTxHex string `json:"raw_tx_hex"`
-		}
-		if err := dec.Decode(&body); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
-			return
-		}
-		if strings.TrimSpace(body.RawTxHex) == "" {
-			http.Error(w, "raw_tx_hex is required", http.StatusBadRequest)
-			return
-		}
-		txid, info, err := client.BroadcastMainnet(r.Context(), body.RawTxHex)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "broadcast_to_bitcoin_mainnet", "network": "bitcoin-mainnet", "txid": txid, "blocks": info.Blocks, "note": "This is a Bitcoin Mainnet transaction, separate from the native asset on this chain."})
-	})
+	// No external Bitcoin Core signing or broadcasting endpoints are exposed.
 	mux.HandleFunc("/api/v1/amm/pools", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1224,9 +1043,7 @@ func main() {
 				r.URL.Path == "/api/v1/wallet/assets" ||
 				r.URL.Path == "/api/v1/mining/status")
 			publicSignedWalletSend := r.Method == http.MethodPost && r.URL.Path == "/tx"
-			publicWithdrawalRead := r.Method == http.MethodGet && r.URL.Path == "/api/v1/withdrawal/networks"
-			publicWithdrawalIntent := (r.Method == http.MethodPost || r.Method == http.MethodGet) && r.URL.Path == "/api/v1/withdrawal/intents"
-			if publicWalletRead || publicSignedWalletSend || publicWithdrawalRead || publicWithdrawalIntent ||
+			if publicWalletRead || publicSignedWalletSend ||
 				(r.URL.Path == "/health" && r.Method == http.MethodGet) ||
 				(r.URL.Path == "/api/v1/bitcoin/mainnet/status" && r.Method == http.MethodGet) {
 				mux.ServeHTTP(w, r)
