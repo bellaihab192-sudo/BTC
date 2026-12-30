@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -185,3 +186,68 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	return MainnetSignedResult{Network:"bitcoin-mainnet",Signed:true,Broadcast:false,TxID:strings.ToLower(decoded.TxID),RawTxHex:strings.ToLower(finalized.Hex),FeeSats:strconv.FormatInt(feeSats,10),ReservedInputs:req.ReservedInputs},nil
 }
 
+
+
+// BroadcastMainnetRawTransaction validates and directly submits a fully signed
+// raw transaction to the external Bitcoin Mainnet mempool. It deliberately
+// does not sign, select inputs, or mutate the withdrawal ledger; those actions
+// remain the responsibility of the approved withdrawal worker.
+func (c *CoreWallet) BroadcastMainnetRawTransaction(ctx context.Context, rawTxHex, expectedTxID string, maxFeeRateBTCPerKVByte float64) (string, error) {
+	rawTxHex = strings.TrimSpace(rawTxHex)
+	if rawTxHex == "" || len(rawTxHex) > 800000 || len(rawTxHex)%2 != 0 {
+		return "", errors.New("raw transaction hex is empty, oversized, or malformed")
+	}
+	if _, err := hex.DecodeString(rawTxHex); err != nil {
+		return "", errors.New("raw transaction is not valid hexadecimal")
+	}
+	if !validTxID(expectedTxID) {
+		return "", errors.New("expected transaction ID is invalid")
+	}
+	if math.IsNaN(maxFeeRateBTCPerKVByte) || math.IsInf(maxFeeRateBTCPerKVByte, 0) || maxFeeRateBTCPerKVByte <= 0 || maxFeeRateBTCPerKVByte > 10 {
+		return "", errors.New("approved maximum fee rate must be between 0 and 10 BTC/kvB")
+	}
+
+	var chain blockchainInfo
+	if err := c.call(ctx, false, "getblockchaininfo", []any{}, &chain); err != nil {
+		return "", err
+	}
+	if chain.Chain != "main" || chain.InitialBlockDownload {
+		return "", errors.New("Bitcoin Core is not synchronized on Bitcoin Mainnet")
+	}
+
+	var decoded decodedTx
+	if err := c.call(ctx, false, "decoderawtransaction", []any{rawTxHex, true}, &decoded); err != nil {
+		return "", err
+	}
+	if !validTxID(decoded.TxID) || !strings.EqualFold(decoded.TxID, expectedTxID) {
+		return "", errors.New("raw transaction ID does not match the approved transaction ID")
+	}
+
+	var checks []struct {
+		TxID        string `json:"txid"`
+		Allowed     bool   `json:"allowed"`
+		RejectReason string `json:"reject-reason"`
+	}
+	if err := c.call(ctx, false, "testmempoolaccept", []any{[]string{rawTxHex}, maxFeeRateBTCPerKVByte}, &checks); err != nil {
+		return "", err
+	}
+	if len(checks) != 1 || !strings.EqualFold(checks[0].TxID, expectedTxID) {
+		return "", errors.New("Bitcoin Core mempool preflight returned an unexpected transaction")
+	}
+	if !checks[0].Allowed {
+		reason := strings.TrimSpace(checks[0].RejectReason)
+		if reason == "" {
+			reason = "Bitcoin Core rejected the transaction"
+		}
+		return "", fmt.Errorf("Bitcoin Mainnet mempool preflight rejected transaction: %s", reason)
+	}
+
+	var broadcastTxID string
+	if err := c.call(ctx, false, "sendrawtransaction", []any{rawTxHex, maxFeeRateBTCPerKVByte}, &broadcastTxID); err != nil {
+		return "", err
+	}
+	if !validTxID(broadcastTxID) || !strings.EqualFold(broadcastTxID, expectedTxID) {
+		return "", errors.New("Bitcoin Core broadcast returned a transaction ID mismatch")
+	}
+	return strings.ToLower(broadcastTxID), nil
+}
