@@ -103,6 +103,7 @@ type MainnetSignedResult struct {
 }
 type blockchainInfo struct { Chain string `json:"chain"`; InitialBlockDownload bool `json:"initialblockdownload"` }
 type walletInfo struct { WalletName string `json:"walletname"`; UnlockedUntil *int64 `json:"unlocked_until"` }
+type unspentOutput struct { Confirmations int `json:"confirmations"`; Value json.Number `json:"value"` }
 type fundedPSBT struct { PSBT string `json:"psbt"`; Fee json.Number `json:"fee"` }
 type processedPSBT struct { PSBT string `json:"psbt"` }
 type finalizedPSBT struct { Complete bool `json:"complete"`; Hex string `json:"hex"`; Error string `json:"error"` }
@@ -154,6 +155,20 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if err:=c.call(ctx,true,"getwalletinfo",[]any{},&wallet); err!=nil { return result,err }
 	if wallet.WalletName=="" { return result,errors.New("configured Bitcoin Core reserve wallet is unavailable") }
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
+	// Prove every database-reserved outpoint still exists and is confirmed on
+	// the synchronized external Mainnet before asking Core to sign it.
+	for _, in := range req.ReservedInputs {
+		var utxo unspentOutput
+		if err := c.call(ctx, false, "gettxout", []any{strings.ToLower(in.TxID), in.Vout, true}, &utxo); err != nil {
+			return result, fmt.Errorf("verify reserved Bitcoin Mainnet UTXO: %w", err)
+		}
+		if utxo.Confirmations < 1 {
+			return result, errors.New("reserved Bitcoin Mainnet UTXO is missing or not confirmed")
+		}
+		if _, err := btcToSats(utxo.Value); err != nil {
+			return result, errors.New("Bitcoin Core returned an invalid reserved UTXO value")
+		}
+	}
 	feeRateSatPerVByte:=float64(req.FeeRateSatVByte)
 	opts:=map[string]any{"add_inputs":false,"changeAddress":req.ChangeAddress,"fee_rate":feeRateSatPerVByte,"lockUnspents":false,"replaceable":true}
 	var funded fundedPSBT
