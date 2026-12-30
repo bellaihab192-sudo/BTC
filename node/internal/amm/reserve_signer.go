@@ -43,7 +43,7 @@ type ReserveSigner interface {
 }
 
 type RemoteReserveSigner struct {
-	Endpoint  string
+	Endpoint string
 	BearerToken string
 	OwnerAddress string
 	Timeout time.Duration
@@ -60,19 +60,13 @@ func (s *RemoteReserveSigner) SignReserveInputs(ctx context.Context, poolID stri
 	indexes := make([]int, 0)
 	for i, in := range tx.Inputs {
 		u, ok := utxos[core.Key(in.Previous)]
-		if !ok {
-			return core.Transaction{}, fmt.Errorf("missing canonical input %d", i)
-		}
+		if !ok { return core.Transaction{}, fmt.Errorf("missing canonical input %d", i) }
 		if u.Output.AMMReservePoolID == poolID {
-			if u.Output.Address != s.OwnerAddress {
-				return core.Transaction{}, errors.New("AMM reserve owner does not match configured signer owner")
-			}
+			if u.Output.Address != s.OwnerAddress { return core.Transaction{}, errors.New("AMM reserve owner does not match configured signer owner") }
 			indexes = append(indexes, i)
 		}
 	}
-	if len(indexes) == 0 {
-		return core.Transaction{}, errors.New("transaction has no reserve inputs for the selected pool")
-	}
+	if len(indexes) == 0 { return core.Transaction{}, errors.New("transaction has no reserve inputs for the selected pool") }
 	parsed, err := url.Parse(s.Endpoint)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && !(parsed.Scheme == "http" && isPrivateSignerHost(parsed.Hostname()))) {
 		return core.Transaction{}, errors.New("signer endpoint must use HTTPS or a private loopback/Railway internal host")
@@ -83,21 +77,13 @@ func (s *RemoteReserveSigner) SignReserveInputs(ctx context.Context, poolID stri
 	if client == nil { client = &http.Client{Timeout: timeout} }
 	reqIDBytes := make([]byte, 16)
 	if _, err := rand.Read(reqIDBytes); err != nil { return core.Transaction{}, err }
-	reqBody := ReserveSignRequest{
-		NetworkID: core.NetworkID,
-		RequestID: hex.EncodeToString(reqIDBytes),
-		PoolID: poolID,
-		ExpiresAt: time.Now().Add(2*time.Minute).Unix(),
-		Tx: tx,
-		Indexes: indexes,
-	}
+	reqBody := ReserveSignRequest{NetworkID: core.NetworkID, RequestID: hex.EncodeToString(reqIDBytes), PoolID: poolID, ExpiresAt: time.Now().Add(2*time.Minute).Unix(), Tx: tx, Indexes: indexes}
 	body, err := json.Marshal(reqBody)
 	if err != nil { return core.Transaction{}, err }
-	endpoint := strings.TrimRight(s.Endpoint, "/") + ReserveSignerPath
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.Endpoint, "/")+ReserveSignerPath, bytes.NewReader(body))
 	if err != nil { return core.Transaction{}, err }
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer " + s.BearerToken)
+	httpReq.Header.Set("Authorization", "Bearer "+s.BearerToken)
 	resp, err := client.Do(httpReq)
 	if err != nil { return core.Transaction{}, fmt.Errorf("AMM signer request failed: %w", err) }
 	defer resp.Body.Close()
@@ -107,9 +93,7 @@ func (s *RemoteReserveSigner) SignReserveInputs(ctx context.Context, poolID stri
 	if resp.StatusCode != http.StatusOK { return core.Transaction{}, fmt.Errorf("AMM signer rejected request (HTTP %d)", resp.StatusCode) }
 	var envelope struct { Transaction core.Transaction `json:"transaction"` }
 	if err := json.Unmarshal(raw, &envelope); err != nil { return core.Transaction{}, errors.New("invalid AMM signer response") }
-	if err := verifySignedReserveTransaction(tx, envelope.Transaction, poolID, indexes, s.OwnerAddress, utxos); err != nil {
-		return core.Transaction{}, err
-	}
+	if err := verifySignedReserveTransaction(tx, envelope.Transaction, poolID, indexes, s.OwnerAddress, utxos); err != nil { return core.Transaction{}, err }
 	return envelope.Transaction, nil
 }
 
@@ -124,6 +108,7 @@ func verifySignedReserveTransaction(unsigned, signed core.Transaction, poolID st
 		signed.AMMAsset0 != unsigned.AMMAsset0 || signed.AMMAsset1 != unsigned.AMMAsset1 ||
 		signed.AMMFeeBPS != unsigned.AMMFeeBPS || signed.AMMFeeAsset != unsigned.AMMFeeAsset ||
 		signed.LiquidityAction != unsigned.LiquidityAction || signed.PoolID != unsigned.PoolID ||
+		signed.CoinbaseHeight != unsigned.CoinbaseHeight ||
 		!reflect.DeepEqual(signed.Outputs, unsigned.Outputs) || len(signed.Inputs) != len(unsigned.Inputs) {
 		return errors.New("signer modified transaction intent or outputs")
 	}
@@ -133,13 +118,9 @@ func verifySignedReserveTransaction(unsigned, signed core.Transaction, poolID st
 		if signed.Inputs[i].Previous != unsigned.Inputs[i].Previous { return errors.New("signer modified transaction outpoints") }
 		if selected[i] {
 			u, ok := utxos[core.Key(unsigned.Inputs[i].Previous)]
-			if !ok || u.Output.AMMReservePoolID != poolID || u.Output.Address != owner {
-				return errors.New("signer attempted to sign an input outside its authorized reserve")
-			}
+			if !ok || u.Output.AMMReservePoolID != poolID || u.Output.Address != owner { return errors.New("signer attempted to sign an input outside its authorized reserve") }
 			pubBytes, err := hex.DecodeString(signed.Inputs[i].PublicKey)
-			if err != nil || len(pubBytes) != ed25519.PublicKeySize || core.Address(ed25519.PublicKey(pubBytes)) != owner {
-				return errors.New("signer returned a public key that does not own the reserve")
-			}
+			if err != nil || len(pubBytes) != ed25519.PublicKeySize || core.Address(ed25519.PublicKey(pubBytes)) != owner { return errors.New("signer returned a public key that does not own the reserve") }
 			if signed.Inputs[i].Signature == "" { return errors.New("signer omitted reserve input signature") }
 		} else if signed.Inputs[i].PublicKey != unsigned.Inputs[i].PublicKey || signed.Inputs[i].Signature != unsigned.Inputs[i].Signature {
 			return errors.New("signer modified a non-reserve input signature")
