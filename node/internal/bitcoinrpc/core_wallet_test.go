@@ -13,7 +13,11 @@ const coreTestDestination = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
 const coreTestChange = "1BitcoinEaterAddressDontSendf59kuE"
 const coreTestInput = "1111111111111111111111111111111111111111111111111111111111111111"
 
-func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[]string) {\n\treturn coreRPCFixtureWithConfirmations(t, chain, unlocked, 6)\n}\n\nfunc coreRPCFixtureWithConfirmations(t *testing.T, chain string, unlocked int64, confirmations int) (*CoreWallet, *[]string) {
+func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[]string) {
+	return coreRPCFixtureWithConfirmations(t, chain, unlocked, 6)
+}
+
+func coreRPCFixtureWithConfirmations(t *testing.T, chain string, unlocked int64, confirmations int) (*CoreWallet, *[]string) {
 	t.Helper()
 	methods := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
