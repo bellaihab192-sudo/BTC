@@ -528,6 +528,7 @@ func main() {
 		node.Mu.Lock()
 		confirmed := c.Balance(a)
 		height := len(c.Blocks) - 1
+		tipHash := c.Blocks[height].Hash
 		nextHeight := uint64(len(c.Blocks))
 		utxos := c.FindAssetUTXOs(a, core.AssetID)
 		mempoolMu.Lock()
@@ -582,6 +583,7 @@ func main() {
 			// Preserve the established full-UTXO API contract for reserve scanners.
 			// Wallet transaction construction must use spendable_utxos instead.
 			"utxos": utxos, "spendable_utxos": available, "height": height,
+			"block_hash": tipHash,
 			"status": "confirmed_plus_local_mempool_reservations",
 		})
 	})
@@ -796,12 +798,21 @@ func main() {
 	// Exchange-readable native BTC reserves, derived only from consensus UTXOs.
 	mux.HandleFunc("/api/v1/liquidity/reserves", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		node.Mu.Lock()
+		height := len(c.Blocks) - 1
+		tipHash := c.Blocks[height].Hash
+		genesisHash := c.Blocks[0].Hash
 		reserves := c.LiquidityReserves()
+		node.Mu.Unlock()
 		var total int64
 		for _, amount := range reserves {
 			total += amount
 		}
-		json.NewEncoder(w).Encode(map[string]any{"asset": core.Symbol, "unit": "satoshi", "height": len(c.Blocks) - 1, "tip_hash": c.Blocks[len(c.Blocks)-1].Hash, "total_native_reserve": total, "pools": reserves})
+		json.NewEncoder(w).Encode(map[string]any{
+			"chain_id": core.NetworkID, "asset_id": core.AssetID,
+			"genesis_hash": genesisHash, "asset": core.Symbol, "unit": "satoshi",
+			"height": height, "tip_hash": tipHash, "total_native_reserve": total, "pools": reserves,
+		})
 	})
 	mux.HandleFunc("/api/v1/market/pools", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
