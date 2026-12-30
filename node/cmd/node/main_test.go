@@ -65,7 +65,7 @@ func TestBitcoinMainnetBroadcastRequiresExplicitTrue(t *testing.T) {
 	for _, value := range []string{"false", "1", "yes", "TRUE "} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("BITCOIN_MAINNET_BROADCAST_ENABLED", value)
-			want := value == "TRUE "
+			want := value == "TRUE " || value == "true "
 			if got := bitcoinMainnetBroadcastEnabled(); got != want {
 				t.Fatalf("broadcast gate for %q = %t, want %t", value, want, got)
 			}
