@@ -103,3 +103,87 @@ func TestNewCoreWalletRejectsPublicPlainHTTP(t *testing.T) {
 	_,err:=NewCoreWallet(CoreWalletConfig{URL:"http://example.com",Username:"u",Password:"p",Wallet:"w"})
 	if err==nil { t.Fatal("expected credential transport rejection") }
 }
+
+
+func rawBroadcastFixture(t *testing.T, allowed bool, chain string) (*CoreWallet, *[]string) {
+	t.Helper()
+	methods := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode RPC request: %v", err)
+			return
+		}
+		methods = append(methods, req.Method)
+		var result any
+		switch req.Method {
+		case "getblockchaininfo":
+			result = map[string]any{"chain": chain, "initialblockdownload": false}
+		case "decoderawtransaction":
+			result = map[string]any{"txid": strings.Repeat("a", 64)}
+		case "testmempoolaccept":
+			result = []any{map[string]any{"txid": strings.Repeat("a", 64), "allowed": allowed, "reject-reason": "missing-inputs"}}
+		case "sendrawtransaction":
+			result = strings.Repeat("a", 64)
+		default:
+			t.Errorf("unexpected RPC method %s", req.Method)
+			result = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": result, "error": nil, "id": 1})
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewCoreWallet(CoreWalletConfig{URL: server.URL, Username: "rpcuser", Password: "rpcpass", Wallet: "reserve-main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, &methods
+}
+
+func TestBroadcastMainnetRawTransactionSubmitsOnlyAfterMempoolAcceptance(t *testing.T) {
+	client, methods := rawBroadcastFixture(t, true, "main")
+	txid, err := client.BroadcastMainnetRawTransaction(context.Background(), "0200000001", strings.Repeat("a", 64), 0.1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if txid != strings.Repeat("a", 64) {
+		t.Fatalf("unexpected txid: %s", txid)
+	}
+	want := []string{"getblockchaininfo", "decoderawtransaction", "testmempoolaccept", "sendrawtransaction"}
+	if strings.Join(*methods, ",") != strings.Join(want, ",") {
+		t.Fatalf("RPC sequence = %v, want %v", *methods, want)
+	}
+}
+
+func TestBroadcastMainnetRawTransactionRejectsBeforeBroadcast(t *testing.T) {
+	client, methods := rawBroadcastFixture(t, false, "main")
+	if _, err := client.BroadcastMainnetRawTransaction(context.Background(), "0200000001", strings.Repeat("a", 64), 0.1); err == nil || !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("expected mempool rejection, got %v", err)
+	}
+	if strings.Contains(strings.Join(*methods, ","), "sendrawtransaction") {
+		t.Fatalf("rejected transaction must never be broadcast: %v", *methods)
+	}
+
+	client, methods = rawBroadcastFixture(t, true, "test")
+	if _, err := client.BroadcastMainnetRawTransaction(context.Background(), "0200000001", strings.Repeat("a", 64), 0.1); err == nil || !strings.Contains(err.Error(), "Bitcoin Mainnet") {
+		t.Fatalf("expected non-Mainnet refusal, got %v", err)
+	}
+	if len(*methods) != 1 {
+		t.Fatalf("non-Mainnet request must stop before decode/broadcast: %v", *methods)
+	}
+}
+
+func TestBroadcastMainnetRawTransactionRejectsInvalidHexAndTxID(t *testing.T) {
+	client, methods := rawBroadcastFixture(t, true, "main")
+	if _, err := client.BroadcastMainnetRawTransaction(context.Background(), "not-hex", strings.Repeat("a", 64), 0.1); err == nil {
+		t.Fatal("expected invalid hex rejection")
+	}
+	if _, err := client.BroadcastMainnetRawTransaction(context.Background(), "0200000001", strings.Repeat("b", 64), 0.1); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("expected txid mismatch rejection, got %v", err)
+	}
+	if strings.Contains(strings.Join(*methods, ","), "sendrawtransaction") {
+		t.Fatalf("invalid transaction must never be broadcast: %v", *methods)
+	}
+}
