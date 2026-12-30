@@ -1,8 +1,8 @@
-name: Integrate V31 overlays into canonical node
+name: Build and validate V31 overlay candidate
 on:
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   integrate:
     runs-on: ubuntu-latest
@@ -52,16 +52,10 @@ jobs:
           grep -q 'V31' internal/p2p/p2p.go
           grep -q 'mainnet_genesis_v10_candidate_not_launched' cmd/node/main.go
 
-      - name: Persist verified V31 source into node/
-        shell: bash
-        run: |
-          set -euo pipefail
-          git add cmd/node/main.go cmd/node/web internal/core internal/store internal/bitcoinrpc internal/bridgejournal internal/p2p
-          if git diff --cached --quiet; then
-            echo "Canonical node source already contains the verified overlays."
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Persist verified V31 overlays in canonical node [skip ci]"
-            git push origin HEAD:main
-          fi
+      - name: Publish verified candidate binary (no production write)
+        uses: actions/upload-artifact@v4
+        with:
+          name: v31-node-candidate
+          path: /tmp/btc-node
+          if-no-files-found: error
+          retention-days: 7
