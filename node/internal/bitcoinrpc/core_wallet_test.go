@@ -14,6 +14,10 @@ const coreTestChange = "1BitcoinEaterAddressDontSendf59kuE"
 const coreTestInput = "1111111111111111111111111111111111111111111111111111111111111111"
 
 func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[]string) {
+	return coreRPCFixtureWithConfirmations(t, chain, unlocked, 12)
+}
+
+func coreRPCFixtureWithConfirmations(t *testing.T, chain string, unlocked int64, confirmations int) (*CoreWallet, *[]string) {
 	t.Helper()
 	methods := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +36,7 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 		case "getwalletinfo":
 			result = map[string]any{"walletname":"reserve-main","unlocked_until":unlocked}
 		case "gettxout":
-			result = map[string]any{"confirmations":12,"value":0.01}
+			result = map[string]any{"confirmations":confirmations,"value":0.01}
 		case "walletcreatefundedpsbt":
 			var options map[string]any
 			if err:=json.Unmarshal(req.Params[3],&options); err!=nil { t.Errorf("decode options: %v",err) }
@@ -104,4 +108,15 @@ func TestCoreWalletRejectsDuplicateInputsBeforeRPC(t *testing.T) {
 func TestNewCoreWalletRejectsPublicPlainHTTP(t *testing.T) {
 	_,err:=NewCoreWallet(CoreWalletConfig{URL:"http://example.com",Username:"u",Password:"p",Wallet:"w"})
 	if err==nil { t.Fatal("expected credential transport rejection") }
+}
+
+func TestCoreWalletRefusesUnconfirmedReservedUTXO(t *testing.T) {
+	client, methods := coreRPCFixtureWithConfirmations(t, "main", 1, 0)
+	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+		t.Fatalf("expected unconfirmed UTXO refusal, got %v", err)
+	}
+	want := []string{"getblockchaininfo", "getwalletinfo", "gettxout"}
+	if strings.Join(*methods, ",") != strings.Join(want, ",") {
+		t.Fatalf("PSBT signing must stop after UTXO verification: %v", *methods)
+	}
 }
