@@ -13,7 +13,7 @@ const coreTestDestination = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
 const coreTestChange = "1BitcoinEaterAddressDontSendf59kuE"
 const coreTestInput = "1111111111111111111111111111111111111111111111111111111111111111"
 
-func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[]string) {
+func coreRPCFixtureWithUTXO(t *testing.T, chain string, unlocked int64, utxoValue float64, utxoConfirmations int64) (*CoreWallet, *[]string) {
 	t.Helper()
 	methods := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +31,12 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 			result = map[string]any{"chain":chain,"initialblockdownload":false}
 		case "getwalletinfo":
 			result = map[string]any{"walletname":"reserve-main","unlocked_until":unlocked}
+		case "gettxout":
+			result = map[string]any{"value":utxoValue,"confirmations":utxoConfirmations,"scriptPubKey":map[string]any{"address":coreTestChange}}
+		case "getaddressinfo":
+			result = map[string]any{"ismine":true}
+		case "validateaddress":
+			result = map[string]any{"ismine":true,"isvalid":true}
 		case "walletcreatefundedpsbt":
 			var options map[string]any
 			if err:=json.Unmarshal(req.Params[3],&options); err!=nil { t.Errorf("decode options: %v",err) }
@@ -63,6 +69,11 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 	return client,&methods
 }
 
+
+func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[]string) {
+	return coreRPCFixtureWithUTXO(t, chain, unlocked, 0.01, 6)
+}
+
 func validCoreSignRequest() MainnetSignRequest {
 	return MainnetSignRequest{
 		Network:"bitcoin-mainnet",Destination:coreTestDestination,AmountSats:100000,
@@ -78,7 +89,7 @@ func TestCoreWalletSignsReservedMainnetPSBTWithoutBroadcast(t *testing.T) {
 	if result.Network!="bitcoin-mainnet" || !result.Signed || result.Broadcast || result.TxID=="" || result.RawTxHex!="0200000001" || result.FeeSats!="1000" {
 		t.Fatalf("unexpected signed result: %#v",result)
 	}
-	want:=[]string{"getblockchaininfo","getwalletinfo","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
+	want:=[]string{"getblockchaininfo","getwalletinfo","validateaddress","gettxout","getaddressinfo","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
 	if strings.Join(*methods,",")!=strings.Join(want,",") { t.Fatalf("RPC sequence = %v, want %v",*methods,want) }
 }
 
@@ -102,4 +113,23 @@ func TestCoreWalletRejectsDuplicateInputsBeforeRPC(t *testing.T) {
 func TestNewCoreWalletRejectsPublicPlainHTTP(t *testing.T) {
 	_,err:=NewCoreWallet(CoreWalletConfig{URL:"http://example.com",Username:"u",Password:"p",Wallet:"w"})
 	if err==nil { t.Fatal("expected credential transport rejection") }
+}
+
+
+func TestCoreWalletRejectsUnconfirmedOrInsufficientReserveUTXOs(t *testing.T) {
+	client, methods := coreRPCFixtureWithUTXO(t, "main", 1, 0.01, 0)
+	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+		t.Fatalf("expected unconfirmed reserve input refusal, got %v", err)
+	}
+	if strings.Join(*methods, ",") != "getblockchaininfo,getwalletinfo,validateaddress,gettxout" {
+		t.Fatalf("unconfirmed input must be rejected before PSBT creation: %v", *methods)
+	}
+
+	client, methods = coreRPCFixtureWithUTXO(t, "main", 1, 0.001, 6)
+	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "do not cover") {
+		t.Fatalf("expected insufficient reserve input refusal, got %v", err)
+	}
+	if strings.Join(*methods, ",") != "getblockchaininfo,getwalletinfo,validateaddress,gettxout" {
+		t.Fatalf("insufficient input must be rejected before PSBT creation: %v", *methods)
+	}
 }

@@ -106,6 +106,22 @@ type walletInfo struct { WalletName string `json:"walletname"`; UnlockedUntil *i
 type fundedPSBT struct { PSBT string `json:"psbt"`; Fee json.Number `json:"fee"` }
 type processedPSBT struct { PSBT string `json:"psbt"` }
 type finalizedPSBT struct { Complete bool `json:"complete"`; Hex string `json:"hex"`; Error string `json:"error"` }
+type unspentOutput struct {
+	Value json.Number `json:"value"`
+	Confirmations int64 `json:"confirmations"`
+	ScriptPubKey struct {
+		Address string `json:"address"`
+		Addresses []string `json:"addresses"`
+	} `json:"scriptPubKey"`
+}
+type coreAddressInfo struct {
+	IsMine bool `json:"ismine"`
+}
+type coreValidatedAddress struct {
+	IsMine bool `json:"ismine"`
+	IsValid bool `json:"isvalid"`
+}
+
 type decodedTx struct {
 	TxID string `json:"txid"`
 	Vin []struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"` } `json:"vin"`
@@ -154,6 +170,52 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if err:=c.call(ctx,true,"getwalletinfo",[]any{},&wallet); err!=nil { return result,err }
 	if wallet.WalletName=="" { return result,errors.New("configured Bitcoin Core reserve wallet is unavailable") }
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
+	// The configured change destination must belong to this exact Core wallet.
+	var changeInfo coreValidatedAddress
+	if err := c.call(ctx, true, "validateaddress", []any{req.ChangeAddress}, &changeInfo); err != nil {
+		return result, fmt.Errorf("cannot verify configured reserve change address: %w", err)
+	}
+	if !changeInfo.IsMine || !changeInfo.IsValid {
+		return result, errors.New("configured change address is not a valid address owned by the reserve wallet")
+	}
+	// Independently verify every caller-supplied reserve outpoint against the
+	// synchronized Bitcoin Core Mainnet UTXO set. Excluding mempool outputs
+	// prevents signing against unconfirmed change or a mempool-spent input.
+	var reservedValueSats int64
+	for _, in := range req.ReservedInputs {
+		var utxo unspentOutput
+		if err := c.call(ctx, false, "gettxout", []any{strings.ToLower(in.TxID), in.Vout, false}, &utxo); err != nil {
+			return result, fmt.Errorf("reserved outpoint %s:%d is not an available confirmed UTXO: %w", in.TxID, in.Vout, err)
+		}
+		if utxo.Confirmations < 1 {
+			return result, fmt.Errorf("reserved outpoint %s:%d is not confirmed", in.TxID, in.Vout)
+		}
+		inputAddress := utxo.ScriptPubKey.Address
+		if inputAddress == "" && len(utxo.ScriptPubKey.Addresses) == 1 {
+			inputAddress = utxo.ScriptPubKey.Addresses[0]
+		}
+		if inputAddress == "" {
+			return result, fmt.Errorf("reserved outpoint %s:%d has no address that can be ownership-checked", in.TxID, in.Vout)
+		}
+		var inputInfo coreAddressInfo
+		if err := c.call(ctx, true, "getaddressinfo", []any{inputAddress}, &inputInfo); err != nil {
+			return result, fmt.Errorf("cannot verify ownership of reserve outpoint %s:%d: %w", in.TxID, in.Vout, err)
+		}
+		if !inputInfo.IsMine {
+			return result, fmt.Errorf("reserved outpoint %s:%d is not controlled by the configured reserve wallet", in.TxID, in.Vout)
+		}
+		value, err := btcToSats(utxo.Value)
+		if err != nil || value <= 0 {
+			return result, fmt.Errorf("reserved outpoint %s:%d has an invalid value", in.TxID, in.Vout)
+		}
+		if reservedValueSats > math.MaxInt64-value {
+			return result, errors.New("reserved UTXO value overflow")
+		}
+		reservedValueSats += value
+	}
+	if reservedValueSats < req.AmountSats || reservedValueSats-req.AmountSats < req.MaxFeeSats {
+		return result, errors.New("confirmed reserved UTXOs do not cover the approved amount and maximum fee")
+	}
 	feeRateSatPerVByte:=float64(req.FeeRateSatVByte)
 	opts:=map[string]any{"add_inputs":false,"changeAddress":req.ChangeAddress,"fee_rate":feeRateSatPerVByte,"lockUnspents":false,"replaceable":true}
 	var funded fundedPSBT
