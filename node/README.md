@@ -19,13 +19,7 @@ scripts, or centralized exchange connectivity. The P2P snapshot protocol and RPC
 server are development-only and are not safe for public mainnet use.
 
 ## Cross-chain liquidity goal
-The intended architecture and rollout gates are documented in
-[`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md). The native coin is a real
-asset only on this chain once its consensus network is deployed and operating.
-External trading requires actual funded reserves or order books. Cross-chain access
-requires chain-specific verification/bridge or atomic-swap implementations. Exchange
-listings require independent approval. Software cannot guarantee trading against
-all currencies on all networks by itself.
+The intended architecture and rollout gates are documented in [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md). External trading and cross-chain access require funded assets, audited chain-specific verification, and independently approved integrations. The node exposes no external Bitcoin Core withdrawal signer or broadcaster; native BTC sends remain signed by the V31 wallet and submitted to the native chain transaction endpoint.
 
 ## Build and test
 Requires Go 1.22+.
