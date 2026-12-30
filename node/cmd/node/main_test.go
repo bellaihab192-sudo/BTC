@@ -19,8 +19,8 @@ func TestNetworkStatusRequiresV31IdentityAndCanonicalGenesis(t *testing.T) {
 	if got := networkStatusForNode("btc-mainnet-v10", ready, genesis); got != "mainnet_verification_required" {
 		t.Fatalf("V10 candidate must never activate Mainnet, got %q", got)
 	}
-	if got := networkStatusForNode("btc-mainnet-v31", ready, genesis); got != "mainnet_active" {
-		t.Fatalf("V31 identity with matching genesis and synchronized peer should activate readiness, got %q", got)
+	if got := networkStatusForNode("btc-mainnet-v31", ready, genesis); got != "mainnet_verification_required" {
+		t.Fatalf("V31 must remain gated until its genesis hash is pinned after ceremony, got %q", got)
 	}
 	if got := networkStatusForNode("btc-mainnet-v31", ready, "wrong-genesis"); got != "mainnet_verification_required" {
 		t.Fatalf("mismatched genesis must block readiness, got %q", got)
