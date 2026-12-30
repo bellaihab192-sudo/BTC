@@ -154,8 +154,11 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if err:=c.call(ctx,true,"getwalletinfo",[]any{},&wallet); err!=nil { return result,err }
 	if wallet.WalletName=="" { return result,errors.New("configured Bitcoin Core reserve wallet is unavailable") }
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
-	feeRateSatPerVByte:=float64(req.FeeRateSatVByte)
-	opts:=map[string]any{"add_inputs":false,"changeAddress":req.ChangeAddress,"fee_rate":feeRateSatPerVByte,"lockUnspents":false,"replaceable":true}
+	// Bitcoin Core walletcreatefundedpsbt expects fee_rate in BTC/kvB,
+	// while the signer API and worker use sat/vB. Convert explicitly:
+	// 1 sat/vB = 0.00001 BTC/kvB.
+	feeRateBTCPerKVByte := float64(req.FeeRateSatVByte) / 100_000
+	opts:=map[string]any{"add_inputs":false,"changeAddress":req.ChangeAddress,"fee_rate":feeRateBTCPerKVByte,"lockUnspents":false,"replaceable":true}
 	var funded fundedPSBT
 	if err:=c.call(ctx,true,"walletcreatefundedpsbt",[]any{inputs,[]any{map[string]string{req.Destination:satsToBTC(req.AmountSats)}},0,opts,true},&funded); err!=nil { return result,err }
 	if funded.PSBT=="" { return result,errors.New("Bitcoin Core did not create a PSBT") }
