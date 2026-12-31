@@ -331,6 +331,70 @@ func main() {
 	// Bitcoin Core PSBT signer API. The authenticated exchange withdrawal worker
 	// calls this V31 endpoint; V31 delegates PSBT creation/signing to its configured
 	// Bitcoin Core Mainnet reserve wallet and never broadcasts from this handler.
+	// V31-native reserve withdrawal signing. This endpoint signs canonical
+	// native-chain transactions only; it never calls Bitcoin Core or broadcasts.
+	mux.HandleFunc("/api/v1/native-reserve/withdrawals/sign", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		expectedToken := strings.TrimSpace(os.Getenv("V31_NATIVE_RESERVE_SIGNER_TOKEN"))
+		providedToken := strings.TrimSpace(r.Header.Get("X-V31-Reserve-Signer-Token"))
+		if len(expectedToken) < 32 || len(providedToken) != len(expectedToken) ||
+			subtle.ConstantTimeCompare([]byte(providedToken), []byte(expectedToken)) != 1 {
+			http.Error(w, "unauthorized native reserve signer request", http.StatusUnauthorized)
+			return
+		}
+		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			http.Error(w, "application/json required", http.StatusUnsupportedMediaType)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		var request withdrawal.NativeReserveSignRequest
+		if err := dec.Decode(&request); err != nil {
+			http.Error(w, "invalid V31 native reserve withdrawal request", http.StatusBadRequest)
+			return
+		}
+		if len(request.Inputs) == 0 || len(request.Inputs) > 100 {
+			http.Error(w, "1..100 reserved native UTXOs are required", http.StatusBadRequest)
+			return
+		}
+		// Refuse to sign an outpoint already held by a local pending transaction.
+		mempoolMu.Lock()
+		conflict := false
+		for _, pending := range mempool {
+			for _, pendingInput := range pending.Inputs {
+				for _, selected := range request.Inputs {
+					if pendingInput.Previous.TxID == selected.TxID && pendingInput.Previous.Index == selected.Index {
+						conflict = true
+					}
+				}
+			}
+		}
+		mempoolMu.Unlock()
+		if conflict {
+			http.Error(w, "one or more reserve inputs are already used by a pending V31 transaction", http.StatusConflict)
+			return
+		}
+		node.Mu.Lock()
+		result, err := withdrawal.SignNativeReserveWithdrawal(
+			c,
+			os.Getenv("V31_NATIVE_RESERVE_ADDRESS"),
+			os.Getenv("V31_NATIVE_RESERVE_SIGNING_SEED_HEX"),
+			request,
+		)
+		node.Mu.Unlock()
+		if err != nil {
+			log.Printf("V31 native reserve withdrawal signing rejected: %v", err)
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	})
 	mux.HandleFunc("/api/v1/bitcoin/mainnet/withdrawals/sign", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
