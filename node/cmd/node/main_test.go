@@ -54,6 +54,19 @@ func TestNetworkStatusRejectsMissingTipOrSynchronizedPeer(t *testing.T) {
 	}
 }
 
+func TestNativeReserveSignerRemainsDisabledUntilV31GenesisIsPinned(t *testing.T) {
+	genesis := core.NewGenesis(12).Blocks[0].Hash
+	ready := p2p.Status{
+		GenesisHash: genesis,
+		TipHash: "canonical-tip",
+		ActivePeerCount: 1,
+		SynchronizedPeerCount: 1,
+	}
+	if nativeReserveSignerEnabled(ready, genesis) {
+		t.Fatal("native reserve signer must remain disabled while V31 genesis is not pinned")
+	}
+}
+
 func TestBitcoinMainnetBroadcastDisabledByDefault(t *testing.T) {
 	t.Setenv("BITCOIN_MAINNET_BROADCAST_ENABLED", "")
 	if bitcoinMainnetBroadcastEnabled() {
