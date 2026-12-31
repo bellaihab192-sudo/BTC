@@ -73,3 +73,30 @@ func TestTransactionBuildersRejectAmountFeeOverflow(t *testing.T) {
 	if _,err=w.CreateTransaction(nil,w.Address,math.MaxInt64,1); err==nil { t.Fatal("expected native amount+fee overflow rejection") }
 	if _,err=w.CreateAssetTransaction(nil,w.Address,"token:abc",math.MaxInt64,1); err==nil { t.Fatal("expected asset amount+fee overflow rejection") }
 }
+
+func TestTransactionBuildersRejectInputTotalOverflowAndIgnoreNonPositiveInputs(t *testing.T) {
+	w, err := New()
+	if err != nil { t.Fatal(err) }
+	other, err := New()
+	if err != nil { t.Fatal(err) }
+
+	utxos := []core.UTXO{
+		{Outpoint: core.Outpoint{TxID:"negative",Index:0}, Output:core.TxOutput{Value:-1,Address:w.Address}},
+		{Outpoint: core.Outpoint{TxID:"zero",Index:0}, Output:core.TxOutput{Value:0,Address:w.Address}},
+		{Outpoint: core.Outpoint{TxID:"small",Index:0}, Output:core.TxOutput{Value:1,Address:w.Address}},
+		{Outpoint: core.Outpoint{TxID:"huge",Index:0}, Output:core.TxOutput{Value:math.MaxInt64,Address:w.Address}},
+	}
+	if _, err := w.CreateTransaction(utxos, other.Address, math.MaxInt64, 0); err == nil {
+		t.Fatal("expected native input-total overflow rejection")
+	}
+
+	assetUTXOs := []core.UTXO{
+		{Outpoint: core.Outpoint{TxID:"asset-negative",Index:0}, Output:core.TxOutput{Value:-1,Address:w.Address,AssetID:"token:abc"}},
+		{Outpoint: core.Outpoint{TxID:"asset-zero",Index:0}, Output:core.TxOutput{Value:0,Address:w.Address,AssetID:"token:abc"}},
+		{Outpoint: core.Outpoint{TxID:"asset-small",Index:0}, Output:core.TxOutput{Value:1,Address:w.Address,AssetID:"token:abc"}},
+		{Outpoint: core.Outpoint{TxID:"asset-huge",Index:0}, Output:core.TxOutput{Value:math.MaxInt64,Address:w.Address,AssetID:"token:abc"}},
+	}
+	if _, err := w.CreateAssetTransaction(assetUTXOs, other.Address, "token:abc", math.MaxInt64, 0); err == nil {
+		t.Fatal("expected asset input-total overflow rejection")
+	}
+}
