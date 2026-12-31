@@ -29,7 +29,7 @@ type Request struct {
 }
 
 var networks = []Network{
-	{ID:"btc-native-v31",Name:"BTC Native V31",Asset:"BTC",AddressFormat:"btc + 64 lowercase hex",ExecutionEnabled:false,Reason:"Native-chain withdrawal requires a configured, audited signing and custody adapter; no external exchange deposit is implied."},
+	{ID:"btc-native",Name:"BTC Native V31",Asset:"BTC",AddressFormat:"btc + 64 lowercase hex",ExecutionEnabled:false,Reason:"Native-chain withdrawal requires a configured, audited signing and custody adapter; no external exchange deposit is implied."},
 	{ID:"bitcoin-mainnet",Name:"Bitcoin Mainnet",Asset:"BTC",AddressFormat:"Base58Check or Bech32/Bech32m mainnet address",ExecutionEnabled:false,Reason:"V31 exposes an authenticated Bitcoin Core PSBT signing endpoint, but execution remains disabled until the dedicated reserve wallet, external UTXO reservations, broadcaster, finality observer, and exchange mapping are verified."},
 	{ID:"ethereum-mainnet",Name:"Ethereum Mainnet",Asset:"ETH",AddressFormat:"EVM 0x address",ExecutionEnabled:false,Reason:"Geth integration is not yet an enabled external withdrawal signer/broadcaster."},
 	{ID:"bnb-smart-chain",Name:"BNB Smart Chain",Asset:"BNB",AddressFormat:"EVM 0x address",ExecutionEnabled:false,Reason:"No verified BSC RPC, signer, or withdrawal adapter is configured."},
@@ -44,6 +44,9 @@ func validBaseUnits(value string) bool {
 func NormalizeRequest(r Request) Request {
 	r.Exchange = strings.ToLower(strings.TrimSpace(r.Exchange))
 	r.NetworkID = strings.ToLower(strings.TrimSpace(r.NetworkID))
+	// Keep the historical API spelling as an input alias, but expose and persist
+	// the canonical network registry ID used by BTC1 settlement: btc-native.
+	if r.NetworkID == "btc-native-v31" { r.NetworkID = "btc-native" }
 	r.Asset = strings.ToUpper(strings.TrimSpace(r.Asset))
 	r.Address = strings.TrimSpace(r.Address)
 	r.AmountBaseUnits = strings.TrimSpace(r.AmountBaseUnits)
@@ -62,7 +65,7 @@ func Validate(r Request) error {
 	if n==nil { return errors.New("unsupported network_id") }
 	if r.Asset!=n.Asset { return errors.New("asset does not match selected network") }
 	switch n.ID {
-	case "btc-native-v31":
+	case "btc-native":
 		if !regexp.MustCompile(`^btc[0-9a-f]{64}$`).MatchString(r.Address) { return errors.New("address does not match BTC Native V31 format") }
 	case "bitcoin-mainnet":
 		if !validBitcoinMainnetAddress(r.Address) { return errors.New("invalid Bitcoin Mainnet address or checksum") }
