@@ -54,20 +54,47 @@ func (w *Wallet) Private() ed25519.PrivateKey {
 	b, _ := hex.DecodeString(w.PrivateKey)
 	return ed25519.PrivateKey(b)
 }
+
+// walletSpendableForAsset rejects outputs that do not belong to this wallet and
+// asset, and all consensus-tagged liquidity/AMM/LP outputs. Coinbase maturity
+// and mempool reservations must already be enforced by the caller's chain view.
+func (w *Wallet) walletSpendableForAsset(u core.UTXO, assetID string) bool {
+	return u.Output.Address == w.Address &&
+		u.Output.OutputAssetID() == assetID &&
+		u.Output.Value > 0 &&
+		u.Output.PoolID == "" &&
+		u.Output.AMMReservePoolID == "" &&
+		u.Output.LPTokenPoolID == ""
+}
+
+func checkedRequiredTotal(amount, fee int64) (int64, error) {
+	if amount <= 0 || fee < 0 || amount > int64(^uint64(0)>>1)-fee {
+		return 0, errors.New("invalid amount or fee overflow")
+	}
+	return amount + fee, nil
+}
+
 func (w *Wallet) CreateTransaction(utxos []core.UTXO, to string, amount, fee int64) (core.Transaction, error) {
-	if amount <= 0 || fee < 0 {
-		return core.Transaction{}, errors.New("invalid amount or fee")
+	required, err := checkedRequiredTotal(amount, fee)
+	if err != nil || to == "" {
+		return core.Transaction{}, errors.New("invalid recipient, amount, or fee")
 	}
 	tx := core.Transaction{Outputs: []core.TxOutput{{Value: amount, Address: to}}}
 	var total int64
 	for _, u := range utxos {
+		if !w.walletSpendableForAsset(u, core.AssetID) {
+			continue
+		}
+		if total > int64(^uint64(0)>>1)-u.Output.Value {
+			return core.Transaction{}, errors.New("native input total overflow")
+		}
 		tx.Inputs = append(tx.Inputs, core.TxInput{Previous: u.Outpoint})
 		total += u.Output.Value
-		if total >= amount+fee {
+		if total >= required {
 			break
 		}
 	}
-	if total < amount+fee {
+	if total < required {
 		return core.Transaction{}, errors.New("insufficient funds")
 	}
 	if change := total - amount - fee; change > 0 {
@@ -85,13 +112,14 @@ func (w *Wallet) CreateTransaction(utxos []core.UTXO, to string, amount, fee int
 // CreateAssetTransaction builds a transaction using only UTXOs of assetID.
 // It does not mint assets: callers must supply existing, consensus-valid UTXOs.
 func (w *Wallet) CreateAssetTransaction(utxos []core.UTXO, to, assetID string, amount, fee int64) (core.Transaction, error) {
-	if assetID == "" || amount <= 0 || fee < 0 {
-		return core.Transaction{}, errors.New("invalid asset id, amount, or fee")
+	required, err := checkedRequiredTotal(amount, fee)
+	if assetID == "" || err != nil || to == "" {
+		return core.Transaction{}, errors.New("invalid asset id, recipient, amount, or fee")
 	}
 	tx := core.Transaction{Outputs: []core.TxOutput{{Value: amount, Address: to, AssetID: assetID}}}
 	var total int64
 	for _, u := range utxos {
-		if u.Output.OutputAssetID() != assetID {
+		if !w.walletSpendableForAsset(u, assetID) {
 			continue
 		}
 		if total > int64(^uint64(0)>>1)-u.Output.Value {
@@ -99,11 +127,11 @@ func (w *Wallet) CreateAssetTransaction(utxos []core.UTXO, to, assetID string, a
 		}
 		tx.Inputs = append(tx.Inputs, core.TxInput{Previous: u.Outpoint})
 		total += u.Output.Value
-		if total >= amount+fee {
+		if total >= required {
 			break
 		}
 	}
-	if total < amount+fee {
+	if total < required {
 		return core.Transaction{}, errors.New("insufficient funds for requested asset")
 	}
 	if change := total - amount - fee; change > 0 {
