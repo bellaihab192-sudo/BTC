@@ -52,10 +52,10 @@ func SignNativeReserveWithdrawal(chain *core.Chain, configuredReserveAddress, se
 		return result, errors.New("withdrawal network is not the V31 native network")
 	}
 	reserve := strings.TrimSpace(configuredReserveAddress)
-	if reserve == "" || req.ReserveAddress != reserve || !strings.HasPrefix(reserve, core.AddressPrefix) {
+	if reserve == "" || req.ReserveAddress != reserve || !strings.HasPrefix(reserve, core.AddressPrefix) || len(reserve) != len(core.AddressPrefix)+64 || strings.Trim(reserve[len(core.AddressPrefix):], "0123456789abcdef") != "" {
 		return result, errors.New("configured native reserve address mismatch")
 	}
-	if !strings.HasPrefix(req.Destination, core.AddressPrefix) || len(req.Destination) != len(core.AddressPrefix)+64 {
+	if !strings.HasPrefix(req.Destination, core.AddressPrefix) || len(req.Destination) != len(core.AddressPrefix)+64 || strings.Trim(req.Destination[len(core.AddressPrefix):], "0123456789abcdef") != "" {
 		return result, errors.New("invalid V31 native destination address")
 	}
 	if req.AmountSatoshis <= 0 || req.FeeSatoshis < 0 || req.AmountSatoshis > math.MaxInt64-req.FeeSatoshis {
