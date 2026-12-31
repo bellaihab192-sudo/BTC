@@ -25,6 +25,7 @@ func TestNetworksNeverClaimExecutionWithoutAdapter(t *testing.T) {
 		if n.ExecutionEnabled { t.Fatalf("network %s unexpectedly advertises execution without an adapter",n.ID) }
 		if n.Reason=="" { t.Fatalf("network %s must explain disabled execution",n.ID) }
 	}
+	if !foundCanonicalNative { t.Fatal("canonical btc-native network ID is missing") }
 }
 
 func repeat(s string,n int) string { out:=""; for i:=0;i<n;i++ { out+=s }; return out }
