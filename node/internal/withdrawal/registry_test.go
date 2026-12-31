@@ -3,16 +3,16 @@ package withdrawal
 import "testing"
 
 func TestValidateRequiresExplicitNetworkAndMatchingAsset(t *testing.T) {
-	base := Request{Exchange:"Binance", NetworkID:"btc-native-v31", Asset:"BTC", Address:"btc"+repeat("a",64), AmountBaseUnits:"1000", IdempotencyKey:"withdrawal-001"}
+	base := Request{Exchange:"Binance", NetworkID:"btc-native", Asset:"BTC", Address:"btc"+repeat("a",64), AmountBaseUnits:"1000", IdempotencyKey:"withdrawal-001"}
 	if err:=Validate(base); err!=nil { t.Fatalf("valid native request rejected: %v",err) }
-	base.NetworkID="ethereum-mainnet"
+	base.NetworkID="btc-native-v31"\n\tif err:=Validate(base); err!=nil { t.Fatalf("legacy native network alias rejected: %v",err) }\n\tbase.NetworkID="ethereum-mainnet"
 	if err:=Validate(base); err==nil { t.Fatal("native BTC address must not be accepted on Ethereum") }
 	base.NetworkID="bitcoin-mainnet"
 	if err:=Validate(base); err==nil { t.Fatal("native BTC address must not be accepted on Bitcoin Mainnet") }
 }
 
 func TestValidateRejectsInvalidAndIncompleteRequests(t *testing.T) {
-	r:=Request{Exchange:"Binance",NetworkID:"btc-native-v31",Asset:"BTC",Address:"btc123",AmountBaseUnits:"1",IdempotencyKey:"x"}
+	r:=Request{Exchange:"Binance",NetworkID:"btc-native",Asset:"BTC",Address:"btc123",AmountBaseUnits:"1",IdempotencyKey:"x"}
 	if err:=Validate(r); err==nil { t.Fatal("invalid address accepted") }
 	r.Address="btc"+repeat("b",64); r.IdempotencyKey=""
 	if err:=Validate(r); err==nil { t.Fatal("missing idempotency key accepted") }
@@ -59,7 +59,7 @@ func TestCreateIntentCanonicalizesBeforeIdempotencyComparison(t *testing.T) {
 
 	normalized := base
 	normalized.Exchange = "  BINANCE "
-	normalized.NetworkID = " BTC-NATIVE-V31 "
+	normalized.NetworkID = " BTC-NATIVE "
 	normalized.Asset = " btc "
 	normalized.Address = " " + base.Address + " "
 	normalized.AmountBaseUnits = " 1000 "
