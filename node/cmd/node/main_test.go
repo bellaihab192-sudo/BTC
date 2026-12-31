@@ -7,30 +7,39 @@ import (
 	"bitcoin-core-v3/internal/p2p"
 )
 
-func TestNetworkStatusRequiresV31IdentityAndCanonicalGenesis(t *testing.T) {
+func TestV31CanonicalGenesisMatchesDeterministicConsensus(t *testing.T) {
 	genesis := core.NewGenesis(12).Blocks[0].Hash
+	if genesis != canonicalV31GenesisHash {
+		t.Fatalf("deterministic V31 genesis mismatch: got %s want %s", genesis, canonicalV31GenesisHash)
+	}
+	if core.NetworkID != canonicalV31NetworkID {
+		t.Fatalf("V31 network ID mismatch: got %s want %s", core.NetworkID, canonicalV31NetworkID)
+	}
+}
+
+func TestNetworkStatusRequiresPinnedV31IdentityAndSynchronizedPeer(t *testing.T) {
 	ready := p2p.Status{
-		GenesisHash: genesis,
+		GenesisHash: canonicalV31GenesisHash,
 		TipHash: "canonical-tip",
 		ActivePeerCount: 1,
 		SynchronizedPeerCount: 1,
 	}
-
-	if got := networkStatusForNode("btc-mainnet-v10", ready, genesis); got != "mainnet_verification_required" {
-		t.Fatalf("V10 candidate must never activate Mainnet, got %q", got)
+	if got := networkStatusForNode(canonicalV31NetworkID, ready, canonicalV31GenesisHash); got != "mainnet_active" {
+		t.Fatalf("matching V31 identity and synchronized peer should activate Mainnet, got %q", got)
 	}
-	if got := networkStatusForNode("btc-mainnet-v31", ready, genesis); got != "mainnet_verification_required" {
-		t.Fatalf("V31 must remain gated until its genesis hash is pinned after ceremony, got %q", got)
+	if got := networkStatusForNode("btc-mainnet-v31", ready, canonicalV31GenesisHash); got != "mainnet_verification_required" {
+		t.Fatalf("wrong chain ID must remain gated, got %q", got)
 	}
-	if got := networkStatusForNode("btc-mainnet-v31", ready, "wrong-genesis"); got != "mainnet_verification_required" {
-		t.Fatalf("mismatched genesis must block readiness, got %q", got)
+	if got := networkStatusForNode(canonicalV31NetworkID, ready, "wrong-genesis"); got != "mainnet_verification_required" {
+		t.Fatalf("mismatched generated genesis must remain gated, got %q", got)
+	}
+	if got := networkStatusForNode(canonicalV31NetworkID, p2p.Status{GenesisHash: "wrong-genesis", TipHash: "canonical-tip", ActivePeerCount: 1, SynchronizedPeerCount: 1}, canonicalV31GenesisHash); got != "mainnet_verification_required" {
+		t.Fatalf("wrong running-chain genesis must remain gated, got %q", got)
 	}
 }
-
 func TestNetworkStatusRejectsMissingTipOrSynchronizedPeer(t *testing.T) {
-	genesis := core.NewGenesis(12).Blocks[0].Hash
 	base := p2p.Status{
-		GenesisHash: genesis,
+		GenesisHash: canonicalV31GenesisHash,
 		TipHash: "canonical-tip",
 		ActivePeerCount: 1,
 		SynchronizedPeerCount: 1,
@@ -47,10 +56,31 @@ func TestNetworkStatusRejectsMissingTipOrSynchronizedPeer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			status := base
 			tc.mutate(&status)
-			if got := networkStatusForNode("btc-mainnet-v31", status, genesis); got != "mainnet_verification_required" {
+			if got := networkStatusForNode(canonicalV31NetworkID, status, canonicalV31GenesisHash); got != "mainnet_verification_required" {
 				t.Fatalf("unready node must not activate Mainnet, got %q", got)
 			}
 		})
+	}
+}
+
+func TestNativeReserveSignerRequiresPinnedV31Mainnet(t *testing.T) {
+	ready := p2p.Status{
+		GenesisHash: canonicalV31GenesisHash,
+		TipHash: "canonical-tip",
+		ActivePeerCount: 1,
+		SynchronizedPeerCount: 1,
+	}
+	if !nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer should accept the pinned V31 identity after peer synchronization")
+	}
+	ready.GenesisHash = "wrong-genesis"
+	if nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer must reject a node with a different Genesis")
+	}
+	ready.GenesisHash = canonicalV31GenesisHash
+	ready.SynchronizedPeerCount = 0
+	if nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer must reject a node without a synchronized peer")
 	}
 }
 
