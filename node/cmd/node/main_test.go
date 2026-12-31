@@ -63,6 +63,27 @@ func TestNetworkStatusRejectsMissingTipOrSynchronizedPeer(t *testing.T) {
 	}
 }
 
+func TestNativeReserveSignerRequiresPinnedV31Mainnet(t *testing.T) {
+	ready := p2p.Status{
+		GenesisHash: canonicalV31GenesisHash,
+		TipHash: "canonical-tip",
+		ActivePeerCount: 1,
+		SynchronizedPeerCount: 1,
+	}
+	if !nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer should accept the pinned V31 identity after peer synchronization")
+	}
+	ready.GenesisHash = "wrong-genesis"
+	if nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer must reject a node with a different Genesis")
+	}
+	ready.GenesisHash = canonicalV31GenesisHash
+	ready.SynchronizedPeerCount = 0
+	if nativeReserveSignerEnabled(ready, canonicalV31GenesisHash) {
+		t.Fatal("signer must reject a node without a synchronized peer")
+	}
+}
+
 func TestBitcoinMainnetBroadcastDisabledByDefault(t *testing.T) {
 	t.Setenv("BITCOIN_MAINNET_BROADCAST_ENABLED", "")
 	if bitcoinMainnetBroadcastEnabled() {
