@@ -127,17 +127,17 @@ func allowWithdrawalRequest(remoteAddr string) bool {
 }
 
 
-// networkStatusForNode only reports Mainnet active when the running chain has
-// the exact deterministic Genesis for this network and a fresh peer has
-// completed synchronization to the same canonical tip.
-// canonicalV31GenesisHash remains empty until a reviewed V31 genesis ceremony
-// publishes and pins the immutable Mainnet genesis hash in source.
-const canonicalV31GenesisHash = ""
+// V31 Mainnet keeps the consensus network identifier used by the V31 wallet
+// and historical chain data. The software release version (V31) is distinct
+// from this stable chain identifier.
+const canonicalV31NetworkID = "btc-mainnet-v10"
+
+// Canonical V31 Mainnet Genesis, pinned to the same value used by the V31
+// Android read-only identity gate and the deterministic node Genesis.
+const canonicalV31GenesisHash = "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31"
 
 func networkStatusForNode(networkID string, status p2p.Status, expectedGenesisHash string) string {
-	// Never infer a launched Mainnet from the locally generated V10 candidate
-	// or from a caller-supplied hash. Activation requires a pinned V31 genesis.
-	if networkID != "btc-mainnet-v31" || canonicalV31GenesisHash == "" ||
+	if networkID != canonicalV31NetworkID || core.NetworkID != canonicalV31NetworkID ||
 		expectedGenesisHash != canonicalV31GenesisHash ||
 		status.GenesisHash != canonicalV31GenesisHash ||
 		status.TipHash == "" ||
