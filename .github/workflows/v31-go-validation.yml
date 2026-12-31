@@ -16,9 +16,9 @@ jobs:
         with:
           go-version: '1.22.x'
           cache-dependency-path: node/go.sum
-      - name: Download pinned Go dependencies
+      - name: Resolve the exact dependency graph used by the Docker build
         working-directory: node
-        run: go mod download
+        run: go mod tidy
       - name: Run node and internal package tests
         working-directory: node
         run: go test ./cmd/node ./internal/...
