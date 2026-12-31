@@ -132,7 +132,7 @@ func TestNewCoreWalletRejectsPublicPlainHTTP(t *testing.T) {
 
 func TestCoreWalletRefusesReservedUTXOWithFewerThanSixConfirmations(t *testing.T) {
 	client, methods := coreRPCFixtureWithConfirmations(t, "main", 1, 5)
-	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "six confirmations") {
+	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "fewer than six confirmations") {
 		t.Fatalf("expected six-confirmation refusal, got %v", err)
 	}
 	want := []string{"getblockchaininfo", "getwalletinfo", "listunspent"}
