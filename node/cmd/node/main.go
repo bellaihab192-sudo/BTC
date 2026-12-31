@@ -130,9 +130,16 @@ func allowWithdrawalRequest(remoteAddr string) bool {
 // networkStatusForNode only reports Mainnet active when the running chain has
 // the exact deterministic Genesis for this network and a fresh peer has
 // completed synchronization to the same canonical tip.
-func networkStatusForNode(status p2p.Status, expectedGenesisHash string) string {
-	if expectedGenesisHash == "" ||
-		status.GenesisHash != expectedGenesisHash ||
+// canonicalV31GenesisHash remains empty until a reviewed V31 genesis ceremony
+// publishes and pins the immutable Mainnet genesis hash in source.
+const canonicalV31GenesisHash = ""
+
+func networkStatusForNode(networkID string, status p2p.Status, expectedGenesisHash string) string {
+	// Never infer a launched Mainnet from the locally generated V10 candidate
+	// or from a caller-supplied hash. Activation requires a pinned V31 genesis.
+	if networkID != "btc-mainnet-v31" || canonicalV31GenesisHash == "" ||
+		expectedGenesisHash != canonicalV31GenesisHash ||
+		status.GenesisHash != canonicalV31GenesisHash ||
 		status.TipHash == "" ||
 		status.ActivePeerCount < 1 ||
 		status.SynchronizedPeerCount < 1 {
@@ -909,7 +916,7 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		status := node.Status()
 		expectedGenesisHash := core.NewGenesis(c.Difficulty).Blocks[0].Hash
-		networkStatus := networkStatusForNode(status, expectedGenesisHash)
+		networkStatus := networkStatusForNode(core.NetworkID, status, expectedGenesisHash)
 		json.NewEncoder(w).Encode(map[string]any{
 			"chain_id": core.NetworkID, "asset_id": core.AssetID, "symbol": core.Symbol,
 			"address_prefix": core.AddressPrefix, "decimals": 8, "max_supply_base_units": core.MaxSupply,
