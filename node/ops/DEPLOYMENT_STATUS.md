@@ -216,3 +216,37 @@ In particular:
 security work is completed. A public mainnet or public-value testnet is not approved
 by this release review. Do not accept deposits, advertise a live exchange, or promise
 real liquidity based on this bundle.
+
+
+## V31 source-of-truth correction — 2026-12-31
+
+This section supersedes stale release labels above where they conflict with the
+current `main` source and merged PRs #117 and #118.
+
+- The canonical V31 Genesis hash pinned in `node/cmd/node/main.go` and the
+  deterministic consensus test is
+  `bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31`.
+- The stable consensus network identifier remains `btc-mainnet-v10`. V31 is
+  the software/release identity; do not rename the chain ID as a cosmetic fix.
+- The native reserve signer readiness endpoint reports only whether the configured
+  seed derives the configured reserve address. It does not sign, broadcast, or
+  prove a funded spendable reserve.
+- The canonical AMM transition validator supports native pool transitions in
+  consensus, but the user-facing remote-signer submission change in PR #106 is
+  still a draft and has no durable reservation/idempotency lifecycle.
+- The Geth/EVM package is not yet wired through node startup, canonical block
+  application, P2P reorganization, paired-state recovery, and authenticated
+  Ethereum JSON-RPC. Keep EVM activation disabled until that integration is tested.
+- The pinned identity and peer-readiness gate do not prove that a production
+  network has been deployed. Railway inspection on 2026-12-31 found the existing
+  `btc-node` service still configured with `blockstream/bitcoind:latest`;
+  a proposed source/mount change was staged but not deployed. Preserve that
+  Bitcoin Core service and its data volume; deploy V31 separately with its own
+  persistent storage after configuration review.
+- Do not accept public deposits, enable withdrawals, or advertise live exchange
+  liquidity until production P2P/RPC security, durable storage/recovery, independent
+  consensus review, two-node convergence/reorg tests, reserve custody proof,
+  and end-to-end settlement tests pass.
+
+The genesis identity pin is a source-level milestone, not a declaration that
+public Mainnet operations, EVM, withdrawals, or swaps are live.
