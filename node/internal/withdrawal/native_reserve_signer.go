@@ -58,7 +58,7 @@ func SignNativeReserveWithdrawal(chain *core.Chain, configuredReserveAddress, se
 	if !strings.HasPrefix(req.Destination, core.AddressPrefix) || len(req.Destination) != len(core.AddressPrefix)+64 || strings.Trim(req.Destination[len(core.AddressPrefix):], "0123456789abcdef") != "" {
 		return result, errors.New("invalid V31 native destination address")
 	}
-	if req.AmountSatoshis <= 0 || req.FeeSatoshis < 0 || req.AmountSatoshis > math.MaxInt64-req.FeeSatoshis {
+	if req.AmountSatoshis <= 0 || req.FeeSatoshis < 0 || req.AmountSatoshis > math.MaxInt64-req.FeeSatoshis || req.AmountSatoshis+req.FeeSatoshis > core.MaxSupply {
 		return result, errors.New("invalid withdrawal amount or fee")
 	}
 	if len(req.Inputs) == 0 || len(req.Inputs) > 100 {
