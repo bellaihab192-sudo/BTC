@@ -25,7 +25,7 @@ jobs:
       - name: Verify Genesis identity and consensus tests
         run: |
           set -euo pipefail
-          grep -q 'btc-mainnet-v10' internal/core/types.go
-          grep -q 'mainnet_genesis_v10_candidate_not_launched' network/mainnet-candidate.json
-          go test ./internal/core ./internal/store
-          go vet ./internal/core ./internal/store
+          grep -q 'NetworkID.*btc-mainnet-v10' internal/core/types.go
+          grep -q 'canonicalV31GenesisHash = "bfb41a155050972de714a51ed3a8a2ebbad169b374692da894b2238aefc3fe31"' cmd/node/main.go
+          go test ./cmd/node ./internal/core ./internal/store
+          go vet ./cmd/node ./internal/core ./internal/store
