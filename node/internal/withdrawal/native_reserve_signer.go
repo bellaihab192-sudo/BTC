@@ -18,6 +18,7 @@ type NativeReserveInput struct {
 
 type NativeReserveSignRequest struct {
 	NetworkID       string               `json:"network_id"`
+	ChainID         string               `json:"chain_id"`
 	ReserveAddress  string               `json:"reserve_address"`
 	Destination     string               `json:"destination_address"`
 	AmountSatoshis  int64                `json:"amount_satoshis"`
@@ -27,6 +28,7 @@ type NativeReserveSignRequest struct {
 
 type NativeReserveSignResult struct {
 	NetworkID      string          `json:"network_id"`
+	ChainID        string          `json:"chain_id"`
 	Signed         bool            `json:"signed"`
 	Broadcast      bool            `json:"broadcast"`
 	Transaction    core.Transaction `json:"transaction"`
@@ -46,7 +48,7 @@ func SignNativeReserveWithdrawal(chain *core.Chain, configuredReserveAddress, se
 	if chain == nil || len(chain.Blocks) == 0 {
 		return result, errors.New("V31 canonical chain is unavailable")
 	}
-	if req.NetworkID != core.NetworkID || req.NetworkID != "btc-native" {
+	if req.NetworkID != "btc-native" || req.ChainID != core.NetworkID {
 		return result, errors.New("withdrawal network is not the V31 native network")
 	}
 	reserve := strings.TrimSpace(configuredReserveAddress)
@@ -122,7 +124,7 @@ func SignNativeReserveWithdrawal(chain *core.Chain, configuredReserveAddress, se
 		return result, fmt.Errorf("V31 consensus validation rejected native reserve withdrawal: %w", err)
 	}
 	return NativeReserveSignResult{
-		NetworkID: req.NetworkID, Signed: true, Broadcast: false,
+		NetworkID: req.NetworkID, ChainID: core.NetworkID, Signed: true, Broadcast: false,
 		Transaction: tx, TxID: tx.ID, InputSatoshis: inputTotal,
 		ChangeSatoshis: change, FeeSatoshis: req.FeeSatoshis,
 		Height: uint64(len(chain.Blocks)-1), TipHash: chain.Blocks[len(chain.Blocks)-1].Hash,
