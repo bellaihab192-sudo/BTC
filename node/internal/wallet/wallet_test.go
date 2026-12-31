@@ -1,8 +1,11 @@
 package wallet
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
+
+	"bitcoin-core-v3/internal/core"
 )
 
 func TestWalletSaveLoadAndAddress(t *testing.T) {
@@ -22,15 +25,6 @@ func TestWalletSaveLoadAndAddress(t *testing.T) {
 		t.Fatal("address mismatch")
 	}
 }
-
-package wallet
-
-import (
-	"math"
-	"testing"
-
-	"bitcoin-core-v3/internal/core"
-)
 
 func TestCreateTransactionSelectsOnlyOwnedUnlockedNativeInputs(t *testing.T) {
 	w, err := New()
