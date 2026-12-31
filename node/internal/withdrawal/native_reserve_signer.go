@@ -40,6 +40,18 @@ type NativeReserveSignResult struct {
 	TipHash        string          `json:"tip_hash"`
 }
 
+// NativeReserveSigningKeyMatches reports whether the configured 32-byte seed
+// derives the exact official V31 reserve address. It never exposes key material.
+func NativeReserveSigningKeyMatches(seedHex, reserve string) bool {
+	seed, err := hex.DecodeString(strings.TrimSpace(seedHex))
+	if err != nil || len(seed) != ed25519.SeedSize || reserve == "" {
+		return false
+	}
+	privateKey := ed25519.NewKeyFromSeed(seed)
+	publicKey := privateKey.Public().(ed25519.PublicKey)
+	return core.Address(publicKey) == strings.TrimSpace(reserve)
+}
+
 // SignNativeReserveWithdrawal signs a V31-native transaction using only the
 // canonical, ordinary, mature UTXOs owned by the configured native reserve.
 // It never contacts Bitcoin Core and never broadcasts.
