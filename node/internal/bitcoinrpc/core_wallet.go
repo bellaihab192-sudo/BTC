@@ -176,8 +176,17 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	for _, in := range req.ReservedInputs {
 		key := strings.ToLower(in.TxID)+":"+strconv.FormatUint(uint64(in.Vout), 10)
 		owned, ok := walletOutpoints[key]
-		if !ok || !owned.Spendable || !owned.Safe || owned.Confirmations < 6 {
-			return result, errors.New("reserved outpoint is not a six-confirmation safe, spendable UTXO of the configured reserve wallet")
+		if !ok {
+			return result, errors.New("reserved outpoint is not controlled by the configured reserve wallet")
+		}
+		if !owned.Spendable {
+			return result, errors.New("reserved outpoint is not spendable from the configured reserve wallet")
+		}
+		if !owned.Safe {
+			return result, errors.New("reserved outpoint is not marked safe by the configured reserve wallet")
+		}
+		if owned.Confirmations < 6 {
+			return result, errors.New("reserved reserve-wallet UTXO has fewer than six confirmations")
 		}
 		walletValueSats, err := btcToSats(owned.Amount)
 		if err != nil || walletValueSats <= 0 {
