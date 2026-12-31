@@ -148,6 +148,10 @@ func networkStatusForNode(networkID string, status p2p.Status, expectedGenesisHa
 	return "mainnet_active"
 }
 
+func nativeReserveSignerEnabled(status p2p.Status, expectedGenesisHash string) bool {
+	return networkStatusForNode(core.NetworkID, status, expectedGenesisHash) == "mainnet_active"
+}
+
 func main() {
 	data := flag.String("data", "./data", "node data directory")
 	listen := flag.String("listen", "0.0.0.0:8338", "P2P listen address")
@@ -378,6 +382,14 @@ func main() {
 		mempoolMu.Unlock()
 		if conflict {
 			http.Error(w, "one or more reserve inputs are already used by a pending V31 transaction", http.StatusConflict)
+			return
+		}
+		// Never allow the signer endpoint to spend reserve UTXOs while the
+		// node is still a candidate or its immutable V31 genesis is unpinned.
+		status := node.Status()
+		expectedGenesisHash := core.NewGenesis(c.Difficulty).Blocks[0].Hash
+		if !nativeReserveSignerEnabled(status, expectedGenesisHash) {
+			http.Error(w, "V31 Mainnet genesis and synchronized-peer activation are not verified", http.StatusServiceUnavailable)
 			return
 		}
 		node.Mu.Lock()
