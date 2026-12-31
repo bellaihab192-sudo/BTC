@@ -27,6 +27,26 @@ func testReserveChain(t *testing.T, tagged bool, coinbase bool) (*core.Chain, st
 	return chain,reserve,recipient,hex.EncodeToString(seed)
 }
 
+func TestNativeReserveSigningKeyMatches(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed { seed[i] = byte(i + 1) }
+	private := ed25519.NewKeyFromSeed(seed)
+	reserve := core.Address(private.Public().(ed25519.PublicKey))
+	seedHex := hex.EncodeToString(seed)
+	if !NativeReserveSigningKeyMatches(seedHex, reserve) {
+		t.Fatal("matching seed must verify against the official reserve address")
+	}
+	if NativeReserveSigningKeyMatches(seedHex, reserve+"x") {
+		t.Fatal("different reserve address must not verify")
+	}
+	if NativeReserveSigningKeyMatches("not-hex", reserve) {
+		t.Fatal("invalid seed must not verify")
+	}
+	if NativeReserveSigningKeyMatches("", reserve) {
+		t.Fatal("missing seed must not verify")
+	}
+}
+
 func TestSignNativeReserveWithdrawalCreatesConsensusValidTransaction(t *testing.T) {
 	chain,reserve,destination,seed := testReserveChain(t,false,false)
 	result,err:=SignNativeReserveWithdrawal(chain,reserve,seed,NativeReserveSignRequest{
