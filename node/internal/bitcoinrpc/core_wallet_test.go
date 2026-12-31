@@ -18,6 +18,10 @@ func coreRPCFixture(t *testing.T, chain string, unlocked int64) (*CoreWallet, *[
 }
 
 func coreRPCFixtureWithConfirmations(t *testing.T, chain string, unlocked int64, confirmations int) (*CoreWallet, *[]string) {
+	return coreRPCFixtureWithWalletState(t, chain, unlocked, confirmations, true, true)
+}
+
+func coreRPCFixtureWithWalletState(t *testing.T, chain string, unlocked int64, confirmations int, spendable, safe bool) (*CoreWallet, *[]string) {
 	t.Helper()
 	methods := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,6 +39,8 @@ func coreRPCFixtureWithConfirmations(t *testing.T, chain string, unlocked int64,
 			result = map[string]any{"chain":chain,"initialblockdownload":false}
 		case "getwalletinfo":
 			result = map[string]any{"walletname":"reserve-main","unlocked_until":unlocked}
+		case "listunspent":
+			result = []any{map[string]any{"txid":coreTestInput,"vout":0,"confirmations":confirmations,"spendable":spendable,"safe":safe,"amount":0.01}}
 		case "gettxout":
 			result = map[string]any{"confirmations":confirmations,"value":0.01}
 		case "walletcreatefundedpsbt":
@@ -98,7 +104,7 @@ func TestCoreWalletSignsReservedMainnetPSBTWithoutBroadcast(t *testing.T) {
 	if result.Network!="bitcoin-mainnet" || !result.Signed || result.Broadcast || result.TxID=="" || result.RawTxHex!="0200000001" || result.FeeSats!="1000" {
 		t.Fatalf("unexpected signed result: %#v",result)
 	}
-	want:=[]string{"getblockchaininfo","getwalletinfo","gettxout","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
+	want:=[]string{"getblockchaininfo","getwalletinfo","listunspent","gettxout","walletcreatefundedpsbt","walletprocesspsbt","finalizepsbt","decoderawtransaction"}
 	if strings.Join(*methods,",")!=strings.Join(want,",") { t.Fatalf("RPC sequence = %v, want %v",*methods,want) }
 }
 
@@ -126,11 +132,33 @@ func TestNewCoreWalletRejectsPublicPlainHTTP(t *testing.T) {
 
 func TestCoreWalletRefusesReservedUTXOWithFewerThanSixConfirmations(t *testing.T) {
 	client, methods := coreRPCFixtureWithConfirmations(t, "main", 1, 5)
-	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "six confirmations") {
+	if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "fewer than six confirmations") {
 		t.Fatalf("expected six-confirmation refusal, got %v", err)
 	}
-	want := []string{"getblockchaininfo", "getwalletinfo", "gettxout"}
+	want := []string{"getblockchaininfo", "getwalletinfo", "listunspent"}
 	if strings.Join(*methods, ",") != strings.Join(want, ",") {
 		t.Fatalf("PSBT creation must stop before signing: %v", *methods)
+	}
+}
+
+func TestCoreWalletRefusesUTXOOutsideSpendableReserveWallet(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spendable bool
+		safe bool
+	}{
+		{name: "watch-only or non-spendable", spendable: false, safe: true},
+		{name: "unsafe wallet output", spendable: true, safe: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, methods := coreRPCFixtureWithWalletState(t, "main", 1, 6, tc.spendable, tc.safe)
+			if _, err := client.SignMainnetPSBT(context.Background(), validCoreSignRequest()); err == nil || !strings.Contains(err.Error(), "configured reserve wallet") {
+				t.Fatalf("expected reserve-wallet ownership refusal, got %v", err)
+			}
+			want := []string{"getblockchaininfo", "getwalletinfo", "listunspent"}
+			if strings.Join(*methods, ",") != strings.Join(want, ",") {
+				t.Fatalf("signing must stop before gettxout/PSBT creation: %v", *methods)
+			}
+		})
 	}
 }

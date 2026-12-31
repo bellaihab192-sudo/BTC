@@ -104,6 +104,7 @@ type MainnetSignedResult struct {
 type blockchainInfo struct { Chain string `json:"chain"`; InitialBlockDownload bool `json:"initialblockdownload"` }
 type walletInfo struct { WalletName string `json:"walletname"`; UnlockedUntil *int64 `json:"unlocked_until"` }
 type unspentOutput struct { Confirmations int `json:"confirmations"`; Value json.Number `json:"value"` }
+type listedUnspent struct { TxID string `json:"txid"`; Vout uint32 `json:"vout"`; Confirmations int `json:"confirmations"`; Spendable bool `json:"spendable"`; Safe bool `json:"safe"`; Amount json.Number `json:"amount"` }
 type fundedPSBT struct { PSBT string `json:"psbt"`; Fee json.Number `json:"fee"` }
 type processedPSBT struct { PSBT string `json:"psbt"` }
 type finalizedPSBT struct { Complete bool `json:"complete"`; Hex string `json:"hex"`; Error string `json:"error"` }
@@ -155,9 +156,42 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 	if err:=c.call(ctx,true,"getwalletinfo",[]any{},&wallet); err!=nil { return result,err }
 	if wallet.WalletName=="" { return result,errors.New("configured Bitcoin Core reserve wallet is unavailable") }
 	if wallet.UnlockedUntil!=nil && *wallet.UnlockedUntil<=0 { return result,errors.New("Bitcoin Core reserve wallet is locked") }
-	// Verify every reserved outpoint against synchronized Bitcoin Mainnet before signing.
-	// Six confirmations are required by the platform deposit/reserve policy.
+	// A chain-level gettxout result proves only that an outpoint exists. It does
+	// not prove that the configured reserve wallet controls its private key.
+	// Require the exact outpoint to appear in this wallet's listunspent result
+	// and to be both spendable and safe before asking the wallet to sign it.
+	var walletUTXOs []listedUnspent
+	if err := c.call(ctx, true, "listunspent", []any{0, 9999999}, &walletUTXOs); err != nil {
+		return result, fmt.Errorf("inspect configured reserve wallet UTXOs: %w", err)
+	}
+	walletOutpoints := make(map[string]listedUnspent, len(walletUTXOs))
+	for _, item := range walletUTXOs {
+		if validTxID(item.TxID) {
+			walletOutpoints[strings.ToLower(item.TxID)+":"+strconv.FormatUint(uint64(item.Vout), 10)] = item
+		}
+	}
+
+	// Verify every reserved outpoint against both the configured wallet and
+	// synchronized Bitcoin Mainnet. Six confirmations are required by policy.
 	for _, in := range req.ReservedInputs {
+		key := strings.ToLower(in.TxID)+":"+strconv.FormatUint(uint64(in.Vout), 10)
+		owned, ok := walletOutpoints[key]
+		if !ok {
+			return result, errors.New("reserved outpoint is not controlled by the configured reserve wallet")
+		}
+		if !owned.Spendable {
+			return result, errors.New("reserved outpoint is not spendable from the configured reserve wallet")
+		}
+		if !owned.Safe {
+			return result, errors.New("reserved outpoint is not marked safe by the configured reserve wallet")
+		}
+		if owned.Confirmations < 6 {
+			return result, errors.New("reserved reserve-wallet UTXO has fewer than six confirmations")
+		}
+		walletValueSats, err := btcToSats(owned.Amount)
+		if err != nil || walletValueSats <= 0 {
+			return result, errors.New("configured reserve wallet returned an invalid UTXO amount")
+		}
 		var utxo unspentOutput
 		if err := c.call(ctx, false, "gettxout", []any{strings.ToLower(in.TxID), in.Vout, true}, &utxo); err != nil {
 			return result, fmt.Errorf("verify reserved Bitcoin Mainnet UTXO: %w", err)
@@ -166,8 +200,8 @@ func (c *CoreWallet) SignMainnetPSBT(ctx context.Context, req MainnetSignRequest
 			return result, errors.New("reserved Bitcoin Mainnet UTXO is missing or has fewer than six confirmations")
 		}
 		valueSats, err := btcToSats(utxo.Value)
-		if err != nil || valueSats <= 0 {
-			return result, errors.New("Bitcoin Core returned an invalid reserved UTXO value")
+		if err != nil || valueSats <= 0 || valueSats != walletValueSats {
+			return result, errors.New("Bitcoin Core chain and reserve-wallet UTXO values do not match")
 		}
 	}
 	// Bitcoin Core walletcreatefundedpsbt expects fee_rate in BTC/kvB, not sat/vB.
