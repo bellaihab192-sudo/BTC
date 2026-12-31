@@ -52,6 +52,28 @@ type walletSendRateWindow struct {
 var walletSendRateMu sync.Mutex
 var walletSendRateByIP = map[string]walletSendRateWindow{}
 
+// walletSpendableUTXOs returns only ordinary native-wallet outputs that are mature
+// at the next candidate height and are not already reserved by the local mempool.
+// Reserve-tagged UTXOs are deliberately excluded from ordinary wallet spending.
+func walletSpendableUTXOs(utxos []core.UTXO, reserved map[string]bool, nextHeight uint64) ([]core.UTXO, int64) {
+	spendable := make([]core.UTXO, 0, len(utxos))
+	var total int64
+	for _, u := range utxos {
+		if reserved[core.Key(u.Outpoint)] || u.Output.PoolID != "" || u.Output.AMMReservePoolID != "" || u.Output.LPTokenPoolID != "" {
+			continue
+		}
+		if u.Coinbase && (nextHeight < u.Height || nextHeight-u.Height < core.CoinbaseMaturity) {
+			continue
+		}
+		if u.Output.Value <= 0 || total > int64(^uint64(0)>>1)-u.Output.Value {
+			continue
+		}
+		spendable = append(spendable, u)
+		total += u.Output.Value
+	}
+	return spendable, total
+}
+
 func allowWalletSend(remoteAddr string, tx core.Transaction) bool {
 	ip, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
@@ -570,23 +592,7 @@ func main() {
 		}
 		mempoolMu.Unlock()
 		node.Mu.Unlock()
-		available := make([]core.UTXO, 0, len(utxos))
-		var spendable int64
-		for _, u := range utxos {
-			// Liquidity and AMM reserve outputs are consensus-locked and cannot
-			// be selected as ordinary wallet inputs.
-			if reserved[core.Key(u.Outpoint)] || u.Output.PoolID != "" ||
-				u.Output.AMMReservePoolID != "" || u.Output.LPTokenPoolID != "" {
-				continue
-			}
-			available = append(available, u)
-			if u.Coinbase && (nextHeight < u.Height || nextHeight-u.Height < core.CoinbaseMaturity) {
-				continue
-			}
-			if spendable <= int64(^uint64(0)>>1)-u.Output.Value {
-				spendable += u.Output.Value
-			}
-		}
+		available, spendable := walletSpendableUTXOs(utxos, reserved, nextHeight)
 		projected := confirmed - pendingSpent
 		if pendingReceived > 0 && projected <= int64(^uint64(0)>>1)-pendingReceived {
 			projected += pendingReceived
