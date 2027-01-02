@@ -74,3 +74,33 @@ The client and its unit tests do not constitute a deployed signer. Do not set AM
 - replay, expired request, wrong pool, wrong owner, modified output, and peer-loss tests pass.
 
 The existing internal wallet implementation stores its Ed25519 private key as hex in `wallet.json`. It is not an acceptable production reserve signer.
+
+
+## Node submission integration
+
+The V31 node exposes an authenticated transaction relay endpoint:
+
+`POST /api/v1/amm/swap/submit`
+
+The caller must send the normal RPC token in `x-token` and a JSON body:
+
+```json
+{
+  "pool_id": "canonical-pool-id",
+  "transaction": {
+    "inputs": [],
+    "outputs": [],
+    "amm_action": "pool_swap",
+    "amm_pool_id": "canonical-pool-id"
+  }
+}
+```
+
+The transaction must already contain the trader's wallet signatures. The node snapshots canonical UTXOs, asks the configured isolated signer to sign only the pool reserve inputs, verifies the returned transaction, then revalidates it against the live chain/mempool before local admission and P2P relay.
+
+Required Railway variables on both V31 node peers:
+- `AMM_SIGNER_URL`
+- `AMM_SIGNER_TOKEN`
+- `AMM_RESERVE_OWNER_ADDRESS`
+
+The node endpoint fails closed when any variable is missing. Do not set swap execution/readiness flags to true merely because these variables exist: the signer must be reachable and policy-compliant, the target pool must be funded in canonical UTXOs, and the two peers must accept and converge on the same swap.

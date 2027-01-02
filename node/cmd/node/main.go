@@ -1091,6 +1091,92 @@ func main() {
 			"peer_errors": relay.Errors,
 		})
 	})
+
+	// Authenticated AMM submit path: user inputs are signed by the wallet;
+	// only canonical reserve inputs are delegated to the isolated signer.
+	mux.HandleFunc("/api/v1/amm/swap/submit", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		expectedRPCToken := strings.TrimSpace(os.Getenv("RPC_AUTH_TOKEN"))
+		if len(expectedRPCToken) < 32 || len(r.Header.Get("x-token")) != len(expectedRPCToken) ||
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("x-token")), []byte(expectedRPCToken)) != 1 {
+			http.Error(w, "unauthorized AMM submit request", http.StatusUnauthorized)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		var request struct {
+			PoolID string `json:"pool_id"`
+			Transaction core.Transaction `json:"transaction"`
+		}
+		if err := decoder.Decode(&request); err != nil {
+			http.Error(w, "invalid AMM swap request", http.StatusBadRequest)
+			return
+		}
+		tx := request.Transaction
+		if request.PoolID == "" || tx.AMMAction != "pool_swap" || tx.AMMPoolID != request.PoolID ||
+			len(tx.Inputs) == 0 || len(tx.Outputs) == 0 {
+			http.Error(w, "only a complete pool_swap transaction for the requested pool is accepted", http.StatusBadRequest)
+			return
+		}
+		if !allowWalletSend(r.RemoteAddr, tx) {
+			http.Error(w, "AMM submit rate limit exceeded", http.StatusTooManyRequests)
+			return
+		}
+		endpoint := strings.TrimSpace(os.Getenv("AMM_SIGNER_URL"))
+		token := strings.TrimSpace(os.Getenv("AMM_SIGNER_TOKEN"))
+		owner := strings.TrimSpace(os.Getenv("AMM_RESERVE_OWNER_ADDRESS"))
+		if endpoint == "" || token == "" || owner == "" {
+			http.Error(w, "AMM reserve signer is not configured; swap execution remains disabled", http.StatusServiceUnavailable)
+			return
+		}
+		// Snapshot canonical UTXOs. acceptPending revalidates against the live
+		// chain again after signing, preventing a stale snapshot from being spent.
+		node.Mu.Lock()
+		utxos := make(map[string]core.UTXO, len(c.UTXOs))
+		for key, value := range c.UTXOs {
+			utxos[key] = value
+		}
+		node.Mu.Unlock()
+		signer := &amm.RemoteReserveSigner{
+			Endpoint: endpoint, BearerToken: token, OwnerAddress: owner,
+			Timeout: 10 * time.Second,
+		}
+		signed, err := signer.SignReserveInputs(r.Context(), request.PoolID, tx, utxos)
+		if err != nil {
+			log.Printf("AMM reserve signing rejected pool=%s: %v", request.PoolID, err)
+			http.Error(w, "AMM reserve signing failed; transaction was not submitted", http.StatusServiceUnavailable)
+			return
+		}
+		if err := acceptPending(signed); err != nil {
+			if errors.Is(err, errInputReserved) {
+				http.Error(w, "AMM input already reserved by a pending transaction", http.StatusConflict)
+			} else {
+				http.Error(w, "signed AMM transaction failed live consensus validation", http.StatusBadRequest)
+			}
+			return
+		}
+		relay := node.BroadcastTransaction(signed)
+		status := "accepted_locally_no_known_peers"
+		if relay.Attempted > 0 && relay.Accepted == relay.Attempted {
+			status = "accepted_and_acknowledged_by_all_known_peers"
+		} else if relay.Attempted > 0 {
+			status = "accepted_locally_peer_relay_incomplete"
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": status, "txid": signed.ID, "pool_id": request.PoolID,
+			"reserve_signatures_verified": true,
+			"peers_attempted": relay.Attempted, "peers_accepted": relay.Accepted,
+			"peer_errors": relay.Errors,
+		})
+	})
+
 	mux.HandleFunc("/api/v1/wallet/history", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
