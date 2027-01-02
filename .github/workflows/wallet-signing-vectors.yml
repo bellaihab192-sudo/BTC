@@ -1,0 +1,36 @@
+name: V31 wallet signing vectors
+
+on:
+  push:
+    branches: [feature/android-mainnet-wallet-foundation]
+    paths:
+      - "node/internal/core/**"
+      - ".github/workflows/wallet-signing-vectors.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "node/internal/core/**"
+      - ".github/workflows/wallet-signing-vectors.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consensus-wallet-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+          cache-dependency-path: node/go.sum
+      - name: Run deterministic V31 wallet signing vector
+        working-directory: node
+        run: go test ./internal/core -run '^TestV31Ed25519GoldenVector$' -count=1
+      - name: Run core consensus tests
+        working-directory: node
+        run: go test ./internal/core -count=1
